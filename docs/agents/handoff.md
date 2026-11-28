@@ -160,8 +160,17 @@
 
 - 已合入：U5a（`fae7e2b`：完整编辑器自动聚焦、只剩右栏浮层与正常三栏一致、顶栏 48dp、帖子行回复数气泡图标；R-U5a APPROVE、V-U5a 修复轮 1–2 后 PASS，main CI `46126754890` 绿）；U5b（`a0a2021`：论坛列表区左右滑动切相邻版块；R-U5b APPROVE、V-U5b 合并态 PASS）。决定见 `decisions.md` 2026-11-28 真机三轮反馈。
 - 待办（V-U5a 基线对照确认为**既有**问题，非 U5 引入）：
-  1. 完整编辑器因旋转跨形态（FullScreen/CenteredModal/RightPane）移动后，标题/正文焦点丢失（基线 `2d1311a` 同样）。
-  2. `1280→411` 旋转时表情面板关闭（基线同样，`NextAppRoot` 形态切换滞后 1 帧）。
+  1. ~~跨形态移动后焦点丢失~~、2. ~~`1280→411` 表情面板关闭~~：已由 U6 修复（见下节）。
   3. `EditPostMockWebServerAndDraftTest:319` `events.single()` 竞态，偶发失败。
 - 建议（未做）：R-U5b 建议补测顶栏完全折叠态下吸顶标签行横滑忽略；点标签时同步 `bindSource` 省 1 帧空占位。
 - OPS 归档：把 `_cards/U5a.md`、`U5b.md`、`R-plan-U5`/`R-U5a`/`R-U5b`/`V-U5a`/`V-U5b` 卡与报告、`_reports/U5-0.md` 同步到 `docs/agents/cards|reports/`；`docs/design/product-design.md` 中顶栏 `56dp` 描述随 2026-11-28 (c) 改为 `48dp`。
+
+## 2026-11-29 U6（修复 U5 遗留 1、2）
+
+- 已合入：U6（`6483a56`）：壳层与根部共用当帧 `currentShellPaneLayout`（去掉 `latestPaneLayout` 的 `SideEffect` 回写，编辑器每帧恰好挂载一处，`1280→411` 表情面板保持打开）；编辑器跨 FullScreen/CenteredModal/RightPane 移动后恢复原获焦输入框与选区；表情模式下恢复焦点与系统返回关面板都不启动输入法（`suppressKeyboardOnFocus`，只由点「键盘」/点输入框/新会话自动聚焦解除）。R-U6（Sol）修复轮 1–2 后 APPROVE `@0f57748`，V-U6（Terra）PASS `@0f57748`（探针 `29d8055`，CI `46172245089`）；分支 CI `46170777503`。
+- 调度备注：Carbon 当时 `create_agent` 报 `Unknown model ID`（`list_models` 仍列出），审查改用 Sol；Hydrogen 额度用尽（约 128 小时后重置），验证改用 Terra。
+- 建议（未做）：
+  - R-U6 B4：同一次重组里既切换会话（右栏回复 → 空白新帖）又跨形态时，旧会话正文 `t0` 的恢复请求会抢走新帖标题焦点（`FullEditorScreen.kt` `EditorFocusTracker` 未按会话过滤 `focusedTarget`）；用户操作难以同帧触发。
+  - `NextAppRoot` 中 `latestMiddleWidthDp`、`latestBottomPaddingDp` 仍由 `SideEffect` 回写，供快速回复限宽、编辑器宽度阈值与 Snackbar 当帧读取（几何差 1 帧，不再决定挂点）。
+  - 键盘相关探针以平台输入会话启动为证据，真机键盘可见性未实测，下次真机轮顺带看：表情面板打开时旋转、返回关面板。
+- OPS 归档：`_cards/U6.md`、`R-U6.md`、`V-U6.md` 与 `_reports/U6.md`、`R-U6.md`、`V-U6.md` 同步到 `docs/agents/cards|reports/`。
