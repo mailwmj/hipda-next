@@ -199,14 +199,15 @@ internal fun FullEditorScreenContent(
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val windowHeightDp = maxHeight
         val statusBarTopDp = with(density) { WindowInsets.hiTopSafeBar.getTop(density).toDp() }
+        var suppressKeyboardOnFocus by remember { mutableStateOf(false) }
         val emojiController = rememberEmojiPanelController(
             windowHeightDp = windowHeightDp,
-            onShowKeyboard = { runCatching { activeBodyFocusRequester?.requestFocus() }; keyboardController?.show() },
-            onHideKeyboard = { keyboardController?.hide() },
+            onShowKeyboard = { suppressKeyboardOnFocus = false; runCatching { activeBodyFocusRequester?.requestFocus() }; keyboardController?.show() },
+            onHideKeyboard = { suppressKeyboardOnFocus = true; keyboardController?.hide() },
         )
         val navBarBottomDp = emojiController.navBarBottomDp
         val bottomSlotHeightDp = if (isEditWaitingOriginal) 0.dp else emojiController.bottomSlotHeightDp
-        LaunchedEffect(uiState.isOpen, uiState.sessionId, isEditWaitingOriginal) { emojiController.close() }
+        LaunchedEffect(uiState.isOpen, uiState.sessionId, isEditWaitingOriginal) { emojiController.close(); if (uiState.isOpen && !isEditWaitingOriginal) suppressKeyboardOnFocus = false }
         val isEmojiPanelOpen = emojiController.isEmojiModeActive && hasEmojiSlot && !isEditWaitingOriginal
 
         val closeEditor: () -> Unit = { emojiController.close(); keyboardController?.hide(); viewModel.requestClose(emitSavedSnackbar = true) }
@@ -215,7 +216,7 @@ internal fun FullEditorScreenContent(
         LaunchedEffect(Unit) { onRegisterBackAction { latestHandleBack() } }
         if (registerBackHandler) key(uiState.sessionId) { BackHandler(enabled = uiState.isOpen) { latestHandleBack() } }
 
-        val onInputPress: () -> Unit = { if (emojiController.isEmojiModeActive) emojiController.switchToKeyboard() }
+        val onInputPress: () -> Unit = { if (emojiController.isEmojiModeActive) emojiController.switchToKeyboard() else if (suppressKeyboardOnFocus) { suppressKeyboardOnFocus = false; keyboardController?.show() } }
         val emojiHost = remember(emojiController.panelContentHeightDp, windowHeightDp, viewModel, emojiController) {
             QuickReplyEmojiPanelHost(
                 keyboardHeightDp = emojiController.panelContentHeightDp,
@@ -240,9 +241,9 @@ internal fun FullEditorScreenContent(
                         EditorDraftRestoredBanner(viewModel::clearRestoredDraft)
                     }
                     val shouldFocusSubject = uiState.isNewThread && uiState.subject.isBlank()
-                    val showAutoFocusKeyboard: () -> Unit = { if (!emojiController.isEmojiModeActive) keyboardController?.show() }
+                    val showAutoFocusKeyboard: () -> Unit = { if (!emojiController.isEmojiModeActive) { suppressKeyboardOnFocus = false; keyboardController?.show() } }
                     val pendingFocusRestore = focusTracker.pendingRestore
-                    val fieldKeyboardOptions = if (emojiController.isEmojiModeActive) EmojiModeKeyboardOptions else KeyboardOptions.Default
+                    val fieldKeyboardOptions = if (suppressKeyboardOnFocus || emojiController.isEmojiModeActive) EmojiModeKeyboardOptions else KeyboardOptions.Default
                     if (uiState.isNewThread) {
                         NewThreadMetaSection(uiState.selectedFid, uiState.availableForums, uiState.typeOptions, uiState.hasSelectableCategories, uiState.selectedTypeId, uiState.subject, uiState.bodySyncVersion, uiState.focusRequestVersion, consumedFocusVersionState, uiState.isLoggedIn, shouldFocusSubject, uiState.validationError, viewModel::selectForum, viewModel::selectCategory, viewModel::onSubjectChanged, onInputPress, showAutoFocusKeyboard, focusTracker, pendingFocusRestore, fieldKeyboardOptions)
                     } else if (uiState.isEditPost && uiState.showsEditSubjectField) {

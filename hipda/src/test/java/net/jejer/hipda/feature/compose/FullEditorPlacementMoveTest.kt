@@ -2,6 +2,8 @@ package net.jejer.hipda.feature.compose
 
 import android.app.Application
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -858,5 +860,166 @@ class FullEditorPlacementMoveTest {
         assertTrue("缩窗至 411×891 后版块 B 标题必须保持获焦", isNodeFocused(subjectMatcher))
         assertEquals("缩窗至 411×891 后版块 B 标题选区必须在末尾", TextRange(5, 5), selectionOf(subjectMatcher))
         assertEquals("缩窗至 411×891 移动不得调用 show()", 0, keyboardSpy.showCalls.get())
+    }
+
+    /**
+     * 修复轮 2 阻断 B3(a)：411×891 回复正文获焦 + 打开表情面板 → 第 1 次系统返回只关闭表情面板、
+     * 平台输入会话启动 0 次且编辑器保持打开 → 第 2 次系统返回关闭编辑器。
+     */
+    @OptIn(ExperimentalComposeUiApi::class)
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun fix2B3a_backClosesEmojiPanelWithoutStartingInputSession_thenSecondBackClosesEditor() {
+        val harness = MultiPaneTestHarness()
+        val postRepo = FakePostRepository()
+        val editorVm = FullEditorViewModel(postRepo, FakeImageUploadRepository(), harness.authRepo, harness.settingsRepo) { 10_000L }
+        val owner = ownerWithComposeVms(harness, postRepo, editorVm)
+        val keyboardSpy = RecordingKeyboardController()
+        val startInputCalls = AtomicInteger(0)
+        val platformInputInterceptor = PlatformTextInputInterceptor { request, nextHandler ->
+            startInputCalls.incrementAndGet()
+            nextHandler.startInputMethod(request)
+        }
+        var backDispatcher: OnBackPressedDispatcher? = null
+
+        composeRule.setContent {
+            backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+            MultiPaneResizableWindowHost(DpSize(411.dp, 891.dp)) {
+                CompositionLocalProvider(
+                    LocalViewModelStoreOwner provides owner,
+                    LocalSoftwareKeyboardController provides keyboardSpy,
+                ) {
+                    InterceptPlatformTextInput(interceptor = platformInputInterceptor) {
+                        ProvideGlassEnvironment(state = GlassEnvironmentState.RefractionAndBlur) {
+                            NextAppRoot(
+                                settingsFlow = harness.settingsRepo.settings,
+                                currentAccountFlow = harness.authRepo.currentAccount,
+                                smsUnreadCountFlow = harness.smsUnread,
+                                notifyUnreadCountFlow = harness.notifyUnread,
+                                hostViewModel = harness.hostViewModel,
+                                forumViewModel = harness.forumViewModel,
+                                fullEditorViewModel = editorVm,
+                                emojiPanelSlot = emojiSlot,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.runOnIdle {
+            editorVm.open(FullEditorRequest.Reply(FullEditorHandoff("1001", 2, "返回不弹键盘", 6, 6, threadAuthor = "linus_hi")))
+        }
+        composeRule.waitForIdle()
+        val bodyMatcher = hasSetTextAction() and hasText("返回不弹键盘")
+        assertTrue("(a) 回复打开后正文应获焦", isNodeFocused(bodyMatcher))
+
+        composeRule.onNodeWithContentDescription("表情").performClick()
+        composeRule.waitForIdle()
+        assertEquals("(a) 表情面板应已打开", 1, composeRule.onAllNodesWithContentDescription("键盘").fetchSemanticsNodes().size)
+        assertTrue("(a) 打开表情面板后正文应保持获焦", isNodeFocused(bodyMatcher))
+
+        startInputCalls.set(0)
+        keyboardSpy.reset()
+        composeRule.runOnIdle { requireNotNull(backDispatcher).onBackPressed() }
+        composeRule.waitForIdle()
+
+        assertEquals("(a) 第 1 次返回后表情面板必须关闭", 0, composeRule.onAllNodesWithContentDescription("键盘").fetchSemanticsNodes().size)
+        assertEquals("(a) 第 1 次返回后应切回「表情」按钮", 1, composeRule.onAllNodesWithContentDescription("表情").fetchSemanticsNodes().size)
+        assertEquals("(a) 系统返回关闭表情面板不得触发平台输入会话启动", 0, startInputCalls.get())
+        assertEquals("(a) 系统返回关闭表情面板不得调用 keyboardController.show()", 0, keyboardSpy.showCalls.get())
+        assertTrue("(a) 第 1 次返回只关面板，编辑器必须保持打开", editorVm.uiState.value.isOpen)
+
+        composeRule.runOnIdle { requireNotNull(backDispatcher).onBackPressed() }
+        composeRule.waitForIdle()
+        assertFalse("(a) 第 2 次返回必须关闭编辑器", editorVm.uiState.value.isOpen)
+    }
+
+    /**
+     * 修复轮 2 阻断 B3(b)(c)：1280×800 回复正文获焦 + 打开表情面板 → 跨形态 1280→411 → 系统返回只关面板且输入会话启动 0 次；
+     * 随后点击正文必须启动真实平台输入会话并弹出键盘。
+     */
+    @OptIn(ExperimentalComposeUiApi::class)
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-xhdpi")
+    fun fix2B3bc_move1280To411ThenBackClosesPanelSilently_andSubsequentTapShowsKeyboard() {
+        val harness = MultiPaneTestHarness()
+        val postRepo = FakePostRepository()
+        val editorVm = FullEditorViewModel(postRepo, FakeImageUploadRepository(), harness.authRepo, harness.settingsRepo) { 10_000L }
+        val owner = ownerWithComposeVms(harness, postRepo, editorVm)
+        val keyboardSpy = RecordingKeyboardController()
+        val startInputCalls = AtomicInteger(0)
+        val platformInputInterceptor = PlatformTextInputInterceptor { request, nextHandler ->
+            startInputCalls.incrementAndGet()
+            nextHandler.startInputMethod(request)
+        }
+        var winSize by mutableStateOf(DpSize(1280.dp, 800.dp))
+        var backDispatcher: OnBackPressedDispatcher? = null
+
+        composeRule.setContent {
+            backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+            MultiPaneResizableWindowHost(winSize) {
+                CompositionLocalProvider(
+                    LocalViewModelStoreOwner provides owner,
+                    LocalSoftwareKeyboardController provides keyboardSpy,
+                ) {
+                    InterceptPlatformTextInput(interceptor = platformInputInterceptor) {
+                        ProvideGlassEnvironment(state = GlassEnvironmentState.RefractionAndBlur) {
+                            NextAppRoot(
+                                settingsFlow = harness.settingsRepo.settings,
+                                currentAccountFlow = harness.authRepo.currentAccount,
+                                smsUnreadCountFlow = harness.smsUnread,
+                                notifyUnreadCountFlow = harness.notifyUnread,
+                                hostViewModel = harness.hostViewModel,
+                                forumViewModel = harness.forumViewModel,
+                                fullEditorViewModel = editorVm,
+                                emojiPanelSlot = emojiSlot,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.runOnIdle {
+            editorVm.open(FullEditorRequest.Reply(FullEditorHandoff("1001", 2, "跨形态后返回", 6, 6, threadAuthor = "linus_hi")))
+        }
+        composeRule.waitForIdle()
+        val bodyMatcher = hasSetTextAction() and hasText("跨形态后返回")
+        assertTrue("(b) 1280×800 回复打开后正文应获焦", isNodeFocused(bodyMatcher))
+
+        composeRule.onNodeWithContentDescription("表情").performClick()
+        composeRule.waitForIdle()
+        assertEquals("(b) 表情面板应已打开", 1, composeRule.onAllNodesWithContentDescription("键盘").fetchSemanticsNodes().size)
+
+        startInputCalls.set(0)
+        keyboardSpy.reset()
+        winSize = DpSize(411.dp, 891.dp)
+        composeRule.waitForIdle()
+        assertEquals("(b) 1280->411 移动期间平台输入会话启动必须为 0", 0, startInputCalls.get())
+        assertEquals("(b) 1280->411 后表情面板应保持打开", 1, composeRule.onAllNodesWithContentDescription("键盘").fetchSemanticsNodes().size)
+        assertTrue("(b) 1280->411 后正文应保持获焦", isNodeFocused(bodyMatcher))
+
+        composeRule.runOnIdle { requireNotNull(backDispatcher).onBackPressed() }
+        composeRule.waitForIdle()
+        assertEquals("(b) 跨形态后按返回必须关闭表情面板", 0, composeRule.onAllNodesWithContentDescription("键盘").fetchSemanticsNodes().size)
+        assertEquals("(b) 跨形态后按返回关面板不得启动平台输入会话", 0, startInputCalls.get())
+        assertEquals("(b) 跨形态后按返回关面板不得调用 show()", 0, keyboardSpy.showCalls.get())
+        assertTrue("(b) 跨形态后第 1 次返回编辑器必须保持打开", editorVm.uiState.value.isOpen)
+
+        // (c) 返回关面板后点击正文 -> 必须启动真实平台输入会话并弹出键盘
+        startInputCalls.set(0)
+        keyboardSpy.reset()
+        composeRule.onNode(bodyMatcher).performClick()
+        composeRule.waitForIdle()
+        assertTrue("(c) 返回关面板后点击正文必须启动真实平台输入会话", startInputCalls.get() >= 1)
+        assertTrue("(c) 返回关面板后点击正文必须调用 keyboardController.show()", keyboardSpy.showCalls.get() >= 1)
+
+        // 再按返回关闭编辑器
+        composeRule.runOnIdle { requireNotNull(backDispatcher).onBackPressed() }
+        composeRule.waitForIdle()
+        assertFalse("(c) 后续返回必须关闭编辑器", editorVm.uiState.value.isOpen)
     }
 }
