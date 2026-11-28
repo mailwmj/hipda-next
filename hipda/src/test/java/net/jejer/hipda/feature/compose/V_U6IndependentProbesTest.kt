@@ -234,4 +234,38 @@ class V_U6IndependentProbesTest {
         assertEquals(normal, width(), 1.5f)
     }
 
+    @Test fun closingEmojiThenChangingBetweenTitleAndBodyStartsKeyboard() {
+        setup()
+        rule.runOnIdle { editor.open(FullEditorRequest.NewThread(2)) }; rule.waitForIdle()
+        val newBody = hasSetTextAction() and !subject
+        assertTrue("title initially focused", focused(subject))
+        rule.onNodeWithContentDescription("表情").performClick(); rule.waitForIdle()
+        rule.onNodeWithContentDescription("键盘").assertExists()
+        rule.runOnIdle { back.onBackPressed() }; rule.waitForIdle()
+        assertTrue("title remains focused after closing panel", focused(subject))
+        sessions = 0
+        rule.onNode(newBody).performClick(); rule.waitForIdle()
+        assertTrue("body focused after tapping", focused(newBody))
+        assertTrue("title to body starts platform input", sessions > 0)
+        rule.onNodeWithContentDescription("表情").performClick(); rule.waitForIdle()
+        rule.onNodeWithContentDescription("键盘").assertExists()
+        rule.runOnIdle { back.onBackPressed() }; rule.waitForIdle()
+        assertTrue("body remains focused after closing panel", focused(newBody))
+        sessions = 0
+        rule.onNode(subject).performClick(); rule.waitForIdle()
+        assertTrue("title focused after tapping", focused(subject))
+        assertTrue("body to title starts platform input", sessions > 0)
+    }
+    @Test fun closingEmojiThenMovingAndTappingBodyStartsKeyboard() {
+        setup(); reply()
+        rule.onNodeWithContentDescription("表情").performClick(); rule.waitForIdle()
+        rule.onNodeWithContentDescription("键盘").assertExists()
+        rule.runOnIdle { back.onBackPressed() }; rule.waitForIdle()
+        sessions = 0
+        move(411,891)
+        assertEquals("movement after panel close does not start input", 0, sessions)
+        rule.onNode(body).performClick(); rule.waitForIdle()
+        assertTrue("body tap after move starts platform input", sessions > 0)
+    }
+
 }
