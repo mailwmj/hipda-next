@@ -125,10 +125,12 @@ class V_U6IndependentProbesTest {
         assertEquals(0, keyboard.shows)
         rule.onNodeWithContentDescription("键盘").performClick(); rule.waitForIdle()
         assertTrue("keyboard button starts input session", sessions > 0)
+        assertTrue("keyboard button shows keyboard", keyboard.shows > 0)
         rule.onNodeWithContentDescription("表情").performClick(); rule.waitForIdle()
-        sessions = 0
+        sessions = 0; keyboard.shows = 0
         rule.onNode(body).performClick(); rule.waitForIdle()
         assertTrue("body tap starts input session", sessions > 0)
+        assertTrue("body tap shows keyboard", keyboard.shows > 0)
     }
     @Test fun switchedNewThreadRetainsFocusAndFreshUnfocusedSessionStaysUnfocused() {
         setup()
