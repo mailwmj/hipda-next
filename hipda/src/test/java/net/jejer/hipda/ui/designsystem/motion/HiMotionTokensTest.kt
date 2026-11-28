@@ -32,6 +32,12 @@ class HiMotionTokensTest {
         assertSpring(HiMotion.effectsFast<Float>(), expectedDamping = 1.0f, expectedStiffness = 3800f)
         assertSpring(HiMotion.effectsDefault<Float>(), expectedDamping = 1.0f, expectedStiffness = 1600f)
         assertSpring(HiMotion.effectsSlow<Float>(), expectedDamping = 1.0f, expectedStiffness = 800f)
+
+        assertSpring(HiMotion.liquidLensPosition<Float>(), expectedDamping = 1.0f, expectedStiffness = 1000f)
+        assertSpring(HiMotion.liquidLensVelocity<Float>(), expectedDamping = 0.5f, expectedStiffness = 300f)
+        assertSpring(HiMotion.liquidLensPress<Float>(), expectedDamping = 1.0f, expectedStiffness = 1000f)
+        assertSpring(HiMotion.liquidLensScaleX<Float>(), expectedDamping = 0.6f, expectedStiffness = 250f)
+        assertSpring(HiMotion.liquidLensScaleY<Float>(), expectedDamping = 0.7f, expectedStiffness = 250f)
     }
 
     @Test

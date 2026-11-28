@@ -90,6 +90,21 @@ object HiMotion {
     @PublishedApi
     internal val effectsSlowCache = SpringTokenCache(dampingRatio = 1.0f, stiffness = 800f)
 
+    @PublishedApi
+    internal val liquidLensPositionCache = SpringTokenCache(dampingRatio = 1.0f, stiffness = 1000f)
+
+    @PublishedApi
+    internal val liquidLensVelocityCache = SpringTokenCache(dampingRatio = 0.5f, stiffness = 300f)
+
+    @PublishedApi
+    internal val liquidLensPressCache = SpringTokenCache(dampingRatio = 1.0f, stiffness = 1000f)
+
+    @PublishedApi
+    internal val liquidLensScaleXCache = SpringTokenCache(dampingRatio = 0.6f, stiffness = 250f)
+
+    @PublishedApi
+    internal val liquidLensScaleYCache = SpringTokenCache(dampingRatio = 0.7f, stiffness = 250f)
+
     /** 小元素位移：选择指示器、开关、图标位移、按钮按压缩放（阻尼比 0.9，刚度 1400）；常用几何类型自动填充默认 `VisibilityThreshold`。 */
     inline fun <reified T> spatialFast(visibilityThreshold: T? = null): SpringSpec<T> =
         spatialFastCache.specFor(T::class, visibilityThreshold)
@@ -117,6 +132,26 @@ object HiMotion {
     /** 慢速非位移变化：大面积遮罩、主题颜色切换、高亮淡出（阻尼比 1.0，刚度 800）。 */
     inline fun <reified T> effectsSlow(visibilityThreshold: T? = null): SpringSpec<T> =
         effectsSlowCache.specFor(T::class, visibilityThreshold)
+
+    /** 底部导航液态透镜位置弹簧（阻尼比 1.0，刚度 1000）。 */
+    inline fun <reified T> liquidLensPosition(visibilityThreshold: T? = null): SpringSpec<T> =
+        liquidLensPositionCache.specFor(T::class, visibilityThreshold)
+
+    /** 底部导航液态透镜拖动速度形变弹簧（阻尼比 0.5，刚度 300）。 */
+    inline fun <reified T> liquidLensVelocity(visibilityThreshold: T? = null): SpringSpec<T> =
+        liquidLensVelocityCache.specFor(T::class, visibilityThreshold)
+
+    /** 底部导航液态透镜按压进度弹簧（阻尼比 1.0，刚度 1000）。 */
+    inline fun <reified T> liquidLensPress(visibilityThreshold: T? = null): SpringSpec<T> =
+        liquidLensPressCache.specFor(T::class, visibilityThreshold)
+
+    /** 底部导航液态透镜横向缩放弹簧（阻尼比 0.6，刚度 250）。 */
+    inline fun <reified T> liquidLensScaleX(visibilityThreshold: T? = null): SpringSpec<T> =
+        liquidLensScaleXCache.specFor(T::class, visibilityThreshold)
+
+    /** 底部导航液态透镜纵向缩放弹簧（阻尼比 0.7，刚度 250）。 */
+    inline fun <reified T> liquidLensScaleY(visibilityThreshold: T? = null): SpringSpec<T> =
+        liquidLensScaleYCache.specFor(T::class, visibilityThreshold)
 
     /**
      * 所有退场动画的统一换算：取对应入场弹簧，刚度 × 2.0，阻尼比改为 1.0（不过冲），并保留原 `visibilityThreshold`。

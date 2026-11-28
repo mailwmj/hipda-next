@@ -1,6 +1,5 @@
 package net.jejer.hipda.ui.shell
 
-import android.os.Build
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector4D
 import androidx.compose.animation.core.VectorConverter
@@ -8,7 +7,6 @@ import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -16,6 +14,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -26,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -34,20 +34,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -60,7 +63,6 @@ import net.jejer.hipda.R
 import net.jejer.hipda.ui.designsystem.HiShapeTokens
 import net.jejer.hipda.ui.designsystem.HiTheme
 import net.jejer.hipda.ui.designsystem.feedback.hiPressScale
-import net.jejer.hipda.ui.designsystem.glass.HiGlassTokens
 import net.jejer.hipda.ui.designsystem.motion.HiMotion
 
 internal val PillOuterPadding: Dp = 4.dp
@@ -69,13 +71,27 @@ private val MinTouchTarget: Dp = 48.dp
 private val StandardItemMinHeight: Dp = 56.dp
 private const val IndicatorDragScale: Float = 1.05f
 
-private class PillLayoutGeometry {
+internal class PillLayoutGeometry {
     var offsets: IntArray = IntArray(0)
     var widths: IntArray = IntArray(0)
     var layoutWidth: Int = 0
     var layoutHeight: Int = 0
     var indicatorTop: Float = 0f
     var indicatorBottom: Float = 0f
+    var revision by mutableIntStateOf(0)
+        private set
+
+    val isValid: Boolean get() = offsets.isNotEmpty() && layoutWidth > 0 && layoutHeight > 0
+
+    fun update(offsets: IntArray, widths: IntArray, layoutWidth: Int, layoutHeight: Int, indicatorTop: Float, indicatorBottom: Float) {
+        val changed = this.layoutWidth != layoutWidth || this.layoutHeight != layoutHeight ||
+            this.indicatorTop != indicatorTop || this.indicatorBottom != indicatorBottom ||
+            !this.offsets.contentEquals(offsets) || !this.widths.contentEquals(widths)
+        this.offsets = offsets; this.widths = widths
+        this.layoutWidth = layoutWidth; this.layoutHeight = layoutHeight
+        this.indicatorTop = indicatorTop; this.indicatorBottom = indicatorBottom
+        if (changed) revision++
+    }
 
     fun itemRect(index: Int): Rect {
         if (offsets.isEmpty()) return Rect.Zero
@@ -84,10 +100,34 @@ private class PillLayoutGeometry {
         return Rect(left, indicatorTop, left + widths[safe], indicatorBottom)
     }
 
-    fun dragRectAtX(fingerX: Float): Rect {
-        if (offsets.isEmpty() || layoutWidth <= 0) return Rect.Zero
-        val width = interpolatedWidthAtX(fingerX)
-        val left = (fingerX - width / 2f).coerceIn(0f, (layoutWidth - width).coerceAtLeast(0f))
+    fun dragRectAtX(fingerX: Float): Rect =
+        if (!isValid) Rect.Zero else rectAtFractionalIndex(fractionalIndexAtX(fingerX))
+
+    fun fractionalIndexAtX(x: Float): Float {
+        val last = offsets.lastIndex
+        if (last <= 0) return 0f
+        val firstCenter = offsets[0] + widths[0] / 2f
+        if (x <= firstCenter) return 0f
+        val lastCenter = offsets[last] + widths[last] / 2f
+        if (x >= lastCenter) return last.toFloat()
+        for (i in 0 until last) {
+            val c0 = offsets[i] + widths[i] / 2f
+            val c1 = offsets[i + 1] + widths[i + 1] / 2f
+            if (x in c0..c1) return i + ((x - c0) / (c1 - c0).coerceAtLeast(1f)).coerceIn(0f, 1f)
+        }
+        return 0f
+    }
+
+    fun rectAtFractionalIndex(fractionalIndex: Float): Rect {
+        val last = offsets.lastIndex
+        if (last < 0) return Rect.Zero
+        val clamped = fractionalIndex.coerceIn(0f, last.toFloat())
+        val i0 = clamped.toInt().coerceIn(0, last)
+        val i1 = (i0 + 1).coerceAtMost(last)
+        val t = clamped - i0
+        val center = (offsets[i0] + widths[i0] / 2f) + ((offsets[i1] + widths[i1] / 2f) - (offsets[i0] + widths[i0] / 2f)) * t
+        val width = widths[i0] + (widths[i1] - widths[i0]) * t
+        val left = (center - width / 2f).coerceIn(0f, (layoutWidth - width).coerceAtLeast(0f))
         return Rect(left, indicatorTop, left + width, indicatorBottom)
     }
 
@@ -99,22 +139,6 @@ private class PillLayoutGeometry {
             if (x >= offsets[i] && x <= offsets[i] + widths[i]) return i
         }
         return offsets.indices.minBy { abs(x - (offsets[it] + widths[it] / 2f)) }
-    }
-
-    private fun interpolatedWidthAtX(x: Float): Float {
-        val last = offsets.lastIndex
-        if (last <= 0) return widths.firstOrNull()?.toFloat() ?: 0f
-        if (x <= offsets[0] + widths[0] / 2f) return widths[0].toFloat()
-        if (x >= offsets[last] + widths[last] / 2f) return widths[last].toFloat()
-        for (i in 0 until last) {
-            val c0 = offsets[i] + widths[i] / 2f
-            val c1 = offsets[i + 1] + widths[i + 1] / 2f
-            if (x in c0..c1) {
-                val fraction = ((x - c0) / (c1 - c0).coerceAtLeast(1f)).coerceIn(0f, 1f)
-                return widths[i] + (widths[i + 1] - widths[i]) * fraction
-            }
-        }
-        return widths[0].toFloat()
     }
 }
 
@@ -130,46 +154,30 @@ internal fun ShellIndicatorLayout(
     onPreviewChange: ((ShellDestination?) -> Unit)? = null,
     onCommitSelection: ((ShellDestination) -> Unit)? = null,
     guardLeftEdge: Boolean = false,
+    geometry: PillLayoutGeometry = remember(mode) { PillLayoutGeometry() },
+    lensDragState: PillDampedDragState? = null,
     itemsContent: @Composable () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val indicatorAnimator = remember(mode, scope) { ShellIndicatorAnimator(scope) }
-    val geometry = remember(mode) { PillLayoutGeometry() }
     val reducedMotion = HiTheme.isReducedMotion
-    val darkTheme = HiTheme.state.darkTheme
     val selectedIndex = ShellDestination.entries.indexOf(selected)
-    var isDragging by remember(mode) { mutableStateOf(false) }
+    var isFallbackDragging by remember(mode) { mutableStateOf(false) }
 
     val currentSelected by rememberUpdatedState(selected)
     val currentReducedMotion by rememberUpdatedState(reducedMotion)
     val currentOnPreviewChange by rememberUpdatedState(onPreviewChange)
     val currentOnCommitSelection by rememberUpdatedState(onCommitSelection)
+    val currentLensDragState by rememberUpdatedState(lensDragState)
 
-    val dragScale by animateFloatAsState(
-        targetValue = if (isDragging) IndicatorDragScale else 1f,
+    val fallbackDragScale by animateFloatAsState(
+        targetValue = if (isFallbackDragging) IndicatorDragScale else 1f,
         animationSpec = HiMotion.spatialFast(),
         label = "ShellIndicatorDragScale",
     )
     val indicatorColor = MaterialTheme.colorScheme.primary.copy(
         alpha = HiTheme.glass.indicatorAlpha.coerceIn(0f, 1f),
     )
-    val api33DragLens = isDragging && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-    val dragLensBrush = remember(darkTheme) {
-        val alphas = if (darkTheme) {
-            listOf(
-                HiGlassTokens.DarkBorderHighlightTopLeftAlpha,
-                HiGlassTokens.DarkBorderHighlightMidAlpha,
-                HiGlassTokens.DarkBorderHighlightBottomRightAlpha,
-            )
-        } else {
-            listOf(
-                HiGlassTokens.LightBorderHighlightTopLeftAlpha,
-                HiGlassTokens.LightBorderHighlightMidAlpha,
-                HiGlassTokens.LightBorderHighlightBottomRightAlpha,
-            )
-        }
-        Brush.linearGradient(alphas.map { Color.White.copy(alpha = it) }, Offset.Zero, Offset.Infinite)
-    }
 
     val dragGestureModifier = if (onCommitSelection != null) {
         Modifier.pointerInput(mode, guardLeftEdge) {
@@ -180,29 +188,47 @@ internal fun ShellIndicatorLayout(
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 if (guardLeftEdge && down.position.x < leftEdgeGuardPx) return@awaitEachGesture
+                val activeLens = currentLensDragState
                 var dragging = false
                 var cancelledByVertical = false
+                var gestureCancelled = false
                 var lastPreviewIndex: Int? = null
                 var committedIndex: Int? = null
+
+                if (activeLens != null && geometry.layoutWidth > 0 && geometry.offsets.isNotEmpty()) {
+                    val selIdx = ShellDestination.entries.indexOf(currentSelected).coerceAtLeast(0).toFloat()
+                    activeLens.press(fromIndex = selIdx, toIndex = geometry.fractionalIndexAtX(down.position.x))
+                    val downIdx = geometry.indexAtX(down.position.x)
+                    lastPreviewIndex = downIdx
+                    currentOnPreviewChange?.invoke(ShellDestination.entries.getOrNull(downIdx))
+                }
 
                 try {
                     while (true) {
                         val change = awaitPointerEvent(PointerEventPass.Initial).changes
                             .firstOrNull { it.id == down.id } ?: break
                         if (!dragging) {
-                            if (!change.pressed) break
+                            if (!change.pressed) {
+                                gestureCancelled = change.isConsumed
+                                break
+                            }
                             val dx = change.position.x - down.position.x
                             val dy = change.position.y - down.position.y
-                            if (abs(dy) > touchSlop && abs(dy) > abs(dx)) break
+                            if (abs(dy) > touchSlop && abs(dy) > abs(dx)) {
+                                gestureCancelled = true
+                                break
+                            }
                             if (abs(dx) <= touchSlop || abs(dx) < abs(dy)) continue
                             dragging = true
-                            isDragging = true
+                            if (activeLens == null) isFallbackDragging = true
                         }
                         val externallyConsumed = change.isConsumed
                         change.consume()
                         if (!change.pressed) {
                             if (!cancelledByVertical && !externallyConsumed) {
                                 committedIndex = lastPreviewIndex
+                            } else {
+                                gestureCancelled = true
                             }
                             break
                         }
@@ -214,15 +240,26 @@ internal fun ShellIndicatorLayout(
                         }
                         val nextPreview = if (verticalOut > cancelVerticalPx) {
                             if (!cancelledByVertical) {
-                                indicatorAnimator.reboundDuringDrag(
-                                    targetKey = currentSelected,
-                                    targetRect = geometry.itemRect(selIdx),
-                                    reducedMotion = currentReducedMotion,
-                                )
+                                if (activeLens != null) {
+                                    activeLens.animatePressedValue(selIdx.toFloat())
+                                } else {
+                                    indicatorAnimator.reboundDuringDrag(
+                                        targetKey = currentSelected,
+                                        targetRect = geometry.itemRect(selIdx),
+                                        reducedMotion = currentReducedMotion,
+                                    )
+                                }
                             }
                             null
                         } else if (geometry.layoutWidth > 0 && geometry.offsets.isNotEmpty()) {
-                            indicatorAnimator.snapDuringDrag(geometry.dragRectAtX(change.position.x))
+                            if (activeLens != null) {
+                                activeLens.updateDragValue(
+                                    target = geometry.fractionalIndexAtX(change.position.x),
+                                    uptimeMillis = change.uptimeMillis,
+                                )
+                            } else {
+                                indicatorAnimator.snapDuringDrag(geometry.dragRectAtX(change.position.x))
+                            }
                             geometry.indexAtX(change.position.x)
                         } else {
                             null
@@ -235,16 +272,26 @@ internal fun ShellIndicatorLayout(
                         }
                     }
                 } finally {
-                    if (dragging) {
-                        isDragging = false
-                        currentOnPreviewChange?.invoke(null)
-                        val commitIdx = committedIndex
+                    currentOnPreviewChange?.invoke(null)
+                    val origIdx = ShellDestination.entries.indexOf(currentSelected).coerceAtLeast(0)
+                    val commitIdx = committedIndex
+                    if (activeLens != null) {
+                        when {
+                            dragging && commitIdx != null -> {
+                                val targetDest = ShellDestination.entries[commitIdx]
+                                activeLens.animateToValue(commitIdx.toFloat())
+                                if (targetDest != currentSelected) currentOnCommitSelection?.invoke(targetDest)
+                            }
+                            dragging || gestureCancelled -> activeLens.animateToValue(origIdx.toFloat())
+                            else -> activeLens.release { ShellDestination.entries.indexOf(currentSelected).coerceAtLeast(0).toFloat() }
+                        }
+                    } else if (dragging) {
+                        isFallbackDragging = false
                         if (commitIdx != null) {
                             val targetDest = ShellDestination.entries[commitIdx]
                             indicatorAnimator.endDrag(targetDest, geometry.itemRect(commitIdx), false, currentReducedMotion)
                             if (targetDest != currentSelected) currentOnCommitSelection?.invoke(targetDest)
                         } else {
-                            val origIdx = ShellDestination.entries.indexOf(currentSelected).coerceAtLeast(0)
                             indicatorAnimator.endDrag(currentSelected, geometry.itemRect(origIdx), true, currentReducedMotion)
                         }
                     }
@@ -261,18 +308,16 @@ internal fun ShellIndicatorLayout(
                 modifier = Modifier
                     .testTag(HiShellTestTags.SelectionIndicator)
                     .graphicsLayer {
-                        scaleX = dragScale
-                        scaleY = dragScale
+                        val lens = lensDragState
+                        if (lens != null && lens.isLensMounted) {
+                            alpha = (1f - lens.pressProgress).coerceIn(0f, 1f)
+                        } else {
+                            scaleX = fallbackDragScale
+                            scaleY = fallbackDragScale
+                        }
                     }
                     .clip(HiShapeTokens.Full)
-                    .background(indicatorColor)
-                    .then(
-                        if (api33DragLens) {
-                            Modifier.border(HiGlassTokens.BorderWidth, dragLensBrush, HiShapeTokens.Full)
-                        } else {
-                            Modifier
-                        },
-                    ),
+                    .background(indicatorColor),
             )
             itemsContent()
         },
@@ -321,17 +366,25 @@ internal fun ShellIndicatorLayout(
         }
         val indicatorBottom = (layoutHeight - insetV).coerceAtLeast(insetV)
 
-        geometry.offsets = mainOffsets
-        geometry.widths = IntArray(count) { i -> itemPlaceables[i].width }
-        geometry.layoutWidth = layoutWidth
-        geometry.layoutHeight = layoutHeight
-        geometry.indicatorTop = insetV
-        geometry.indicatorBottom = indicatorBottom
+        geometry.update(
+            offsets = mainOffsets,
+            widths = IntArray(count) { i -> itemPlaceables[i].width },
+            layoutWidth = layoutWidth,
+            layoutHeight = layoutHeight,
+            indicatorTop = insetV,
+            indicatorBottom = indicatorBottom,
+        )
 
         val selMain = mainOffsets[selectedIndex].toFloat()
         val targetRect = Rect(selMain, insetV, selMain + itemPlaceables[selectedIndex].width, indicatorBottom)
 
-        val animatedRect = indicatorAnimator.resolveRect(selected, targetRect, reducedMotion)
+        val animatedRect = if (lensDragState != null && lensDragState.isLensMounted) {
+            val lensRect = geometry.rectAtFractionalIndex(lensDragState.value)
+            indicatorAnimator.syncExternalRect(selected, lensRect)
+            lensRect
+        } else {
+            indicatorAnimator.resolveRect(selected, targetRect, reducedMotion)
+        }
         val indicatorPlaceable = measurables[0].measure(
             Constraints.fixed(
                 width = animatedRect.width.roundToInt().coerceIn(0, layoutWidth),
@@ -358,6 +411,9 @@ internal fun ShellNavItem(
     modifier: Modifier = Modifier,
     highlighted: Boolean = selected,
     unreadCount: Int = 0,
+    sampling: Boolean = false,
+    samplingScale: (() -> Float)? = null,
+    showRipple: Boolean = true,
 ) {
     val cs = MaterialTheme.colorScheme
     val label = stringResource(destination.labelRes)
@@ -384,51 +440,81 @@ internal fun ShellNavItem(
             }
         }
         if (showLabel) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = tint,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-            )
+            if (sampling) {
+                SamplingNavLabel(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = tint,
+                )
+            } else {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = tint,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 
-    val interactionSource = remember { MutableInteractionSource() }
-    val indication = LocalIndication.current
-
-    Box(
-        modifier = modifier
+    val interactiveModifier = if (sampling) {
+        if (unreadDesc != null) Modifier.semantics(mergeDescendants = true) { contentDescription = unreadDesc } else Modifier
+    } else {
+        val interactionSource = remember { MutableInteractionSource() }
+        val indication = if (showRipple) LocalIndication.current else null
+        Modifier
             .hiPressScale(interactionSource)
             .testTag(HiShellTestTags.navItem(destination))
-            .then(
-                if (unreadDesc != null) Modifier.semantics(mergeDescendants = true) { contentDescription = unreadDesc } else Modifier,
-            )
+            .then(if (unreadDesc != null) Modifier.semantics(mergeDescendants = true) { contentDescription = unreadDesc } else Modifier)
             .clip(HiShapeTokens.Full)
-            .selectable(
-                selected = selected,
-                interactionSource = interactionSource,
-                indication = indication,
-                onClick = onClick,
-                role = Role.Tab,
-            ),
+            .selectable(selected = selected, interactionSource = interactionSource, indication = indication, onClick = onClick, role = Role.Tab)
+    }
+
+    val contentScaleModifier = if (sampling && samplingScale != null) {
+        Modifier.graphicsLayer {
+            val s = samplingScale()
+            scaleX = s
+            scaleY = s
+        }
+    } else {
+        Modifier
+    }
+
+    Box(
+        modifier = modifier.then(interactiveModifier),
         contentAlignment = Alignment.Center,
     ) {
         if (mode == ShellNavigationMode.CompactPill) {
             Row(
-                modifier = Modifier.padding(horizontal = if (showLabel) 16.dp else 12.dp, vertical = 8.dp),
+                modifier = contentScaleModifier.padding(horizontal = if (showLabel) 16.dp else 12.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) { content() }
         } else {
             Column(
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+                modifier = contentScaleModifier.padding(horizontal = 4.dp, vertical = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) { content() }
         }
     }
+}
+
+@Composable
+private fun SamplingNavLabel(text: String, style: TextStyle, color: Color) {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val resolvedStyle = style.copy(color = color)
+    val result = remember(text, resolvedStyle, measurer) {
+        measurer.measure(text, style = resolvedStyle, overflow = TextOverflow.Ellipsis, softWrap = false, maxLines = 1)
+    }
+    Spacer(
+        modifier = Modifier
+            .size(with(density) { result.size.width.toDp() }, with(density) { result.size.height.toDp() })
+            .drawBehind { drawText(result) },
+    )
 }
 
 @Stable
@@ -462,6 +548,20 @@ internal class ShellIndicatorAnimator(private val scope: CoroutineScope) {
             snapTo(current, target)
         }
         return pendingSnap ?: current.value
+    }
+
+    fun syncExternalRect(selectedKey: Any, rect: Rect) {
+        dragging = false
+        dragSnapRect = null
+        lastSelectedKey = selectedKey
+        lastTarget = rect
+        val current = animatable
+        if (current == null) {
+            animatable = Animatable(rect, Rect.VectorConverter, Rect.VisibilityThreshold)
+            pendingSnap = null
+        } else if (current.value != rect || current.isRunning) {
+            snapTo(current, rect)
+        }
     }
 
     fun snapDuringDrag(rect: Rect) {
