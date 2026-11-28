@@ -12,6 +12,7 @@ import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -70,6 +71,8 @@ fun FullEditorScreen(
     externalConsumedFocusVersion = null,
 )
 
+private val EmojiModeKeyboardOptions = KeyboardOptions(showKeyboardOnFocus = false)
+
 @Immutable
 private sealed interface EditorFocusTarget {
     data object Subject : EditorFocusTarget
@@ -80,11 +83,19 @@ private sealed interface EditorFocusTarget {
 private data class PendingFocusRestore(val version: Long, val target: EditorFocusTarget)
 
 @Stable
-private class EditorFocusTracker(initialPlacement: FullEditorPlacement) {
-    var lastPlacement: FullEditorPlacement = initialPlacement
+private class EditorFocusTracker(
+    initialSessionId: Long,
+    initialPlacement: FullEditorPlacement,
+) {
+    var committedSessionId: Long = initialSessionId
+        private set
+    var committedPlacement: FullEditorPlacement = initialPlacement
+        private set
     var focusedTarget: EditorFocusTarget? = null
+        private set
     var subjectSelection: TextRange? = null
-    var pendingRestore: PendingFocusRestore? = null
+    var pendingRestore: PendingFocusRestore? by mutableStateOf(null)
+        private set
     private var nextVersion: Long = 0L
 
     fun onFocusChanged(target: EditorFocusTarget, isFocused: Boolean) {
@@ -97,13 +108,23 @@ private class EditorFocusTracker(initialPlacement: FullEditorPlacement) {
         if (isFocused) subjectSelection = selection
     }
 
-    fun onPlacement(placement: FullEditorPlacement): PendingFocusRestore? {
-        if (placement != lastPlacement) {
-            lastPlacement = placement
-            val target = focusedTarget ?: pendingRestore?.target
-            if (target != null) pendingRestore = PendingFocusRestore(++nextVersion, target)
+    fun targetForPlacementMove(sessionId: Long, placement: FullEditorPlacement): EditorFocusTarget? =
+        if (placement != committedPlacement) {
+            focusedTarget ?: pendingRestore?.takeIf { sessionId == committedSessionId }?.target
+        } else {
+            null
         }
-        return pendingRestore
+
+    fun commit(sessionId: Long, placement: FullEditorPlacement, targetToRestore: EditorFocusTarget?) {
+        if (sessionId != committedSessionId) {
+            committedSessionId = sessionId
+            subjectSelection = null
+            pendingRestore = null
+        }
+        if (placement != committedPlacement) {
+            committedPlacement = placement
+            if (targetToRestore != null) pendingRestore = PendingFocusRestore(++nextVersion, targetToRestore)
+        }
     }
 
     fun consume(version: Long) {
@@ -126,9 +147,10 @@ internal fun FullEditorScreenContent(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val localConsumedFocusVersion = rememberSaveable(uiState.sessionId) { mutableLongStateOf(0L) }
     val consumedFocusVersionState = externalConsumedFocusVersion ?: localConsumedFocusVersion
-    val focusTracker = remember(uiState.sessionId) { EditorFocusTracker(placement) }
-    val pendingFocusRestore = focusTracker.onPlacement(placement)
+    val focusTracker = remember { EditorFocusTracker(uiState.sessionId, placement) }
+    val moveRestoreTarget = focusTracker.targetForPlacementMove(uiState.sessionId, placement)
     SideEffect {
+        focusTracker.commit(uiState.sessionId, placement, moveRestoreTarget)
         if (consumedFocusVersionState.longValue > uiState.focusRequestVersion) {
             consumedFocusVersionState.longValue = uiState.focusRequestVersion
         }
@@ -219,14 +241,15 @@ internal fun FullEditorScreenContent(
                     }
                     val shouldFocusSubject = uiState.isNewThread && uiState.subject.isBlank()
                     val showAutoFocusKeyboard: () -> Unit = { if (!emojiController.isEmojiModeActive) keyboardController?.show() }
-                    val afterMoveFocusRestore: () -> Unit = { if (emojiController.isEmojiModeActive) keyboardController?.hide() }
+                    val pendingFocusRestore = focusTracker.pendingRestore
+                    val fieldKeyboardOptions = if (emojiController.isEmojiModeActive) EmojiModeKeyboardOptions else KeyboardOptions.Default
                     if (uiState.isNewThread) {
-                        NewThreadMetaSection(uiState.selectedFid, uiState.availableForums, uiState.typeOptions, uiState.hasSelectableCategories, uiState.selectedTypeId, uiState.subject, uiState.bodySyncVersion, uiState.focusRequestVersion, consumedFocusVersionState, uiState.isLoggedIn, shouldFocusSubject, uiState.validationError, viewModel::selectForum, viewModel::selectCategory, viewModel::onSubjectChanged, onInputPress, showAutoFocusKeyboard, focusTracker, pendingFocusRestore, afterMoveFocusRestore)
+                        NewThreadMetaSection(uiState.selectedFid, uiState.availableForums, uiState.typeOptions, uiState.hasSelectableCategories, uiState.selectedTypeId, uiState.subject, uiState.bodySyncVersion, uiState.focusRequestVersion, consumedFocusVersionState, uiState.isLoggedIn, shouldFocusSubject, uiState.validationError, viewModel::selectForum, viewModel::selectCategory, viewModel::onSubjectChanged, onInputPress, showAutoFocusKeyboard, focusTracker, pendingFocusRestore, fieldKeyboardOptions)
                     } else if (uiState.isEditPost && uiState.showsEditSubjectField) {
-                        EditPostMetaSection(uiState.typeOptions, uiState.hasSelectableCategories, uiState.selectedTypeId, uiState.subject, uiState.bodySyncVersion, uiState.validationError, viewModel::selectCategory, viewModel::onSubjectChanged, onInputPress, focusTracker, pendingFocusRestore, afterMoveFocusRestore)
+                        EditPostMetaSection(uiState.typeOptions, uiState.hasSelectableCategories, uiState.selectedTypeId, uiState.subject, uiState.bodySyncVersion, uiState.validationError, viewModel::selectCategory, viewModel::onSubjectChanged, onInputPress, focusTracker, pendingFocusRestore, fieldKeyboardOptions)
                     }
                     ImageUploadStrip(uiState.uploads, uiState.insertedImageIds, uiState.uploadSummaryProgress, viewModel::onInsertUploadedImage, viewModel::retryUpload, viewModel::removeUpload)
-                    EditorRichBodySection(uiState.body, uiState.bodySyncVersion, uiState.focusRequestVersion, consumedFocusVersionState, uiState.isLoggedIn, shouldFocusSubject, previewUriByImageId, visualBodyPlaceholder, bodyContentDescription, viewModel::onTextBlockChanged, viewModel::onTextBlockSelectionChanged, viewModel::onRemoveInlineImageBlock, viewModel::onBackspace, { activeBodyFocusRequester = it }, onInputPress, showAutoFocusKeyboard, focusTracker, pendingFocusRestore, afterMoveFocusRestore)
+                    EditorRichBodySection(uiState.body, uiState.bodySyncVersion, uiState.focusRequestVersion, consumedFocusVersionState, uiState.isLoggedIn, shouldFocusSubject, previewUriByImageId, visualBodyPlaceholder, bodyContentDescription, viewModel::onTextBlockChanged, viewModel::onTextBlockSelectionChanged, viewModel::onRemoveInlineImageBlock, viewModel::onBackspace, { activeBodyFocusRequester = it }, onInputPress, showAutoFocusKeyboard, focusTracker, pendingFocusRestore, fieldKeyboardOptions)
                     LaunchedEffect(pendingFocusRestore?.version) { pendingFocusRestore?.let { focusTracker.consume(it.version) } }
                     if (uiState.validationError == FullEditorValidationError.ContentTooShort) {
                         Text(stringResource(FullEditorValidationError.ContentTooShort.messageRes), style = MaterialTheme.typography.bodySmall, color = cs.error, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
@@ -397,7 +420,7 @@ private fun <K> EditorDropdownField(label: String, selectedLabel: String?, isErr
 }
 
 @Composable
-private fun NewThreadMetaSection(selectedFid: Int?, availableForums: List<ForumMetadata>, typeOptions: Map<String, String>, hasSelectableCategories: Boolean, selectedTypeId: String, subject: String, syncVersion: Long, focusRequestVersion: Long, consumedFocusVersionState: MutableLongState, isLoggedIn: Boolean, shouldFocusSubject: Boolean, validationError: FullEditorValidationError?, onSelectForum: (Int) -> Unit, onSelectCategory: (String) -> Unit, onSubjectChanged: (String) -> Unit, onInputPress: () -> Unit = {}, onShowKeyboard: () -> Unit = {}, focusTracker: EditorFocusTracker? = null, pendingFocusRestore: PendingFocusRestore? = null, onAfterFocusRestore: () -> Unit = {}) {
+private fun NewThreadMetaSection(selectedFid: Int?, availableForums: List<ForumMetadata>, typeOptions: Map<String, String>, hasSelectableCategories: Boolean, selectedTypeId: String, subject: String, syncVersion: Long, focusRequestVersion: Long, consumedFocusVersionState: MutableLongState, isLoggedIn: Boolean, shouldFocusSubject: Boolean, validationError: FullEditorValidationError?, onSelectForum: (Int) -> Unit, onSelectCategory: (String) -> Unit, onSubjectChanged: (String) -> Unit, onInputPress: () -> Unit = {}, onShowKeyboard: () -> Unit = {}, focusTracker: EditorFocusTracker? = null, pendingFocusRestore: PendingFocusRestore? = null, keyboardOptions: KeyboardOptions = KeyboardOptions.Default) {
     val cs = MaterialTheme.colorScheme
     val forumOptions = remember(availableForums) { availableForums.map { it.fid to it.fullName } }
     val selectedForumName = selectedFid?.takeIf { it > 0 }?.let { ForumMetadataRegistry.resolve(it).fullName }
@@ -412,13 +435,13 @@ private fun NewThreadMetaSection(selectedFid: Int?, availableForums: List<ForumM
         if (validationError == FullEditorValidationError.SelectForum || validationError == FullEditorValidationError.SelectCategory) {
             Text(stringResource(validationError.messageRes), style = MaterialTheme.typography.bodySmall, color = cs.error)
         }
-        EditorSubjectField(subject, syncVersion, validationError, onSubjectChanged, onInputPress, focusRequestVersion, consumedFocusVersionState, isLoggedIn, shouldFocusSubject, onShowKeyboard, focusTracker, pendingFocusRestore, onAfterFocusRestore)
+        EditorSubjectField(subject, syncVersion, validationError, onSubjectChanged, onInputPress, focusRequestVersion, consumedFocusVersionState, isLoggedIn, shouldFocusSubject, onShowKeyboard, focusTracker, pendingFocusRestore, keyboardOptions)
     }
     HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.5f), thickness = 0.5.dp)
 }
 
 @Composable
-private fun EditPostMetaSection(typeOptions: Map<String, String>, hasSelectableCategories: Boolean, selectedTypeId: String, subject: String, syncVersion: Long, validationError: FullEditorValidationError?, onSelectCategory: (String) -> Unit, onSubjectChanged: (String) -> Unit, onInputPress: () -> Unit = {}, focusTracker: EditorFocusTracker? = null, pendingFocusRestore: PendingFocusRestore? = null, onAfterFocusRestore: () -> Unit = {}) {
+private fun EditPostMetaSection(typeOptions: Map<String, String>, hasSelectableCategories: Boolean, selectedTypeId: String, subject: String, syncVersion: Long, validationError: FullEditorValidationError?, onSelectCategory: (String) -> Unit, onSubjectChanged: (String) -> Unit, onInputPress: () -> Unit = {}, focusTracker: EditorFocusTracker? = null, pendingFocusRestore: PendingFocusRestore? = null, keyboardOptions: KeyboardOptions = KeyboardOptions.Default) {
     val cs = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (hasSelectableCategories) {
@@ -428,13 +451,13 @@ private fun EditPostMetaSection(typeOptions: Map<String, String>, hasSelectableC
                 Text(stringResource(validationError.messageRes), style = MaterialTheme.typography.bodySmall, color = cs.error)
             }
         }
-        EditorSubjectField(subject, syncVersion, validationError, onSubjectChanged, onInputPress, focusTracker = focusTracker, pendingFocusRestore = pendingFocusRestore, onAfterFocusRestore = onAfterFocusRestore)
+        EditorSubjectField(subject, syncVersion, validationError, onSubjectChanged, onInputPress, focusTracker = focusTracker, pendingFocusRestore = pendingFocusRestore, keyboardOptions = keyboardOptions)
     }
     HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.5f), thickness = 0.5.dp)
 }
 
 @Composable
-private fun EditorSubjectField(subject: String, syncVersion: Long, validationError: FullEditorValidationError?, onSubjectChanged: (String) -> Unit, onInputPress: () -> Unit = {}, focusRequestVersion: Long = 0L, consumedFocusVersionState: MutableLongState? = null, isLoggedIn: Boolean = false, shouldFocus: Boolean = false, onShowKeyboard: () -> Unit = {}, focusTracker: EditorFocusTracker? = null, pendingFocusRestore: PendingFocusRestore? = null, onAfterFocusRestore: () -> Unit = {}) {
+private fun EditorSubjectField(subject: String, syncVersion: Long, validationError: FullEditorValidationError?, onSubjectChanged: (String) -> Unit, onInputPress: () -> Unit = {}, focusRequestVersion: Long = 0L, consumedFocusVersionState: MutableLongState? = null, isLoggedIn: Boolean = false, shouldFocus: Boolean = false, onShowKeyboard: () -> Unit = {}, focusTracker: EditorFocusTracker? = null, pendingFocusRestore: PendingFocusRestore? = null, keyboardOptions: KeyboardOptions = KeyboardOptions.Default) {
     val cs = MaterialTheme.colorScheme
     val subjectHint = stringResource(R.string.compose_field_subject_hint)
     val subjectStyle = MaterialTheme.typography.titleMedium.copy(color = cs.onSurface)
@@ -449,7 +472,6 @@ private fun EditorSubjectField(subject: String, syncVersion: Long, validationErr
     val subjectInteraction = remember { MutableInteractionSource() }
     val focusRequester = remember { FocusRequester() }
     val latestOnInputPress by rememberUpdatedState(onInputPress)
-    val latestAfterRestore by rememberUpdatedState(onAfterFocusRestore)
     LaunchedEffect(subjectInteraction) { subjectInteraction.interactions.collect { if (it is PressInteraction.Press) latestOnInputPress() } }
     LaunchedEffect(focusRequestVersion) {
         val consumed = consumedFocusVersionState?.longValue ?: 0L
@@ -468,13 +490,12 @@ private fun EditorSubjectField(subject: String, syncVersion: Long, validationErr
                 if (subjectFieldState.selection != clamped) subjectFieldState.edit { selection = clamped }
             }
             runCatching { focusRequester.requestFocus() }
-            latestAfterRestore()
         }
     }
     val titleErr = validationError == FullEditorValidationError.EnterTitle || validationError == FullEditorValidationError.TitleTooShort
     Box(Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).clip(HiShapeTokens.Small).background(cs.surfaceContainerLow).border(1.dp, if (titleErr) cs.error else cs.outlineVariant, HiShapeTokens.Small).padding(horizontal = 12.dp, vertical = 12.dp), Alignment.CenterStart) {
         BasicTextField(
-            subjectFieldState, Modifier.fillMaxWidth().focusRequester(focusRequester).onFocusChanged { st -> focused = st.isFocused; focusTracker?.onSubjectFocusChanged(st.isFocused, subjectFieldState.selection) }.semantics { contentDescription = subjectHint }, textStyle = subjectStyle, cursorBrush = SolidColor(cs.primary),
+            subjectFieldState, Modifier.fillMaxWidth().focusRequester(focusRequester).onFocusChanged { st -> focused = st.isFocused; focusTracker?.onSubjectFocusChanged(st.isFocused, subjectFieldState.selection) }.semantics { contentDescription = subjectHint }, textStyle = subjectStyle, keyboardOptions = keyboardOptions, cursorBrush = SolidColor(cs.primary),
             interactionSource = subjectInteraction, lineLimits = TextFieldLineLimits.MultiLine(1, 2),
             decorator = { inner -> Box(Modifier.fillMaxWidth()) { if (subjectFieldState.text.isEmpty()) Text(subjectHint, style = subjectStyle, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis); inner() } },
         )
@@ -483,12 +504,11 @@ private fun EditorSubjectField(subject: String, syncVersion: Long, validationErr
 }
 
 @Composable
-private fun EditorRichBodySection(document: EditorBodyDocument, syncVersion: Long, focusRequestVersion: Long, consumedFocusVersionState: MutableLongState, isLoggedIn: Boolean, preferSubjectFocus: Boolean, previewUriByImageId: Map<String, Uri>, visualPlaceholder: String?, bodyContentDescription: String, onTextBlockChanged: (String, String, Int, Int) -> Unit, onTextBlockSelectionChanged: (String, Int, Int) -> Unit, onRemoveInlineImage: (String) -> Unit, onBackspaceAtBlockStart: () -> Unit, onActiveFocusRequester: (FocusRequester) -> Unit = {}, onInputPress: () -> Unit = {}, onShowKeyboard: () -> Unit = {}, focusTracker: EditorFocusTracker? = null, pendingFocusRestore: PendingFocusRestore? = null, onAfterFocusRestore: () -> Unit = {}) {
+private fun EditorRichBodySection(document: EditorBodyDocument, syncVersion: Long, focusRequestVersion: Long, consumedFocusVersionState: MutableLongState, isLoggedIn: Boolean, preferSubjectFocus: Boolean, previewUriByImageId: Map<String, Uri>, visualPlaceholder: String?, bodyContentDescription: String, onTextBlockChanged: (String, String, Int, Int) -> Unit, onTextBlockSelectionChanged: (String, Int, Int) -> Unit, onRemoveInlineImage: (String) -> Unit, onBackspaceAtBlockStart: () -> Unit, onActiveFocusRequester: (FocusRequester) -> Unit = {}, onInputPress: () -> Unit = {}, onShowKeyboard: () -> Unit = {}, focusTracker: EditorFocusTracker? = null, pendingFocusRestore: PendingFocusRestore? = null, keyboardOptions: KeyboardOptions = KeyboardOptions.Default) {
     val cs = MaterialTheme.colorScheme
     val bodyStyle = HiTheme.typography.postBody.copy(color = cs.onSurface)
     val latestOnBs by rememberUpdatedState(onBackspaceAtBlockStart)
     val latestOnInputPress by rememberUpdatedState(onInputPress)
-    val latestAfterRestore by rememberUpdatedState(onAfterFocusRestore)
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
         document.blocks.forEachIndexed { index, block ->
             key(block.id) {
@@ -517,7 +537,6 @@ private fun EditorRichBodySection(document: EditorBodyDocument, syncVersion: Lon
                                 focusTracker?.consume(restore.version)
                                 if (fieldState.selection != targetSel) fieldState.edit { selection = targetSel }
                                 runCatching { focusRequester.requestFocus() }
-                                latestAfterRestore()
                             }
                         }
                         BasicTextField(
@@ -526,7 +545,7 @@ private fun EditorRichBodySection(document: EditorBodyDocument, syncVersion: Lon
                                 .onFocusChanged { st -> focused = st.isFocused; focusTracker?.onFocusChanged(EditorFocusTarget.Body(block.id), st.isFocused); if (st.isFocused) { onActiveFocusRequester(focusRequester); onTextBlockSelectionChanged(block.id, fieldState.selection.start, fieldState.selection.end) } }
                                 .onPreviewKeyEvent { ev -> if (hasPrevImg && ev.type == KeyEventType.KeyDown && ev.key == Key.Backspace && fieldState.selection == TextRange(0)) { latestOnBs(); true } else false }
                                 .semantics { contentDescription = bodyContentDescription },
-                            textStyle = bodyStyle, cursorBrush = SolidColor(cs.primary), interactionSource = blockInteraction, lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = if (isLast) 5 else 1),
+                            textStyle = bodyStyle, keyboardOptions = keyboardOptions, cursorBrush = SolidColor(cs.primary), interactionSource = blockInteraction, lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = if (isLast) 5 else 1),
                             decorator = { inner -> Box(Modifier.fillMaxWidth()) { if (!visualPlaceholder.isNullOrEmpty() && document.blocks.size == 1 && fieldState.text.isEmpty()) Text(visualPlaceholder, style = bodyStyle, color = cs.onSurfaceVariant); inner() } },
                         )
                     }

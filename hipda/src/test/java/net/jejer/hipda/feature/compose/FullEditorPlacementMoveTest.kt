@@ -2,16 +2,27 @@ package net.jejer.hipda.feature.compose
 
 import android.app.Application
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.platform.InterceptPlatformTextInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.PlatformTextInputInterceptor
 import androidx.compose.ui.platform.SoftwareKeyboardController
+import androidx.compose.ui.platform.WindowInfo
+import androidx.compose.ui.unit.IntSize
+import kotlin.math.roundToInt
+import net.jejer.hipda.feature.common.ForumListSource
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -496,7 +507,7 @@ class FullEditorPlacementMoveTest {
         assertEquals("1280->411 后正文必须保持不变", "移动保活选区", editorVm.uiState.value.body.serialize())
         assertEquals("1280->411 后选区必须保持 [2, 4]", TextRange(2, 4), selectionOf(bodyMatcher))
         assertEquals("1280->411 表情面板打开下移动不得调用 show()", 0, keyboardSpy.showCalls.get())
-        assertTrue("1280->411 恢复焦点后 hide() 压制键盘不得关闭表情面板", keyboardSpy.hideCalls.get() >= 1)
+        assertEquals("1280->411 表情模式下移动不应依赖 hide() 补救", 0, keyboardSpy.hideCalls.get())
     }
 
     /** 验收 3(b) & 5：表情面板打开时走 411→749→1280→749→411→1280→411 的 7 步序列，每步面板保持打开、选区与焦点不变、show()==0。 */
@@ -647,5 +658,205 @@ class FullEditorPlacementMoveTest {
         } finally {
             composeRule.mainClock.autoAdvance = true
         }
+    }
+
+    /**
+     * 修复轮 1 阻断 B1：表情模式打开下，窗口短暂失焦 → 1280×800→411×891 跨形态恢复焦点 → 窗口重新获焦，
+     * 通过 `InterceptPlatformTextInput` 实测真实平台输入会话启动次数必须为 0（从根上不请求显示键盘，且不依赖 hide() 补救）；
+     * 点击「键盘」与表情模式下点输入框两条既有路径均能正常启动输入会话并弹出键盘。
+     */
+    @OptIn(ExperimentalComposeUiApi::class)
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-xhdpi")
+    fun fix1B1_emojiModeMoveWithWindowFocusLossAndRegain_neverStartsPlatformInputSession_andSwitchBackRestoresKeyboard() {
+        val harness = MultiPaneTestHarness()
+        val postRepo = FakePostRepository()
+        val editorVm = FullEditorViewModel(postRepo, FakeImageUploadRepository(), harness.authRepo, harness.settingsRepo) { 10_000L }
+        val owner = ownerWithComposeVms(harness, postRepo, editorVm)
+        val keyboardSpy = RecordingKeyboardController()
+        val startInputCalls = AtomicInteger(0)
+        val platformInputInterceptor = PlatformTextInputInterceptor { request, nextHandler ->
+            startInputCalls.incrementAndGet()
+            nextHandler.startInputMethod(request)
+        }
+        var winSize by mutableStateOf(DpSize(1280.dp, 800.dp))
+        var windowFocused by mutableStateOf(true)
+
+        composeRule.setContent {
+            val density = LocalDensity.current
+            val fakeWindowInfo = object : WindowInfo {
+                override val isWindowFocused: Boolean get() = windowFocused
+                override val containerDpSize: DpSize get() = winSize
+                override val containerSize: IntSize
+                    get() = with(density) { IntSize(winSize.width.toPx().roundToInt(), winSize.height.toPx().roundToInt()) }
+            }
+            CompositionLocalProvider(
+                LocalWindowInfo provides fakeWindowInfo,
+                LocalViewModelStoreOwner provides owner,
+                LocalSoftwareKeyboardController provides keyboardSpy,
+            ) {
+                InterceptPlatformTextInput(interceptor = platformInputInterceptor) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        ProvideGlassEnvironment(state = GlassEnvironmentState.RefractionAndBlur) {
+                            NextAppRoot(
+                                settingsFlow = harness.settingsRepo.settings,
+                                currentAccountFlow = harness.authRepo.currentAccount,
+                                smsUnreadCountFlow = harness.smsUnread,
+                                notifyUnreadCountFlow = harness.notifyUnread,
+                                hostViewModel = harness.hostViewModel,
+                                forumViewModel = harness.forumViewModel,
+                                fullEditorViewModel = editorVm,
+                                emojiPanelSlot = emojiSlot,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.runOnIdle {
+            editorVm.open(FullEditorRequest.Reply(FullEditorHandoff("1001", 2, "", 0, 0, threadAuthor = "linus_hi")))
+        }
+        composeRule.waitForIdle()
+
+        val bodyMatcher = hasSetTextAction() and hasText("移动保活选区")
+        composeRule.onNode(hasSetTextAction()).performTextInput("移动保活选区")
+        composeRule.waitForIdle()
+        composeRule.onNode(bodyMatcher).performSemanticsAction(SemanticsActions.SetSelection) { it(2, 4, false) }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("表情").performClick()
+        composeRule.waitForIdle()
+        assertEquals("打开表情面板后切换按钮应为「键盘」", 1, composeRule.onAllNodesWithContentDescription("键盘").fetchSemanticsNodes().size)
+        assertTrue("打开表情面板后正文应保持聚焦", isNodeFocused(bodyMatcher))
+
+        // 模拟 R-U6 B1 时序：窗口失焦 -> 1280×800→411×891 移动恢复焦点 -> 窗口重新获焦
+        startInputCalls.set(0)
+        keyboardSpy.reset()
+
+        windowFocused = false
+        composeRule.waitForIdle()
+        winSize = DpSize(411.dp, 891.dp)
+        composeRule.waitForIdle()
+        windowFocused = true
+        composeRule.waitForIdle()
+
+        assertEquals("表情模式下跨形态恢复焦点并重获窗口焦点不得启动平台输入会话", 0, startInputCalls.get())
+        assertEquals("表情模式下跨形态移动不得调用 show()", 0, keyboardSpy.showCalls.get())
+        assertEquals("表情模式下跨形态恢复焦点不应依赖 hide() 补救", 0, keyboardSpy.hideCalls.get())
+        assertEquals("1280->411 后表情面板必须保持打开", 1, composeRule.onAllNodesWithContentDescription("键盘").fetchSemanticsNodes().size)
+        assertTrue("1280->411 后默认表情分类必须保持可见", composeRule.onAllNodesWithContentDescription("默认表情").fetchSemanticsNodes().isNotEmpty())
+        assertTrue("1280->411 后正文必须保持聚焦", isNodeFocused(bodyMatcher))
+        assertEquals("1280->411 后选区必须保持 [2, 4]", TextRange(2, 4), selectionOf(bodyMatcher))
+
+        // 窗口聚焦态下再跨 411 -> 749 -> 1280，同样不得启动平台输入会话
+        winSize = DpSize(749.dp, 559.dp)
+        composeRule.waitForIdle()
+        winSize = DpSize(1280.dp, 800.dp)
+        composeRule.waitForIdle()
+        assertEquals("表情模式下 411->749->1280 移动不得启动平台输入会话", 0, startInputCalls.get())
+        assertEquals("表情模式下 411->749->1280 移动不得调用 show()", 0, keyboardSpy.showCalls.get())
+        assertTrue("表情模式下 411->749->1280 正文必须保持聚焦", isNodeFocused(bodyMatcher))
+        assertEquals("表情模式下 411->749->1280 选区必须保持 [2, 4]", TextRange(2, 4), selectionOf(bodyMatcher))
+
+        // 路径 1：点「键盘」按钮切回键盘，必须恢复启动平台输入会话并调 show()
+        composeRule.onNodeWithContentDescription("键盘").performClick()
+        composeRule.waitForIdle()
+        assertEquals("点「键盘」后表情面板应关闭（切回「表情」按钮）", 1, composeRule.onAllNodesWithContentDescription("表情").fetchSemanticsNodes().size)
+        assertTrue("点「键盘」切回后必须启动真实平台输入会话", startInputCalls.get() >= 1)
+        assertTrue("点「键盘」切回后必须调用 keyboardController.show()", keyboardSpy.showCalls.get() >= 1)
+
+        // 路径 2：再次打开表情面板后点击输入框，同样必须切回并启动输入会话、弹键盘
+        composeRule.onNodeWithContentDescription("表情").performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, composeRule.onAllNodesWithContentDescription("键盘").fetchSemanticsNodes().size)
+        startInputCalls.set(0)
+        keyboardSpy.reset()
+        composeRule.onNode(bodyMatcher).performClick()
+        composeRule.waitForIdle()
+        assertEquals("表情模式下点输入框应关闭表情面板", 1, composeRule.onAllNodesWithContentDescription("表情").fetchSemanticsNodes().size)
+        assertTrue("表情模式下点输入框必须启动真实平台输入会话", startInputCalls.get() >= 1)
+        assertTrue("表情模式下点输入框必须调用 keyboardController.show()", keyboardSpy.showCalls.get() >= 1)
+    }
+
+    /**
+     * 修复轮 1 阻断 B2：1280×800 右栏版块 A 空白新帖（标题自动聚焦）→ 经真实 NextAppRoot 发版块 B 空白新帖请求（原地切换会话）→
+     * 确认标题仍获焦 → 缩窗至 749×559（居中模态），标题仍保持获焦且选区不变。
+     */
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-xhdpi")
+    fun fix1B2_inPlaceSessionSwitchNewThreadForumAToForumB_keepsSubjectFocusAndSelectionOnMove() {
+        val harness = MultiPaneTestHarness()
+        val postRepo = FakePostRepository()
+        val editorVm = FullEditorViewModel(postRepo, FakeImageUploadRepository(), harness.authRepo, harness.settingsRepo) { 10_000L }
+        val owner = ownerWithComposeVms(harness, postRepo, editorVm)
+        val keyboardSpy = RecordingKeyboardController()
+        var winSize by mutableStateOf(DpSize(1280.dp, 800.dp))
+
+        composeRule.setContent {
+            MultiPaneResizableWindowHost(winSize) {
+                CompositionLocalProvider(
+                    LocalViewModelStoreOwner provides owner,
+                    LocalSoftwareKeyboardController provides keyboardSpy,
+                ) {
+                    ProvideGlassEnvironment(state = GlassEnvironmentState.RefractionAndBlur) {
+                        NextAppRoot(
+                            settingsFlow = harness.settingsRepo.settings,
+                            currentAccountFlow = harness.authRepo.currentAccount,
+                            smsUnreadCountFlow = harness.smsUnread,
+                            notifyUnreadCountFlow = harness.notifyUnread,
+                            hostViewModel = harness.hostViewModel,
+                            forumViewModel = harness.forumViewModel,
+                            fullEditorViewModel = editorVm,
+                            emojiPanelSlot = emojiSlot,
+                        )
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        // 1. 版块 A（fid=2）空白新帖打开，标题自动聚焦
+        composeRule.runOnIdle { harness.hostViewModel.selectForumSource(ForumListSource.Forum(2)) }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("发新帖").performClick()
+        composeRule.waitForIdle()
+        val sessionA = editorVm.uiState.value.sessionId
+        assertEquals(2, editorVm.uiState.value.selectedFid)
+        assertTrue("版块 A 新帖打开后标题应自动获焦", isNodeFocused(subjectMatcher))
+        assertEquals(TextRange(0, 0), selectionOf(subjectMatcher))
+
+        // 2. 保持编辑器挂载，切至无草稿的版块 B（fid=6）并经真实 NextAppRoot 发新帖入口原地替换会话
+        composeRule.runOnIdle { harness.hostViewModel.selectForumSource(ForumListSource.Forum(6)) }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("发新帖").performClick()
+        composeRule.waitForIdle()
+        val sessionB = editorVm.uiState.value.sessionId
+        assertTrue("切至版块 B 发新帖必须创建新会话(sessionA=$sessionA, sessionB=$sessionB)", sessionB != sessionA)
+        assertEquals(6, editorVm.uiState.value.selectedFid)
+        assertEquals("", editorVm.uiState.value.subject)
+        assertTrue("原地切换至版块 B 空白新帖后同一标题节点应仍获焦", isNodeFocused(subjectMatcher))
+        assertFalse("原地切换后正文不应获焦", isNodeFocused(newThreadBodyMatcher))
+        assertEquals(TextRange(0, 0), selectionOf(subjectMatcher))
+
+        // 3. 缩窗至 749×559（RightPane -> CenteredModal）：标题仍获焦、选区保持 [0, 0] 且 show()==0
+        keyboardSpy.reset()
+        winSize = DpSize(749.dp, 559.dp)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("关闭").assertIsDisplayed()
+        assertTrue("原地切会话后缩窗至 749×559，标题必须保持获焦", isNodeFocused(subjectMatcher))
+        assertFalse("缩窗至 749×559 后正文不得获焦", isNodeFocused(newThreadBodyMatcher))
+        assertEquals("缩窗至 749×559 后标题选区必须保持 [0, 0]", TextRange(0, 0), selectionOf(subjectMatcher))
+        assertEquals("跨形态移动不得调用 show()", 0, keyboardSpy.showCalls.get())
+
+        // 4. 版块 B 输入标题再缩至 411×891（FullScreen），标题仍获焦且选区在末尾
+        composeRule.onNode(subjectMatcher).performTextInput("版块B标题")
+        composeRule.waitForIdle()
+        keyboardSpy.reset()
+        winSize = DpSize(411.dp, 891.dp)
+        composeRule.waitForIdle()
+        assertTrue("缩窗至 411×891 后版块 B 标题必须保持获焦", isNodeFocused(subjectMatcher))
+        assertEquals("缩窗至 411×891 后版块 B 标题选区必须在末尾", TextRange(5, 5), selectionOf(subjectMatcher))
+        assertEquals("缩窗至 411×891 移动不得调用 show()", 0, keyboardSpy.showCalls.get())
     }
 }
