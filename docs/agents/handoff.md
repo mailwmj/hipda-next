@@ -168,6 +168,7 @@
 ## 2026-11-29 U6（修复 U5 遗留 1、2）
 
 - 已合入：U6（`6483a56`）：壳层与根部共用当帧 `currentShellPaneLayout`（去掉 `latestPaneLayout` 的 `SideEffect` 回写，编辑器每帧恰好挂载一处，`1280→411` 表情面板保持打开）；编辑器跨 FullScreen/CenteredModal/RightPane 移动后恢复原获焦输入框与选区；表情模式下恢复焦点与系统返回关面板都不启动输入法（`suppressKeyboardOnFocus`，只由点「键盘」/点输入框/新会话自动聚焦解除）。R-U6（Sol）修复轮 1–2 后 APPROVE `@0f57748`，V-U6（Terra）PASS `@0f57748`（探针 `29d8055`，CI `46172245089`）；分支 CI `46170777503`。
+- main CI `46173461762`（`6483a56`）只因既有不稳定项 `EditPostMockWebServerAndDraftTest:319` `events.single()` 失败（1697 项中 1 项，U6 未触及；同树代码在分支 CI `46170777503` 与 V CI `46172245089` 均绿），按 pre-existing 处理未重跑。该竞态应开卡修复。
 - 调度备注：Carbon 当时 `create_agent` 报 `Unknown model ID`（`list_models` 仍列出），审查改用 Sol；Hydrogen 额度用尽（约 128 小时后重置），验证改用 Terra。
 - 建议（未做）：
   - R-U6 B4：同一次重组里既切换会话（右栏回复 → 空白新帖）又跨形态时，旧会话正文 `t0` 的恢复请求会抢走新帖标题焦点（`FullEditorScreen.kt` `EditorFocusTracker` 未按会话过滤 `focusedTarget`）；用户操作难以同帧触发。
