@@ -958,7 +958,7 @@ class HiAdaptiveShellTest {
         onNodeWithTag(HiShellTestTags.sidebarEntry(ShellSidebarEntry.MyReplies)).assertIsDisplayed()
         onNodeWithTag(HiShellTestTags.sidebarEntry(ShellSidebarEntry.History)).assertIsDisplayed()
 
-        // 7. 从浮层内点“管理版块”或账号行同步先关闭浮层再触发居中模态回调
+        // 7. 从浮层内点“管理版块”同步先关闭浮层再触发居中模态回调；浮层顶部不含账号行，收起 64dp 轨底部仍保留账号头像入口
         onNodeWithTag(HiShellTestTags.SidebarManageForumsButton).performClick()
         waitForIdle()
         assertEquals(1, manageForumsClicks)
@@ -966,10 +966,14 @@ class HiAdaptiveShellTest {
 
         onNodeWithTag(HiShellTestTags.SidebarToggleButton).performClick()
         waitForIdle()
-        onNodeWithTag(HiShellTestTags.SidebarAccountRow).performClick()
+        onNodeWithTag(HiShellTestTags.SidebarModalDrawer).assertIsDisplayed()
+        onNodeWithTag(HiShellTestTags.SidebarAccountRow).assertDoesNotExist()
+        onNodeWithTag(HiShellTestTags.SidebarToggleButton).performClick()
+        waitForIdle()
+        onNodeWithTag(HiShellTestTags.SidebarModalDrawer).assertDoesNotExist()
+        onNodeWithTag(HiShellTestTags.SidebarAccountRow).assertIsDisplayed().performClick()
         waitForIdle()
         assertEquals(1, accountClicks)
-        onNodeWithTag(HiShellTestTags.SidebarModalDrawer).assertDoesNotExist()
     }
 
     @Test

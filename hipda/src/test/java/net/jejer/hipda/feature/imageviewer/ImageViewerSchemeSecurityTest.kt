@@ -6,6 +6,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
@@ -189,14 +190,13 @@ class ImageViewerSchemeSecurityTest {
         assertEquals("非法 URL 必须发起 0 次 Coil 请求", 0, loader.requestCount)
         assertEquals("非法 URL 必须发起 0 次原图下载", 0, downloader.requestedUrls.size)
         composeRule.onNodeWithText("图片加载失败").assertIsDisplayed()
-        composeRule.onNodeWithText("查看原图").assertIsNotEnabled()
-        composeRule.onNodeWithText("保存图片").assertIsNotEnabled()
-        composeRule.onNodeWithText("分享").assertIsNotEnabled()
+        composeRule.onNodeWithText("查看原图").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("保存图片").assertIsNotEnabled()
+        composeRule.onNodeWithContentDescription("分享").assertIsNotEnabled()
 
         // 强行点击底栏按钮亦不得触发下载、保存或分享
-        composeRule.onNodeWithText("查看原图").performClick()
-        composeRule.onNodeWithText("保存图片").performClick()
-        composeRule.onNodeWithText("分享").performClick()
+        composeRule.onNodeWithContentDescription("保存图片").performClick()
+        composeRule.onNodeWithContentDescription("分享").performClick()
         composeRule.waitForIdle()
 
         assertEquals(0, loader.requestCount)

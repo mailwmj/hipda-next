@@ -42,6 +42,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import net.jejer.hipda.BuildConfig
 import net.jejer.hipda.R
+import net.jejer.hipda.data.account.SavedAccount
 import net.jejer.hipda.data.settings.*
 import net.jejer.hipda.feature.common.*
 import net.jejer.hipda.service.hasNotificationPermission
@@ -91,7 +92,7 @@ internal fun HiExpandableSection(visible: Boolean, content: @Composable () -> Un
     ) { content() }
 }
 
-/** 5 组设置主目录页（单栏点进二级详情；宽屏/铰链作为分组栏常显并高亮当前组，零毛玻璃）。 */
+/** 5 组设置主目录页（首行独立账号入口 + 5 组设置；单栏点进二级详情，宽屏/铰链作为分组栏常显并高亮当前组，零毛玻璃）。 */
 @Composable
 fun SettingsGroupsPane(
     selectedGroup: SettingsGroup,
@@ -102,6 +103,8 @@ fun SettingsGroupsPane(
     contentPadding: PaddingValues,
     listState: LazyListState = rememberLazyListState(),
     highlightSelected: Boolean = isSidebar,
+    account: SavedAccount? = null,
+    onAccountClick: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val cs = MaterialTheme.colorScheme
@@ -111,6 +114,18 @@ fun SettingsGroupsPane(
     Column(modifier.fillMaxSize().background(bgColor)) {
         SettingsSolidTopBar(stringResource(R.string.settings_title), scrolled, showBack, onBack)
         LazyColumn(state = listState, contentPadding = PaddingValues(top = 8.dp, bottom = contentPadding.calculateBottomPadding() + 16.dp), modifier = Modifier.weight(1f).fillMaxWidth()) {
+            item(key = "settings_account_entry") {
+                SettingsAccountEntryRow(
+                    account = account,
+                    highlightSelected = highlightSelected,
+                    onClick = onAccountClick,
+                )
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    color = cs.outlineVariant.copy(alpha = 0.5f),
+                    thickness = 0.5.dp,
+                )
+            }
             items(SettingsGroup.entries, key = { it.name }) { group ->
                 val selected = highlightSelected && group == selectedGroup
                 Row(
@@ -131,6 +146,59 @@ fun SettingsGroupsPane(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SettingsAccountEntryRow(
+    account: SavedAccount?,
+    highlightSelected: Boolean,
+    onClick: () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    val username = account?.username?.trim()?.takeIf { it.isNotEmpty() }
+    val displayName = username ?: stringResource(R.string.shell_sidebar_login)
+    val initial = username?.take(1)?.uppercase()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = if (highlightSelected) 8.dp else 0.dp, vertical = 2.dp)
+            .clip(if (highlightSelected) HiShapeTokens.Medium else HiShapeTokens.Small)
+            .defaultMinSize(minHeight = 56.dp)
+            .clickable(remember { MutableInteractionSource() }, hiListItemPressIndication(), role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(32.dp)
+                .clip(HiShapeTokens.Full)
+                .background(if (username != null) cs.primaryContainer else cs.surfaceContainerHigh),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (!initial.isNullOrEmpty()) {
+                Text(
+                    text = initial,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = cs.onPrimaryContainer,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.clearAndSetSemantics {},
+                )
+            } else {
+                Icon(Icons.Rounded.Person, contentDescription = null, tint = cs.onSurfaceVariant, modifier = Modifier.size(19.dp))
+            }
+        }
+        Text(
+            text = displayName,
+            style = MaterialTheme.typography.titleMedium,
+            color = cs.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = cs.onSurfaceVariant, modifier = Modifier.size(20.dp))
     }
 }
 
