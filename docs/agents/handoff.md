@@ -197,3 +197,9 @@
 - 用户决定跳过发布前真机冒烟直接发布：U1–U7 与 release 包 120Hz 帧率、全新安装回归仍未真机实测，发布后真机发现问题按 0.5.1（`versionCode 501`）补丁处理。
 - 建议（未做）：R-X1 S1 `ThreadDetailTopBar` 未用形参 `isAuthorOnly`/`onToggleAuthorOnly`；R-X2 `sanitizeImageUrl` 保持 `%20` 预编码、原位换 `args` 时 `DisposableEffect` 取消 `shareJob`；R-R0 提取更新说明前校验首行等于 tag、签名步加 `trap` 清理。
 - OPS 归档：`_cards/X1.md`、`X2.md` 与 `_reports/X1.md`、`X2.md`、`R-X1.md`、`R-X2.md`、`R-R0.md` 同步到 `docs/agents/cards|reports/`。
+
+## 2026-11-29 0.5.1 批次（v0.5 真机冒烟 + 用户 5 条视觉意见）
+
+- 冒烟结论：(1) 液态玻璃无模糊——**缺陷**；走的是 `drawBackdrop` 分支（半透明底色画出，采样层空），用户补充三栏右栏详情顶栏有模糊、中栏论坛顶栏没有，问题收窄到外壳/中栏采样源链路；诊断卡 D1（Neon）进行中。(2) 看图偶发停在缩略图态、双击连底层正文一起放大——**缺陷**，诊断卡 D2（Neon）进行中。(3) 半开未切双栏——**缺陷**（2448×1848 即 Fold8 自然展开 749×559dp，铰链竖向，按 product-design.md 第 82、114 行应进铰链双栏；`calculateShellPaneLayout` 正确，疑 `hingeList` 未拿到竖向分隔铰链），待用户确认当时是物理半折还是 `cmd device_state` 模拟。(4) 拖分隔线后中栏行变大——**符合设计**（< 300dp 紧凑行，`ThreadListRow.kt:43`），不改。
+- 用户视觉意见 5 条：第 2 条（中栏顶栏统一为有模糊）并入 D1 之后的修复卡；第 1、3、4、5 条合为 U8（Neon，`card/U8-visual-polish`，进行中）：看图顶/底栏去实色底与描边改渐隐暗化、保存/分享纯图标、「查看原图」唯一文字胶囊且加载完淡出；非紧凑帖子行头像垂直居中；引用块去主色竖条、正文改 `onSurfaceVariant`；展开侧栏顶部去账号行，账号入口走「设置 → 账号」（收起轨头像保留）。
+- 待用户：真机装 main CI `46228182366` 的 `debug-apk` 对照模糊；自然展开方向物理半折看是否双栏。
