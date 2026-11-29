@@ -21,6 +21,8 @@
 - 单测 JVM 默认堆不够，测试数过千后 Roborazzi 大图会触发 OOM；已在 `hipda/build.gradle.kts` `Test` 任务设置 `maxHeapSize = "1536m"` 与 `forkEvery = 400L` 守住（`CI-heap` `@822dccb`，耗时反而缩短 12.6%–16.8%）。（2026-11-26）
 - Baseline Profile 由 `:baselineprofile` 经 `nonMinifiedRelease` 专用的 `BaselineProfileHostActivity` 承载真实 `NextAppRoot` 采集，生成结果里不会有 `MainActivity` 的规则，验收时不要要求它；刷新只走 CI `workflow_dispatch -f generate_baseline_profile=true` 并逐字节导入产物（M7-4c）。（2026-11-27）
 
+- 测试里先等 `uiState` 条件再立刻断言并发收集的事件列表会偶发失败（VM 常先改状态再 `tryEmit`）；已由 `ConcurrentEventWaitScanTest` 守住（T1）。（2026-11-29）
+
 ## 协作
 - 8 个代理同时用 `gh run watch`（默认每 3 秒查一次）约 40 分钟就耗尽了 GitHub API 每小时 5000 次的额度，所有 `gh` 命令返回 403；规则已写进 DISPATCH §2（`--interval 60`）。（2026-11-24）
 - 只读审查员不能在主目录里 `git checkout`：负责人的提交会落到游离的 HEAD 上，推送 `main` 时什么都没推上去。让审查员用 `git show <commit>:<路径>` 读文件，或者在自己新建的 worktree 里检出。（2026-11-24）
