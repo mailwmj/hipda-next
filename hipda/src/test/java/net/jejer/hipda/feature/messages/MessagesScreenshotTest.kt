@@ -19,6 +19,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
@@ -87,6 +90,22 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(application = Application::class, sdk = [34])
 class MessagesScreenshotTest {
+
+    @Test
+    @Config(qualifiers = FeatureScreenshotQualifiers.PHONE_411_891)
+    fun messages_new_sms_w411_light() = withAnimatorDurationScale(0f) {
+        setContent {
+            HiTheme(themeMode = HiThemeMode.LIGHT, seed = HiColorPresets.Brand.toSeed()) {
+                NewSmsDialog(
+                    state = NewSmsComposeUiState(recipient = "linus_hi", body = "周末有空聊聊折叠屏吗？"),
+                    onRecipientChange = {}, onBodyChange = {}, onSend = {}, onDismiss = {}, onOpenLogin = {},
+                )
+            }
+        }
+        onNodeWithText("linus_hi").assertIsDisplayed()
+        onNodeWithText("周末有空聊聊折叠屏吗？").assertIsDisplayed()
+        onNode(isDialog()).captureHiSnapshot("messages_new_sms_w411_light")
+    }
 
     // ---- 短消息列表 411 / 749 / 1280dp × 浅/深（6 张） ----
 

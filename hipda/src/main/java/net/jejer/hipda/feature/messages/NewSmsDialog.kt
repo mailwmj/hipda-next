@@ -21,6 +21,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import net.jejer.hipda.R
+import net.jejer.hipda.ui.designsystem.HiFilledTextField
 import net.jejer.hipda.ui.designsystem.HiShapeTokens
 import net.jejer.hipda.ui.designsystem.feedback.HiRollingNumber
 import net.jejer.hipda.ui.designsystem.feedback.hiPressScale
@@ -53,23 +54,22 @@ internal fun NewSmsDialog(
         properties = DialogProperties(dismissOnBackPress = !state.isSending, dismissOnClickOutside = !state.isSending, usePlatformDefaultWidth = false),
         modifier = Modifier.padding(horizontal = 24.dp).widthIn(min = 280.dp, max = 480.dp),
         shape = HiShapeTokens.Large,
+        containerColor = cs.surfaceContainer,
         title = { Text(stringResource(R.string.messages_action_new_sms)) },
         text = {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(
+                HiFilledTextField(
                     value = state.recipient, onValueChange = onRecipientChange,
-                    label = { Text(stringResource(R.string.messages_new_sms_recipient)) },
-                    singleLine = true, enabled = !state.isSending, isError = state.recipientErrorRes != null,
-                    supportingText = state.recipientErrorRes?.let { errRes -> { Text(stringResource(errRes), color = cs.error) } },
+                    label = stringResource(R.string.messages_new_sms_recipient), inModal = true,
+                    singleLine = true, enabled = !state.isSending, errorText = state.recipientErrorRes?.let { stringResource(it) },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next, autoCorrectEnabled = false),
                     keyboardActions = KeyboardActions(onNext = { bodyFocus.requestFocus() }),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(
+                HiFilledTextField(
                     value = state.body, onValueChange = onBodyChange,
-                    label = { Text(stringResource(R.string.messages_new_sms_content)) },
-                    minLines = 3, maxLines = 5, enabled = !state.isSending, isError = state.bodyErrorRes != null,
-                    supportingText = state.bodyErrorRes?.let { errRes -> { Text(stringResource(errRes), color = cs.error) } },
+                    label = stringResource(R.string.messages_new_sms_content), inModal = true,
+                    minLines = 3, maxLines = 5, enabled = !state.isSending, errorText = state.bodyErrorRes?.let { stringResource(it) },
                     modifier = Modifier.fillMaxWidth().focusRequester(bodyFocus),
                 )
                 state.sendError?.let { err ->
