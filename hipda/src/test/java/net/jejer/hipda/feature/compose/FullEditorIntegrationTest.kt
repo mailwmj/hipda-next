@@ -29,6 +29,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertWidthIsAtLeast
@@ -291,6 +292,13 @@ class FullEditorIntegrationTest {
             composeRule.onAllNodesWithText("Discovery")[it.lastIndex].performClick()
         }
         composeRule.waitForIdle()
+
+        for (prefix in listOf("版块", "分类")) {
+            val dropdown = composeRule.onNodeWithContentDescription(prefix)
+            dropdown.assertIsDisplayed().assertTextContains("Discovery")
+            val touchHeight = with(composeRule.density) { dropdown.fetchSemanticsNode().touchBoundsInRoot.height.toDp() }
+            assertTrue("$prefix 下拉触控高度应至少为 48dp", touchHeight >= 48.dp)
+        }
 
         composeRule.onNodeWithContentDescription("标题").performTextInput("全新三栏完整编辑器发新帖")
         composeRule.onNodeWithContentDescription("正文").performTextInput("这是一篇用于验证发新帖完整链路的正文内容。")
