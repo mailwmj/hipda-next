@@ -35,6 +35,7 @@ import kotlinx.coroutines.withContext
 import net.jejer.hipda.R
 import net.jejer.hipda.data.network.access.AccessPriority
 import net.jejer.hipda.feature.common.*
+import net.jejer.hipda.feature.mine.ListLoadMoreButton
 import net.jejer.hipda.feature.mine.MineThreadDivider
 import net.jejer.hipda.feature.mine.MineThreadRow
 import net.jejer.hipda.ui.designsystem.HiShapeTokens
@@ -305,14 +306,15 @@ private fun ProfileThreadsTab(uiState: UserProfileUiState, listState: LazyListSt
         empty = { HiEmptyState(stringResource(R.string.profile_empty_threads)) },
         error = { err -> HiErrorState(stringResource(uiState.threadsError?.messageRes ?: R.string.common_error_load_failed), action = uiState.threadsError?.toStateAction(onRetry, onOpenLogin), details = err.details) },
     ) { items ->
-        val shouldLoadMore by remember(listState, uiState.hasNextThreadsPage, uiState.isLoadingNextThreadsPage, uiState.nextThreadsPageFailed) {
+        val latestOnLoadMore by rememberUpdatedState(onLoadMore)
+        val shouldLoadMore by remember(listState, uiState.hasNextThreadsPage, uiState.isLoadingNextThreadsPage, uiState.nextThreadsPageFailed, uiState.autoLoadMoreThreadsPaused) {
             derivedStateOf {
                 val total = listState.layoutInfo.totalItemsCount
                 val last = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
-                uiState.hasNextThreadsPage && !uiState.isLoadingNextThreadsPage && !uiState.nextThreadsPageFailed && total > 0 && last >= total - 3
+                uiState.hasNextThreadsPage && !uiState.isLoadingNextThreadsPage && !uiState.nextThreadsPageFailed && !uiState.autoLoadMoreThreadsPaused && total > 0 && last >= total - 3
             }
         }
-        LaunchedEffect(shouldLoadMore) { if (shouldLoadMore) onLoadMore() }
+        LaunchedEffect(shouldLoadMore) { if (shouldLoadMore) latestOnLoadMore() }
 
         val openLastPageLabel = stringResource(R.string.common_action_open_last_page)
         LazyColumn(state = listState, contentPadding = PaddingValues(top = 4.dp, bottom = contentPadding.calculateBottomPadding() + 24.dp), modifier = Modifier.fillMaxSize()) {
@@ -333,13 +335,12 @@ private fun ProfileThreadsTab(uiState: UserProfileUiState, listState: LazyListSt
                 MineThreadDivider()
             }
             item("threads_footer") {
-                val footer = when {
-                    uiState.isLoadingNextThreadsPage -> HiFooterState.Loading
-                    uiState.nextThreadsPageFailed -> HiFooterState.Failed(onLoadMore)
-                    !uiState.hasNextThreadsPage -> HiFooterState.End
-                    else -> null
+                when {
+                    uiState.isLoadingNextThreadsPage -> HiListFooter(HiFooterState.Loading)
+                    uiState.nextThreadsPageFailed -> HiListFooter(HiFooterState.Failed(latestOnLoadMore))
+                    uiState.autoLoadMoreThreadsPaused && uiState.hasNextThreadsPage -> ListLoadMoreButton(latestOnLoadMore)
+                    !uiState.hasNextThreadsPage -> HiListFooter(HiFooterState.End)
                 }
-                if (footer != null) HiListFooter(footer)
             }
         }
     }

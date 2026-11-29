@@ -43,6 +43,7 @@ data class ForumUiState(
     val challengeState: ChallengeState = ChallengeState.Idle,
     val selectedTypeId: String? = null,
     val referenceDate: LocalDate = LocalDate.EPOCH,
+    val autoLoadMorePaused: Boolean = false,
 )
 
 private data class TodayNewState(
@@ -55,6 +56,7 @@ private data class TodayNewState(
     val isLoadingMore: Boolean = false,
     val error: UiError? = null,
     val challengeFailure: ChallengeFailureKind? = null,
+    val autoLoadMorePaused: Boolean = false,
 )
 
 private data class AuthSessionKey(val uid: String?, val lastLoginAt: Long?, val sessionEpoch: Long, val isSignedIn: Boolean, val isSessionExpired: Boolean)
@@ -64,6 +66,7 @@ private data class ForumAuxState(
     val authGeneration: Int = 0,
     val uidGeneration: Int = 0,
     val queryUidGenerations: Map<ThreadListQuery, Int> = emptyMap(),
+    val activeLoadMoreQueries: Set<ThreadListQuery> = emptySet(),
     val referenceDate: LocalDate = LocalDate.EPOCH,
 )
 
@@ -110,7 +113,9 @@ class ForumViewModel internal constructor(
             when (src) {
                 ForumListSource.TodayNew -> combine(todayNewState, todayNewItems, auxState, siteAccessGateway.challengeState) { tn, items, aux, ch ->
                     val loading = tn.isLoading || (!tn.hasLoadedOnce && items.isEmpty() && tn.error == null)
-                    ForumUiState(src, s.followedForums, false, items, loading && items.isEmpty(), tn.isLoading && items.isNotEmpty(), tn.isLoadingMore, tn.hasMore, aux.newThreadsBySource[src] ?: 0, tn.error, tn.challengeFailure, ch, null, aux.referenceDate)
+                    val isRefreshing = tn.isLoading && items.isNotEmpty()
+                    val paused = tn.autoLoadMorePaused && tn.hasMore && !loading && !isRefreshing && !tn.isLoadingMore && tn.error == null
+                    ForumUiState(src, s.followedForums, false, items, loading && items.isEmpty(), isRefreshing, tn.isLoadingMore, tn.hasMore, aux.newThreadsBySource[src] ?: 0, tn.error, tn.challengeFailure, ch, null, aux.referenceDate, paused)
                 }
                 is ForumListSource.Forum -> {
                     val q = ThreadListQuery(fid = src.fid, sortByPostTime = s.isSortByPostTime(src.fid), typeId = typeId)
@@ -121,7 +126,11 @@ class ForumViewModel internal constructor(
                         val visibleItems = if (staleUidCache) emptyList() else load.items
                         val unsettled = (staleUidCache || (load.fetchedPage == 0 && load.stopReason == null)) && err == null
                         val loading = load.isLoading || (unsettled && visibleItems.isEmpty())
-                        ForumUiState(src, s.followedForums, load.query.sortByPostTime ?: s.isSortByPostTime(src.fid), visibleItems, loading && visibleItems.isEmpty(), load.isLoading && visibleItems.isNotEmpty(), load.isLoadingMore, !staleUidCache && load.hasMore, aux.newThreadsBySource[src] ?: 0, err?.let(UiErrorMapper::map), cf, ch, typeId, aux.referenceDate)
+                        val isRefreshing = load.isLoading && visibleItems.isNotEmpty()
+                        val isLoadingMore = load.isLoadingMore || q in aux.activeLoadMoreQueries
+                        val hasMore = !staleUidCache && load.hasMore
+                        val paused = hasMore && !loading && !isRefreshing && !isLoadingMore && err == null && load.stopReason == ThreadListBackfillStopReason.SAFETY_LIMIT_REACHED
+                        ForumUiState(src, s.followedForums, load.query.sortByPostTime ?: s.isSortByPostTime(src.fid), visibleItems, loading && visibleItems.isEmpty(), isRefreshing, isLoadingMore, hasMore, aux.newThreadsBySource[src] ?: 0, err?.let(UiErrorMapper::map), cf, ch, typeId, aux.referenceDate, paused)
                     }
                 }
             }
@@ -217,7 +226,17 @@ class ForumViewModel internal constructor(
                 if (tn.isLoading || tn.isLoadingMore || !tn.hasMore) return
                 activeRefreshJob = viewModelScope.launch { loadTodayNew(tn.page + 1, true, priority, emptyList()) }
             }
-            is ForumListSource.Forum -> viewModelScope.launch { threadListRepository.loadMore(forumQuery(src.fid), priority = priority) }
+            is ForumListSource.Forum -> {
+                val q = forumQuery(src.fid)
+                auxState.update { it.copy(activeLoadMoreQueries = it.activeLoadMoreQueries + q) }
+                viewModelScope.launch {
+                    try {
+                        threadListRepository.loadMore(q, priority = priority)
+                    } finally {
+                        auxState.update { it.copy(activeLoadMoreQueries = it.activeLoadMoreQueries - q) }
+                    }
+                }
+            }
         }
     }
 
@@ -262,15 +281,18 @@ class ForumViewModel internal constructor(
     private suspend fun loadTodayNew(page: Int, append: Boolean, priority: AccessPriority, diffPrevious: List<ThreadListItem>) {
         syncReferenceDate()
         val gen = auxState.value.authGeneration
-        todayNewState.update { it.copy(isLoading = !append, isLoadingMore = append, error = null, challengeFailure = null) }
+        val prevVisibleCount = if (append) todayNewItems.first().size else 0
+        todayNewState.update { it.copy(isLoading = !append, isLoadingMore = append, error = null, challengeFailure = null, autoLoadMorePaused = false) }
         val reqSearchId = if (append) todayNewState.value.searchId else null
         when (val res = searchRepository.getNewPosts(page = page, searchId = reqSearchId, priority = priority)) {
             is SearchResult.Success -> {
                 if (auxState.value.authGeneration != gen) return
                 val mapped = res.items.mapNotNull(SearchItem::toThreadSummary)
+                val merged = if (append) (todayNewState.value.rawThreads + mapped).distinctBy(ThreadSummary::tid) else mapped
+                val afterVisibleCount = if (append) threadListRepository.observeFiltered(flowOf(merged)).first().size else 0
                 todayNewState.update { cur ->
-                    val merged = if (append) (cur.rawThreads + mapped).distinctBy(ThreadSummary::tid) else mapped
-                    cur.copy(rawThreads = merged, page = res.page, searchId = if (append) (res.searchId ?: cur.searchId) else res.searchId, hasMore = res.hasNextPage, hasLoadedOnce = true, isLoading = false, isLoadingMore = false)
+                    val stalledAppend = append && res.hasNextPage && (merged.size <= cur.rawThreads.size || afterVisibleCount <= prevVisibleCount)
+                    cur.copy(rawThreads = merged, page = res.page, searchId = if (append) (res.searchId ?: cur.searchId) else res.searchId, hasMore = res.hasNextPage, hasLoadedOnce = true, isLoading = false, isLoadingMore = false, autoLoadMorePaused = stalledAppend)
                 }
                 if (!append) {
                     val newCount = if (diffPrevious.isEmpty()) 0 else computeTopNewThreadsCount(diffPrevious, todayNewItems.first())
@@ -281,7 +303,7 @@ class ForumViewModel internal constructor(
                 if (auxState.value.authGeneration != gen) return
                 val mappedErr = UiErrorMapper.map(res)
                 val cf = (res as? SearchError.ChallengeRequired)?.let { if (it.rejected) ChallengeFailureKind.Rejected else ChallengeFailureKind.Incomplete }
-                todayNewState.update { it.copy(hasLoadedOnce = true, isLoading = false, isLoadingMore = false, error = mappedErr, challengeFailure = cf) }
+                todayNewState.update { it.copy(hasLoadedOnce = true, isLoading = false, isLoadingMore = false, error = mappedErr, challengeFailure = cf, autoLoadMorePaused = false) }
                 if (!append && diffPrevious.isNotEmpty() && res !is SearchError.AuthRequired) _refreshErrors.tryEmit(mappedErr)
             }
         }
@@ -299,6 +321,7 @@ class ForumViewModel internal constructor(
                 authGeneration = it.authGeneration + 1,
                 uidGeneration = if (uidChanged) it.uidGeneration + 1 else it.uidGeneration,
                 queryUidGenerations = if (uidChanged) emptyMap() else it.queryUidGenerations,
+                activeLoadMoreQueries = emptySet(),
             )
         }
     }

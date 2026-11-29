@@ -60,6 +60,8 @@ import net.jejer.hipda.parser.common.DiscuzPageMeta
 import net.jejer.hipda.parser.common.DiscuzSessionInfo
 import net.jejer.hipda.parser.common.PromptCounts
 import net.jejer.hipda.parser.search.SearchPage
+import net.jejer.hipda.parser.simplelist.FavoriteThreadItem
+import net.jejer.hipda.parser.simplelist.FavoritesListPage
 import net.jejer.hipda.parser.simplelist.MyRepliesPage
 import net.jejer.hipda.parser.simplelist.MyReplyItem
 import net.jejer.hipda.parser.simplelist.MyThreadItem
@@ -730,6 +732,93 @@ class MinePagesBehaviorTest {
     }
 
     @Test
+    fun favorites_stalledNextPage_pausesShortListAutoLoadAndResumesOnLoadMoreButton() {
+        val authRepo = MutableAuthRepo(testAccount)
+        val requestedPages = CopyOnWriteArrayList<Int>()
+        val meta = DiscuzPageMeta(DiscuzSessionInfo(true, testAccount.uid, testAccount.username), "fh", null, PromptCounts())
+        val item1 = FavoriteThreadItem("7001", "收藏首屏帖", "2026-11-26 09:30", "Discovery")
+        val item3 = FavoriteThreadItem("7003", "收藏第三页新帖", "2026-11-25 10:00", "Geek Talks")
+        val pagedFavRepo = object : FavoriteRepository {
+            override val favoriteTids: StateFlow<Set<String>> = MutableStateFlow(setOf("7001", "7003")).asStateFlow()
+            override val attentionTids: StateFlow<Set<String>> = MutableStateFlow(emptySet<String>()).asStateFlow()
+            override fun isFavorite(tid: String): Boolean = tid in favoriteTids.value
+            override fun isAttention(tid: String): Boolean = false
+            override suspend fun getList(kind: FavoriteKind, page: Int, priority: AccessPriority): FavoriteListResult {
+                requestedPages += page
+                return when (page) {
+                    1 -> FavoriteListResult.Success(kind, 1, FavoritesListPage(5, listOf(item1), meta))
+                    // 第 2 页无新增可见条目但服务端声明 maxPage=5：必须暂停短列表自动续载，禁止连拉第 3/4/5 页
+                    2 -> FavoriteListResult.Success(kind, 2, FavoritesListPage(5, listOf(item1), meta))
+                    else -> FavoriteListResult.Success(kind, page, FavoritesListPage(page, listOf(item3), meta))
+                }
+            }
+            override suspend fun syncCache(kind: FavoriteKind, maxPages: Int, priority: AccessPriority) =
+                FavoriteSyncResult.Success(kind, favoriteTids.value, 1, 1, 0L)
+            override suspend fun add(kind: FavoriteKind, tid: String, priority: AccessPriority) =
+                FavoriteMutationResult.Success(kind, tid, "ok")
+            override suspend fun remove(kind: FavoriteKind, tid: String, priority: AccessPriority) =
+                FavoriteMutationResult.Success(kind, tid, "ok")
+            override suspend fun removeByForm(kind: FavoriteKind, tid: String, formhash: String, priority: AccessPriority) =
+                FavoriteMutationResult.Success(kind, tid, "ok")
+        }
+        val gateway = SiteAccessGateway(OkHttpClient(), ChallengeDetector(), ChallengeSolver { SolveResult.Cancelled })
+        val viewModel = FavoritesViewModel(pagedFavRepo, authRepo, gateway)
+
+        composeRule.setContent {
+            MineTestHost {
+                FavoritesPane(viewModel, showBack = true, onBack = {}, onOpenThread = {}, onOpenLogin = {})
+            }
+        }
+        composeRule.waitForIdle()
+
+        assertEquals("收藏无增量续载后必须停在第 2 页，不得自动连拉第 3 页", listOf(1, 2), requestedPages)
+        assertTrue(viewModel.uiState.value.tabState(FavoriteKind.FAVORITE).autoLoadMorePaused)
+        composeRule.onNodeWithText("加载更多").assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(listOf(1, 2, 3), requestedPages)
+        composeRule.onNodeWithText("收藏第三页新帖").assertIsDisplayed()
+        composeRule.onNodeWithText("没有更多了").assertIsDisplayed()
+        composeRule.onNodeWithText("加载更多").assertDoesNotExist()
+    }
+
+    @Test
+    fun myPosts_stalledNextPage_pausesShortListAutoLoadAndResumesOnLoadMoreButton() {
+        val authRepo = MutableAuthRepo(testAccount)
+        val meta = DiscuzPageMeta(DiscuzSessionInfo(true, testAccount.uid, testAccount.username), "fh", null, PromptCounts())
+        val item1 = MyThreadItem("9101", "我的首屏主题", "2026-11-26", "Discovery")
+        val item3 = MyThreadItem("9103", "我的第三页主题", "2026-11-24", "Geek Talks")
+        val searchRepo = FakeMyPostsSearchRepo(
+            threads = listOf(item1),
+            replies = emptyList(),
+            pagedThreads = mapOf(
+                1 to MyThreadsResult.Success(1, MyThreadsPage(5, listOf(item1), meta, hasTable = true)),
+                2 to MyThreadsResult.Success(2, MyThreadsPage(5, listOf(item1), meta, hasTable = true)),
+                3 to MyThreadsResult.Success(3, MyThreadsPage(3, listOf(item3), meta, hasTable = true)),
+            ),
+        )
+        val gateway = SiteAccessGateway(OkHttpClient(), ChallengeDetector(), ChallengeSolver { SolveResult.Cancelled })
+        val viewModel = MyPostsViewModel(searchRepo, authRepo, gateway)
+
+        composeRule.setContent {
+            MineTestHost {
+                MyPostsPane(viewModel, ShellSidebarEntry.MyThreads, false, true, {}, {}, {}, {})
+            }
+        }
+        composeRule.waitForIdle()
+
+        assertEquals("我的帖子无增量续载后必须停在第 2 页，不得自动连拉第 3 页", listOf(1, 2), searchRepo.requestedThreadPages)
+        assertTrue(viewModel.uiState.value.tabState(MyPostsTab.Threads).autoLoadMorePaused)
+        composeRule.onNodeWithText("加载更多").assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(listOf(1, 2, 3), searchRepo.requestedThreadPages)
+        composeRule.onNodeWithText("我的第三页主题").assertIsDisplayed()
+        composeRule.onNodeWithText("没有更多了").assertIsDisplayed()
+        composeRule.onNodeWithText("加载更多").assertDoesNotExist()
+    }
+
+    @Test
     fun browseHistory_worksOfflineAndRestoresRoomOnSingleDeleteAndClearAllUndo() {
         val dao = database.browseHistoryDao()
         val e1 = BrowseHistoryEntity("101", "离线历史一", "2", "Discovery", "alice", 1_764_100_000_000L)
@@ -1294,14 +1383,18 @@ class MinePagesBehaviorTest {
     private class FakeMyPostsSearchRepo(
         private val threads: List<MyThreadItem>,
         private val replies: List<MyReplyItem>,
+        private val pagedThreads: Map<Int, MyThreadsResult> = emptyMap(),
     ) : SearchRepository {
+        val requestedThreadPages = CopyOnWriteArrayList<Int>()
         override val searchHistory: Flow<List<String>> = MutableStateFlow(emptyList())
         override suspend fun search(query: String, author: String, forumId: Int?, fullText: Boolean, page: Int, searchId: String?, priority: AccessPriority, recordHistory: Boolean) =
             SearchResult.Success(1, false, SearchPage(null, 1, emptyList(), meta()))
         override suspend fun getNewPosts(page: Int, searchId: String?, priority: AccessPriority) =
             SearchResult.Success(1, false, SearchPage(null, 1, emptyList(), meta()))
-        override suspend fun getMyThreads(page: Int, priority: AccessPriority) =
-            MyThreadsResult.Success(page, MyThreadsPage(1, threads, meta(), hasTable = true))
+        override suspend fun getMyThreads(page: Int, priority: AccessPriority): MyThreadsResult {
+            requestedThreadPages += page
+            return pagedThreads[page] ?: MyThreadsResult.Success(page, MyThreadsPage(1, threads, meta(), hasTable = true))
+        }
         override suspend fun getMyReplies(page: Int, priority: AccessPriority) =
             MyRepliesResult.Success(page, MyRepliesPage(1, replies, meta(), hasTable = true))
         override suspend fun recordSearchHistory(query: String) = emptyList<String>()

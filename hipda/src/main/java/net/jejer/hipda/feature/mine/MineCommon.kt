@@ -50,15 +50,26 @@ private const val MINE_PREFETCH_THRESHOLD: Int = 4
 private val historyTimeFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.US)
 private val FAVORITE_PERMISSION_KEYWORDS = listOf("无权", "权限", "不允许访问", "等级不够")
 
+private data class MinePrefetchTick<T>(
+    val state: PagedTabState<T>,
+    val pos: Pair<Int, Int>,
+    val lastVisible: Int?,
+    val canScrollForward: Boolean,
+)
+
+private fun isMineScrolledPast(pos: Pair<Int, Int>, anchor: Pair<Int, Int>): Boolean =
+    pos.first > anchor.first || (pos.first == anchor.first && pos.second > anchor.second)
+
 @Immutable
 data class PagedTabState<T>(
     val items: List<T> = emptyList(), val page: Int = 0, val hasMore: Boolean = false,
     val hasLoadedOnce: Boolean = false, val isLoading: Boolean = false, val isRefreshing: Boolean = false,
     val isLoadingMore: Boolean = false, val error: UiError? = null, val challengeFailure: ChallengeFailureKind? = null,
+    val autoLoadMorePaused: Boolean = false,
 ) {
-    fun markLoading(append: Boolean, isRefresh: Boolean) = copy(isLoading = !append && !isRefresh, isRefreshing = isRefresh, isLoadingMore = append, error = null, challengeFailure = null)
-    fun markSuccess(merged: List<T>, page: Int, hasMore: Boolean) = copy(items = merged, page = page, hasMore = hasMore, hasLoadedOnce = true, isLoading = false, isRefreshing = false, isLoadingMore = false, error = null, challengeFailure = null)
-    fun markError(keepContent: Boolean, error: UiError, cf: ChallengeFailureKind?) = copy(hasLoadedOnce = true, isLoading = false, isRefreshing = false, isLoadingMore = false, error = if (keepContent) null else error, challengeFailure = if (keepContent) null else cf)
+    fun markLoading(append: Boolean, isRefresh: Boolean) = copy(isLoading = !append && !isRefresh, isRefreshing = isRefresh, isLoadingMore = append, error = null, challengeFailure = null, autoLoadMorePaused = false)
+    fun markSuccess(merged: List<T>, page: Int, hasMore: Boolean, pauseAutoLoadMore: Boolean = false) = copy(items = merged, page = page, hasMore = hasMore, hasLoadedOnce = true, isLoading = false, isRefreshing = false, isLoadingMore = false, error = null, challengeFailure = null, autoLoadMorePaused = hasMore && (pauseAutoLoadMore || (isLoadingMore && merged.size <= items.size)))
+    fun markError(keepContent: Boolean, error: UiError, cf: ChallengeFailureKind?) = copy(hasLoadedOnce = true, isLoading = false, isRefreshing = false, isLoadingMore = false, error = if (keepContent) null else error, challengeFailure = if (keepContent) null else cf, autoLoadMorePaused = false)
 }
 
 /** 唯一最新可撤销令牌管理器：新操作立即覆盖并失效旧令牌，同一时刻仅最新操作可撤销。 */
@@ -202,13 +213,44 @@ internal fun <T> MinePaginatedList(
             else -> {
                 val latestState by rememberUpdatedState(tabState); val latestLoadMore by rememberUpdatedState(onLoadMore)
                 LaunchedEffect(listState) {
+                    var pausedAnchor: Pair<Int, Int>? = null
+                    var lastTriggeredPage: Int? = null
                     snapshotFlow {
-                        val s = latestState
-                        if (!s.hasMore || s.isLoading || s.isRefreshing || s.isLoadingMore || s.error != null) return@snapshotFlow null
-                        if (listState.canScrollForward && listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) return@snapshotFlow null
-                        val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: return@snapshotFlow null
-                        s.page.takeIf { lastVisible >= s.items.size - MINE_PREFETCH_THRESHOLD + 1 }
-                    }.filterNotNull().collect { latestLoadMore() }
+                        MinePrefetchTick(
+                            state = latestState,
+                            pos = listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset,
+                            lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index,
+                            canScrollForward = listState.canScrollForward,
+                        )
+                    }.collect { (s, pos, lastVisible, canScrollForward) ->
+                        if (!s.autoLoadMorePaused) {
+                            pausedAnchor = null
+                        } else {
+                            val prev = pausedAnchor
+                            if (prev == null || isMineScrolledPast(prev, pos)) pausedAnchor = pos
+                        }
+                        if (!s.hasMore || s.isLoading || s.isRefreshing || s.error != null) {
+                            lastTriggeredPage = null
+                            return@collect
+                        }
+                        if (s.isLoadingMore) return@collect
+                        if (s.autoLoadMorePaused) {
+                            val anchor = pausedAnchor ?: return@collect
+                            if ((pos.first == 0 && pos.second == 0) || !isMineScrolledPast(pos, anchor)) return@collect
+                        } else if (canScrollForward && pos.first == 0 && pos.second == 0) {
+                            return@collect
+                        }
+                        val nearBottom = lastVisible != null && lastVisible >= s.items.size - MINE_PREFETCH_THRESHOLD + 1
+                        if (!nearBottom) {
+                            lastTriggeredPage = null
+                            return@collect
+                        }
+                        if (lastTriggeredPage != s.page) {
+                            lastTriggeredPage = s.page
+                            pausedAnchor = pos
+                            latestLoadMore()
+                        }
+                    }
                 }
                 PullToRefreshBox(isRefreshing = tabState.isRefreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
                     LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = listBottomPadding) {
@@ -222,12 +264,26 @@ internal fun <T> MinePaginatedList(
                             when {
                                 tabState.isLoadingMore -> HiListFooter(HiFooterState.Loading)
                                 tabState.error != null -> HiListFooter(HiFooterState.Failed(onLoadMore))
+                                tabState.autoLoadMorePaused && tabState.hasMore -> ListLoadMoreButton(onLoadMore)
                                 !tabState.hasMore -> HiListFooter(HiFooterState.End)
                             }
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+internal fun ListLoadMoreButton(onClick: () -> Unit) {
+    Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), Alignment.Center) {
+        TextButton(
+            onClick = onClick,
+            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.primary),
+            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+        ) {
+            Text(stringResource(R.string.common_action_load_more))
         }
     }
 }

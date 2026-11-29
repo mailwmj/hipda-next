@@ -42,6 +42,16 @@ import net.jejer.hipda.ui.shell.ShellContentScope
 
 private const val FORUM_PREFETCH_THRESHOLD: Int = 4
 
+private data class ForumPrefetchTick(
+    val state: ForumUiState,
+    val pos: Pair<Int, Int>,
+    val lastVisible: Int?,
+    val canScrollForward: Boolean,
+)
+
+private fun isScrolledPast(pos: Pair<Int, Int>, anchor: Pair<Int, Int>): Boolean =
+    pos.first > anchor.first || (pos.first == anchor.first && pos.second > anchor.second)
+
 /** 完整论坛/今日新帖列表面板（保持 `E0` 锁定顶层签名，透明顶栏与 `LazyColumn` 严格兄弟拓扑）。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -172,13 +182,44 @@ fun ForumPane(
                     }
                     val latestUiState by rememberUpdatedState(uiState)
                     LaunchedEffect(listState, uiState.source) {
+                        var pausedAnchor: Pair<Int, Int>? = null
+                        var lastTriggeredCount: Int? = null
                         snapshotFlow {
-                            val s = latestUiState
-                            if (!s.hasMore || s.isLoading || s.isRefreshing || s.isLoadingMore || s.error != null) return@snapshotFlow null
-                            if (listState.canScrollForward && listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) return@snapshotFlow null
-                            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: return@snapshotFlow null
-                            s.items.size.takeIf { lastVisible >= s.items.size - FORUM_PREFETCH_THRESHOLD + 1 }
-                        }.collect { if (it != null) viewModel.loadMore() }
+                            ForumPrefetchTick(
+                                state = latestUiState,
+                                pos = listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset,
+                                lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index,
+                                canScrollForward = listState.canScrollForward,
+                            )
+                        }.collect { (s, pos, lastVisible, canScrollForward) ->
+                            if (!s.autoLoadMorePaused) {
+                                pausedAnchor = null
+                            } else {
+                                val prev = pausedAnchor
+                                if (prev == null || isScrolledPast(prev, pos)) pausedAnchor = pos
+                            }
+                            if (!s.hasMore || s.isLoading || s.isRefreshing || s.error != null) {
+                                lastTriggeredCount = null
+                                return@collect
+                            }
+                            if (s.isLoadingMore) return@collect
+                            if (s.autoLoadMorePaused) {
+                                val anchor = pausedAnchor ?: return@collect
+                                if ((pos.first == 0 && pos.second == 0) || !isScrolledPast(pos, anchor)) return@collect
+                            } else if (canScrollForward && pos.first == 0 && pos.second == 0) {
+                                return@collect
+                            }
+                            val nearBottom = lastVisible != null && lastVisible >= s.items.size - FORUM_PREFETCH_THRESHOLD + 1
+                            if (!nearBottom) {
+                                lastTriggeredCount = null
+                                return@collect
+                            }
+                            if (lastTriggeredCount != s.items.size) {
+                                lastTriggeredCount = s.items.size
+                                pausedAnchor = pos
+                                viewModel.loadMore()
+                            }
+                        }
                     }
 
                     PullToRefreshBox(
@@ -215,6 +256,15 @@ fun ForumPane(
                                 when {
                                     uiState.isLoadingMore -> HiListFooter(HiFooterState.Loading)
                                     uiState.error != null -> HiListFooter(HiFooterState.Failed { viewModel.loadMore() })
+                                    uiState.autoLoadMorePaused && uiState.hasMore -> Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), Alignment.Center) {
+                                        TextButton(
+                                            onClick = { viewModel.loadMore() },
+                                            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.primary),
+                                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                                        ) {
+                                            Text(stringResource(R.string.common_action_load_more))
+                                        }
+                                    }
                                     !uiState.hasMore -> HiListFooter(HiFooterState.End)
                                 }
                             }

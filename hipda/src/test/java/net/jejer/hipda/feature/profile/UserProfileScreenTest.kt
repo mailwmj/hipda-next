@@ -453,6 +453,89 @@ class UserProfileScreenTest {
         }
     }
 
+    /** U12 修改轮 S2 + B1：TA 的帖子短首屏无需滚动自动续载且始终调用最新 onLoadMore 回调；续载无新增条目时暂停自动连拉并展示「加载更多」。 */
+    @Test
+    fun profileThreadsTab_autoLoadsShortFirstPageWithUpdatedCallback_andPausesOnStalledAppend() = withAnimatorDurationScale(0f) {
+        val firstItem = SearchItem("6001", null, "TA 的第一页帖子", null, "HiUser", "10000", null, "2025-11-25", "Discovery")
+        val thirdItem = SearchItem("6003", null, "TA 的第三页帖子", null, "HiUser", "10000", null, "2025-11-24", "Geek Talks")
+        val profile = UserProfile("10000", "HiUser", false, null, "fh1", "基本资料\n\n用户组: 正式会员\n", emptyMeta)
+        val userRepo = FakeUserRepository(
+            profileResult = UserProfileResult.Success(profile),
+            threadsResult = UserThreadsResult.Success("10000", 1, SearchPage("sid-prof", 4, listOf(firstItem), emptyMeta)),
+            pagedThreads = mapOf(
+                1 to UserThreadsResult.Success("10000", 1, SearchPage("sid-prof", 4, listOf(firstItem), emptyMeta)),
+                // 第 2 页返回全量重复项且 maxPage=4：自动续载应暂停，不继续自动拉第 3/4 页
+                2 to UserThreadsResult.Success("10000", 2, SearchPage("sid-prof", 4, listOf(firstItem), emptyMeta)),
+                3 to UserThreadsResult.Success("10000", 3, SearchPage("sid-prof", 3, listOf(thirdItem), emptyMeta)),
+            ),
+        )
+        val vm = UserProfileViewModel("10000", "HiUser", userRepo, FakeProfileBlacklistRepo())
+
+        setContent {
+            HiTheme {
+                UserProfileScreen(vm, true, {}, {}, {}, {}, PaddingValues(0.dp))
+            }
+        }
+        waitForIdle()
+
+        onNodeWithText("TA 的帖子").performClick()
+        waitForIdle()
+
+        // 短首屏（仅 1 条）无需滚动即自动拉取第 2 页；第 2 页无新增条目后立即暂停
+        assertEquals("短首屏自动续载第 2 页并在无增量时停止", listOf(1, 2), userRepo.requestedThreadPages)
+        assertTrue(vm.uiState.value.autoLoadMoreThreadsPaused)
+        onNodeWithText("TA 的第一页帖子").assertIsDisplayed()
+        onNodeWithText("加载更多").assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
+        waitForIdle()
+
+        assertEquals(listOf(1, 2, 3), userRepo.requestedThreadPages)
+        onNodeWithText("TA 的第三页帖子").assertIsDisplayed()
+        onNodeWithText("没有更多了").assertIsDisplayed()
+        onNodeWithText("加载更多").assertDoesNotExist()
+    }
+
+    @Test
+    fun profileThreadsTab_usesLatestOnLoadMoreCallbackViaRememberUpdatedState() = withAnimatorDurationScale(0f) {
+        val firstItem = SearchItem("6101", null, "回调更新测试帖", null, "HiUser", "10000", null, "2025-11-25", "Discovery")
+        var hasNext by mutableStateOf(false)
+        var callbackTag by mutableStateOf("old")
+        val invokedTags = mutableListOf<String>()
+
+        setContent {
+            HiTheme {
+                UserProfileScreenContent(
+                    uiState = UserProfileUiState(
+                        uid = "10000",
+                        displayUsername = "HiUser",
+                        selectedTab = UserProfileTab.Threads,
+                        profileLoadState = HiLoadState.Content(parseProfileDetails("基本资料\n\n用户组: 正式会员\n")),
+                        threadsLoadState = HiLoadState.Content(listOf(firstItem)),
+                        hasLoadedThreads = true,
+                        hasNextThreadsPage = hasNext,
+                    ),
+                    showBack = true,
+                    onBack = {},
+                    onSelectTab = {},
+                    onRetryProfile = {},
+                    onRetryThreads = {},
+                    onLoadMoreThreads = { invokedTags += callbackTag },
+                    onOpenSms = {},
+                    onToggleBlacklist = {},
+                    onOpenThread = {},
+                    onOpenLogin = {},
+                    contentPadding = PaddingValues(0.dp),
+                )
+            }
+        }
+        waitForIdle()
+        assertTrue(invokedTags.isEmpty())
+
+        callbackTag = "latest"
+        hasNext = true
+        waitForIdle()
+        assertEquals("LaunchedEffect 触发时必须调用最新 onLoadMore 回调", listOf("latest"), invokedTags)
+    }
+
     private fun buildRecordingImageLoader(
         memoryCache: MemoryCache,
         diskCache: DiskCache,
@@ -490,13 +573,18 @@ class UserProfileScreenTest {
     private class FakeUserRepository(
         private val profileResult: UserProfileResult,
         private val threadsResult: UserThreadsResult,
+        private val pagedThreads: Map<Int, UserThreadsResult> = emptyMap(),
     ) : UserRepository {
         var profileCalls = 0
+        val requestedThreadPages = CopyOnWriteArrayList<Int>()
         override suspend fun getUserProfile(uid: String, priority: AccessPriority): UserProfileResult {
             profileCalls++
             return profileResult
         }
-        override suspend fun getUserThreads(uid: String, page: Int, searchId: String?, priority: AccessPriority): UserThreadsResult = threadsResult
+        override suspend fun getUserThreads(uid: String, page: Int, searchId: String?, priority: AccessPriority): UserThreadsResult {
+            requestedThreadPages += page
+            return pagedThreads[page] ?: threadsResult
+        }
     }
 
     private class FakeProfileBlacklistRepo(
