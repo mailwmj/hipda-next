@@ -340,6 +340,11 @@ class SettingsAccountRowU8Test {
             assertEquals(null, resolveSidebarAccount(null, testForumServer).avatarUrl)
             listOf(
                 "javascript:alert(1)",
+                "JAVASCRIPT:alert(1)",
+                "  javascript:alert(1)",
+                "java\u0000script:alert(1)",
+                "\u0000https://forum.example.invalid",
+                "https://forum.example.invalid\n/evil",
                 "file:///etc/passwd",
                 "content://net.jejer.hipda/secret",
                 "data:text/html,<script>alert(1)</script>",

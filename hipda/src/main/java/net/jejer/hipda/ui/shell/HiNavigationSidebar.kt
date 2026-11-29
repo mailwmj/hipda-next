@@ -628,8 +628,10 @@ private fun SidebarExpandedTopBar(
     val username = account.username?.trim()?.takeIf { it.isNotEmpty() }
     val displayName = username ?: stringResource(R.string.shell_sidebar_login)
     val initial = username?.take(1)?.uppercase()
-    val avatarUrl = account.avatarUrl?.trim()?.takeIf {
-        username != null && (it.startsWith("https://", ignoreCase = true) || it.startsWith("http://", ignoreCase = true))
+    val avatarUrl = account.avatarUrl?.takeIf { url ->
+        username != null &&
+            url.none { it.isISOControl() || it.isWhitespace() } &&
+            (url.startsWith("https://", ignoreCase = true) || url.startsWith("http://", ignoreCase = true))
     }
     val avatarSizePx = with(density) { SidebarAccountAvatarSize.roundToPx() }
     val initialFontSize = with(density) { (SidebarAccountAvatarSize * SidebarAccountAvatarFontRatio).toSp() }
@@ -637,7 +639,10 @@ private fun SidebarExpandedTopBar(
     val accountActionLabel = stringResource(R.string.shell_sidebar_account)
 
     Row(
-        modifier = Modifier.fillMaxWidth().heightIn(min = SidebarFixedBarHeight).padding(start = 8.dp, end = 4.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = SidebarFixedBarHeight)
+            .padding(start = 8.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
@@ -647,7 +652,13 @@ private fun SidebarExpandedTopBar(
                 .hiPressScale(accountInteraction)
                 .testTag(HiShellTestTags.SidebarAccountRow)
                 .clip(HiShapeTokens.Full)
-                .clickable(accountInteraction, LocalIndication.current, role = Role.Button, onClickLabel = accountActionLabel, onClick = onAccountClick)
+                .clickable(
+                    interactionSource = accountInteraction,
+                    indication = LocalIndication.current,
+                    role = Role.Button,
+                    onClickLabel = accountActionLabel,
+                    onClick = onAccountClick,
+                )
                 .padding(start = 10.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -666,8 +677,19 @@ private fun SidebarExpandedTopBar(
                     Icon(Icons.Rounded.Person, contentDescription = null, tint = cs.onSurfaceVariant, modifier = Modifier.size(14.dp))
                 }
                 if (avatarUrl != null) {
-                    val request = remember(context, avatarUrl, avatarSizePx) { ImageRequest.Builder(context).data(avatarUrl).size(avatarSizePx).build() }
-                    AsyncImage(model = request, contentDescription = null, imageLoader = imageLoader, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    val request = remember(context, avatarUrl, avatarSizePx) {
+                        ImageRequest.Builder(context)
+                            .data(avatarUrl)
+                            .size(avatarSizePx)
+                            .build()
+                    }
+                    AsyncImage(
+                        model = request,
+                        contentDescription = null,
+                        imageLoader = imageLoader,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
                 }
             }
             Text(

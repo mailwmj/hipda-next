@@ -824,6 +824,7 @@ class NextAppTracerBulletTest {
                     currentAccountFlow = authRepo.currentAccount,
                     smsUnreadCountFlow = smsUnreadFlow,
                     notifyUnreadCountFlow = notifyUnreadFlow,
+                    imageLoader = OfflineTestImageLoader,
                     loginOverlayRenderer = loginOverlayRenderer,
                     hostViewModel = hostViewModel,
                     forumViewModel = forumViewModel,
@@ -1145,6 +1146,7 @@ class RotationHarnessActivity : ComponentActivity() {
                 currentAccountFlow = harness.authRepo.currentAccount,
                 smsUnreadCountFlow = harness.smsUnreadFlow,
                 notifyUnreadCountFlow = harness.notifyUnreadFlow,
+                imageLoader = OfflineTestImageLoader,
             )
         }
     }

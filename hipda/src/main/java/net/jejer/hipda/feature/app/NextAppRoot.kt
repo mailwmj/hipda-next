@@ -293,7 +293,16 @@ fun NextAppRoot(
         if (loginOverlayRenderer != null) hostViewModel.openLoginOverlay(mode) else onFallbackLoginClick?.invoke()
     }
     val openLogin = { openLoginOrAccount(LoginOverlayMode.Login) }
-    val sidebarState = remember(appState.selectedSidebarEntry, settings.followedForums, settings.forumServer, smsUnread, notifyUnread, account, sidebarCollapsedPref, appState.isFullScreenReading) {
+    val sidebarState = remember(
+        appState.selectedSidebarEntry,
+        settings.followedForums,
+        settings.forumServer,
+        smsUnread,
+        notifyUnread,
+        account,
+        sidebarCollapsedPref,
+        appState.isFullScreenReading,
+    ) {
         HiSidebarState(
             selectedEntry = appState.selectedSidebarEntry,
             followedForumIds = settings.followedForums,

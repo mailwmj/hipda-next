@@ -368,9 +368,15 @@ class HiSidebarU8Test {
                 useUnmergedTree = true,
             ).assertIsDisplayed()
 
-            // 4. 危险 scheme 反例：javascript/file/content/data/intent 均不得发图片请求
+            // 4. 危险 scheme 与绕过变体反例：大小写、前导空白、控制字符、javascript/file/content/data/intent 均不得发图片请求
             listOf(
                 "javascript:alert(1)",
+                "JAVASCRIPT:alert(1)",
+                "  javascript:alert(1)",
+                "java\u0000script:alert(1)",
+                "\u0000https://forum.example.invalid/ctrl_prefix.jpg",
+                "  https://forum.example.invalid/leading_space.jpg",
+                "https://forum.example.invalid/ctrl\nnewline.jpg",
                 "file:///etc/passwd",
                 "content://net.jejer.hipda/secret",
                 "data:image/png;base64,iVBORw0KGgo=",

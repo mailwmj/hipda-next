@@ -205,7 +205,7 @@ internal fun auditGlassModifiers(root: LayoutInfo): GlassModifierAudit {
     return GlassModifierAudit(layerCount, nestedLayerCount, drawCount, visited)
 }
 
-private val OfflineTestImageLoader: ImageLoader = object : ImageLoader {
+internal val OfflineTestImageLoader: ImageLoader = object : ImageLoader {
     override val defaults: ImageRequest.Defaults = ImageRequest.Defaults.DEFAULT
     override val components: ComponentRegistry = ComponentRegistry()
     override val memoryCache: MemoryCache? = null
