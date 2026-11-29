@@ -138,7 +138,7 @@ fun ThreadListRow(
                 )
                 .padding(horizontal = if (compactLayout) 4.dp else 8.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.Top,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             if (!compactLayout) ThreadAuthorAvatar(summary.avatarUrl, summary.author, 40.dp)
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {

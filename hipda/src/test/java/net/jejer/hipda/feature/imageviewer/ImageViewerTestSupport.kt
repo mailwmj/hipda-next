@@ -36,6 +36,7 @@ import net.jejer.hipda.feature.common.PaneSnackbarTarget
 
 /** 离线可控 Coil 3 测试加载器：记录所有请求并支持自定义成功/失败/延时/GIF 替身。 */
 internal class ViewerTestImageLoader(
+    override val memoryCache: MemoryCache? = null,
     private val handler: suspend (ImageRequest) -> ImageResult,
 ) : ImageLoader {
     private val _requests = CopyOnWriteArrayList<ImageRequest>()
@@ -46,7 +47,6 @@ internal class ViewerTestImageLoader(
 
     override val defaults: ImageRequest.Defaults = ImageRequest.Defaults.DEFAULT
     override val components: ComponentRegistry = ComponentRegistry()
-    override val memoryCache: MemoryCache? = null
     override val diskCache: DiskCache? = null
 
     override fun enqueue(request: ImageRequest): Disposable {

@@ -300,8 +300,12 @@ class ImageViewerGestureAndFeaturesTest {
         composeRule.onNodeWithContentDescription("关闭")
             .assertWidthIsAtLeast(48.dp)
             .assertHeightIsAtLeast(48.dp)
-        composeRule.onNodeWithText("保存图片").assertHeightIsAtLeast(48.dp)
-        composeRule.onNodeWithText("分享").assertHeightIsAtLeast(48.dp)
+        composeRule.onNodeWithContentDescription("保存图片")
+            .assertWidthIsAtLeast(48.dp)
+            .assertHeightIsAtLeast(48.dp)
+        composeRule.onNodeWithContentDescription("分享")
+            .assertWidthIsAtLeast(48.dp)
+            .assertHeightIsAtLeast(48.dp)
 
         // 1. 水平横滑（含轻微竖向偏移）：必须顺利翻到 2 / 3，不被下拉手势抢占
         composeRule.onRoot().performTouchInput {
@@ -327,13 +331,11 @@ class ImageViewerGestureAndFeaturesTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithContentDescription("关闭").assertIsDisplayed()
 
-        // 3. 长按弹出“保存图片 / 分享”菜单并触发保存
+        // 3. 长按弹出“保存图片 / 分享”菜单并触发保存（底栏保存为纯图标按钮，故文字节点仅属于长按菜单）
+        composeRule.onNodeWithText("保存图片").assertDoesNotExist()
         composeRule.onRoot().performTouchInput { longClick(center) }
         composeRule.waitForIdle()
-        // 长按菜单与底栏均展示“保存图片”，取弹层中最后一项点击
-        val saveNodes = composeRule.onAllNodesWithText("保存图片")
-        assertTrue("长按应弹出含“保存图片”的菜单", saveNodes.fetchSemanticsNodes().size >= 2)
-        saveNodes[saveNodes.fetchSemanticsNodes().lastIndex].performClick()
+        composeRule.onNodeWithText("保存图片").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         assertEquals(listOf("https://img.example.invalid/p2.jpg"), mediaActions.savedUrls)
         assertTrue("保存成功应弹出“已保存到相册”", "已保存到相册" in snackbars.messages)
@@ -545,29 +547,32 @@ class ImageViewerGestureAndFeaturesTest {
         assertEquals("二次点击必须取消下载协程", 1, downloader.cancelledCount.get())
         composeRule.onNodeWithText("查看原图").assertIsDisplayed()
 
-        // 3. 再次点击下载直至完成 -> 等待 IO 解码后切为“已加载原图”并弹 Snackbar
+        // 3. 再次点击下载直至完成 -> 等待 IO 解码后原图胶囊淡出消失，且仍弹“已加载原图”Snackbar
         composeRule.onNodeWithText("查看原图").performClick()
         composeRule.waitForIdle()
         val pngFile = writeTempPngFile(tempDir, "full_orig.png")
         downloadStream.tryEmit(OriginalDownloadState.Downloading(bytesRead = 6000L, totalBytes = 10_000L, progress = 0.60f))
         downloadStream.tryEmit(OriginalDownloadState.Completed(file = pngFile, mimeType = "image/png"))
         composeRule.waitUntil(timeoutMillis = 5_000L) {
-            composeRule.onAllNodesWithText("已加载原图").fetchSemanticsNodes().isNotEmpty()
+            "已加载原图" in snackbars.messages &&
+                composeRule.onAllNodesWithText("查看原图").fetchSemanticsNodes().isEmpty() &&
+                composeRule.onAllNodesWithText("60%").fetchSemanticsNodes().isEmpty()
         }
-        composeRule.onNodeWithText("已加载原图").assertIsDisplayed()
+        composeRule.onNodeWithText("查看原图").assertDoesNotExist()
+        composeRule.onNodeWithText("已加载原图").assertDoesNotExist()
         assertTrue("完成后应提示“已加载原图”", "已加载原图" in snackbars.messages)
 
         // 4. 保存成功/失败发对应 Snackbar，分享转发合法 URL
-        composeRule.onNodeWithText("保存图片").performClick()
+        composeRule.onNodeWithContentDescription("保存图片").performClick()
         composeRule.waitForIdle()
         assertTrue("保存成功 Snackbar 缺失: ${snackbars.messages}", "已保存到相册" in snackbars.messages)
 
         mediaActions.saveResult = false
-        composeRule.onNodeWithText("保存图片").performClick()
+        composeRule.onNodeWithContentDescription("保存图片").performClick()
         composeRule.waitForIdle()
         assertTrue("保存失败 Snackbar 缺失: ${snackbars.messages}", "保存失败" in snackbars.messages)
 
-        composeRule.onNodeWithText("分享").performClick()
+        composeRule.onNodeWithContentDescription("分享").performClick()
         composeRule.waitForIdle()
         assertEquals(listOf(hdUrl), mediaActions.sharedUrls)
     }
