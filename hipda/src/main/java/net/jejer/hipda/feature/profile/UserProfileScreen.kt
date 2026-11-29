@@ -13,7 +13,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.painter.Painter
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.res.stringResource
@@ -37,11 +36,13 @@ import kotlinx.coroutines.withContext
 import net.jejer.hipda.R
 import net.jejer.hipda.data.network.access.AccessPriority
 import net.jejer.hipda.feature.common.*
+import net.jejer.hipda.feature.mine.ListLoadMoreButton
+import net.jejer.hipda.feature.mine.MineThreadDivider
+import net.jejer.hipda.feature.mine.MineThreadRow
 import net.jejer.hipda.ui.designsystem.HI_HIGHLIGHTER_TAB_ROW_HEIGHT
 import net.jejer.hipda.ui.designsystem.HiHighlighterTab
 import net.jejer.hipda.ui.designsystem.HiShapeTokens
 import net.jejer.hipda.ui.designsystem.HiTheme
-import net.jejer.hipda.ui.designsystem.feedback.hiListItemPressIndication
 import net.jejer.hipda.ui.designsystem.feedback.hiPressScale
 import net.jejer.hipda.ui.designsystem.motion.hiFadeIn
 import net.jejer.hipda.ui.designsystem.motion.hiFadeOut
@@ -311,58 +312,47 @@ private fun ProfileInfoTab(uiState: UserProfileUiState, listState: LazyListState
 
 @Composable
 private fun ProfileThreadsTab(uiState: UserProfileUiState, listState: LazyListState, contentPadding: PaddingValues, onRetry: (AccessPriority) -> Unit, onLoadMore: () -> Unit, onOpenThread: (ThreadNavArgs) -> Unit, onOpenLogin: () -> Unit) {
-    val cs = MaterialTheme.colorScheme
     HiContentState(
         state = uiState.threadsLoadState, modifier = Modifier.fillMaxSize(),
         skeleton = { Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) { repeat(4) { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { HiSkeletonBlock(260.dp, 18.dp); HiSkeletonBlock(140.dp, 14.dp) } } } },
         empty = { HiEmptyState(stringResource(R.string.profile_empty_threads)) },
         error = { err -> HiErrorState(stringResource(uiState.threadsError?.messageRes ?: R.string.common_error_load_failed), action = uiState.threadsError?.toStateAction(onRetry, onOpenLogin), details = err.details) },
     ) { items ->
-        val shouldLoadMore by remember(listState, uiState.hasNextThreadsPage, uiState.isLoadingNextThreadsPage, uiState.nextThreadsPageFailed) {
+        val latestOnLoadMore by rememberUpdatedState(onLoadMore)
+        val shouldLoadMore by remember(listState, uiState.hasNextThreadsPage, uiState.isLoadingNextThreadsPage, uiState.nextThreadsPageFailed, uiState.autoLoadMoreThreadsPaused) {
             derivedStateOf {
                 val total = listState.layoutInfo.totalItemsCount
                 val last = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
-                uiState.hasNextThreadsPage && !uiState.isLoadingNextThreadsPage && !uiState.nextThreadsPageFailed && total > 0 && last >= total - 3
+                uiState.hasNextThreadsPage && !uiState.isLoadingNextThreadsPage && !uiState.nextThreadsPageFailed && !uiState.autoLoadMoreThreadsPaused && total > 0 && last >= total - 3
             }
         }
-        LaunchedEffect(shouldLoadMore) { if (shouldLoadMore) onLoadMore() }
+        LaunchedEffect(shouldLoadMore) { if (shouldLoadMore) latestOnLoadMore() }
 
-        val haptics = LocalHapticFeedback.current
         val openLastPageLabel = stringResource(R.string.common_action_open_last_page)
         LazyColumn(state = listState, contentPadding = PaddingValues(top = 4.dp, bottom = contentPadding.calculateBottomPadding() + 24.dp), modifier = Modifier.fillMaxSize()) {
             itemsIndexed(items, key = { idx, it -> "${idx}:${it.tid.orEmpty()}:${it.pid.orEmpty()}" }) { _, item ->
                 val tid = item.tid?.trim().orEmpty()
                 val navArgs = ThreadNavArgs(tid, item.title, forumName = item.forumName, author = item.author ?: uiState.displayUsername.ifBlank { null }, targetPid = item.pid)
-                Column(
-                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 64.dp)
-                        .combinedClickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = hiListItemPressIndication(),
-                            enabled = tid.isNotEmpty(),
-                            onClick = { onOpenThread(navArgs) },
-                            onLongClickLabel = openLastPageLabel,
-                            onLongClick = {
-                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onOpenThread(navArgs.copy(openLastPage = true))
-                            },
-                        )
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                MineThreadRow(
+                    title = item.title,
+                    forumName = item.forumName,
+                    author = navArgs.author,
+                    time = item.time,
+                    enabled = tid.isNotEmpty(),
+                    onLongClickLabel = openLastPageLabel,
+                    onLongClick = { onOpenThread(navArgs.copy(openLastPage = true)) },
                 ) {
-                    Text(item.title, style = HiTheme.typography.threadTitle, color = cs.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    val meta = listOfNotNull(item.forumName?.trim()?.takeIf(String::isNotEmpty), item.time?.trim()?.takeIf(String::isNotEmpty)).joinToString(" · ")
-                    if (meta.isNotEmpty()) Text(meta, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1)
+                    onOpenThread(navArgs)
                 }
-                HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.45f), thickness = 0.5.dp)
+                MineThreadDivider()
             }
             item("threads_footer") {
-                val footer = when {
-                    uiState.isLoadingNextThreadsPage -> HiFooterState.Loading
-                    uiState.nextThreadsPageFailed -> HiFooterState.Failed(onLoadMore)
-                    !uiState.hasNextThreadsPage -> HiFooterState.End
-                    else -> null
+                when {
+                    uiState.isLoadingNextThreadsPage -> HiListFooter(HiFooterState.Loading)
+                    uiState.nextThreadsPageFailed -> HiListFooter(HiFooterState.Failed(latestOnLoadMore))
+                    uiState.autoLoadMoreThreadsPaused && uiState.hasNextThreadsPage -> ListLoadMoreButton(latestOnLoadMore)
+                    !uiState.hasNextThreadsPage -> HiListFooter(HiFooterState.End)
                 }
-                if (footer != null) HiListFooter(footer)
             }
         }
     }

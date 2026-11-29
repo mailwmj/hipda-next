@@ -63,6 +63,7 @@ import dagger.Module
 import dagger.hilt.internal.GeneratedComponentManager
 import dagger.hilt.internal.GeneratedComponentManagerHolder
 import java.io.Closeable
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.roundToInt
@@ -462,7 +463,8 @@ class NextAppTracerBulletTest {
 
         assertEquals(ForumListSource.TodayNew, harness.hostViewModel.state.value.activeForumSource)
         assertEquals(ShellSidebarEntry.TodayNew, harness.hostViewModel.state.value.selectedSidebarEntry)
-        assertEquals("点击今日新帖必须触发 SearchRepository.getNewPosts", 1, harness.searchRepo.newPostsCalls.get())
+        assertEquals("点击今日新帖首屏不足一屏应先拉第 1 页并自动预取第 2 页", listOf(1, 2), harness.searchRepo.newPostsPages)
+        assertEquals("点击今日新帖必须触发 SearchRepository.getNewPosts（首屏 5 条自动预取第 2 页）", 2, harness.searchRepo.newPostsCalls.get())
         composeRule.onNodeWithText("今日新帖测试标题 9001").assertIsDisplayed()
 
         // 3. 缩窄至 411dp 单栏：今日新帖标签选中、列表来源与侧栏高亮保持一致
@@ -947,6 +949,7 @@ class NextAppTracerBulletTest {
 
     class FakeSearchRepository : SearchRepository {
         val newPostsCalls = AtomicInteger(0)
+        val newPostsPages = CopyOnWriteArrayList<Int>()
         override val searchHistory: Flow<List<String>> = MutableStateFlow(emptyList())
         override suspend fun search(
             query: String,
@@ -961,6 +964,7 @@ class NextAppTracerBulletTest {
 
         override suspend fun getNewPosts(page: Int, searchId: String?, priority: AccessPriority): SearchResult {
             newPostsCalls.incrementAndGet()
+            newPostsPages += page
             val items = (1..5).map { idx ->
                 val tid = (9000 + idx).toString()
                 SearchItem(tid, null, "今日新帖测试标题 $tid", null, "新帖作者$idx", idx.toString(), null, "刚刚", "Discovery")

@@ -2,6 +2,7 @@ package net.jejer.hipda.feature.mine
 
 import android.app.Application
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -12,8 +13,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
@@ -22,6 +25,8 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import java.nio.charset.Charset
+import java.time.LocalDate
+import java.time.ZoneId
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -55,6 +60,8 @@ import net.jejer.hipda.parser.common.DiscuzPageMeta
 import net.jejer.hipda.parser.common.DiscuzSessionInfo
 import net.jejer.hipda.parser.common.PromptCounts
 import net.jejer.hipda.parser.search.SearchPage
+import net.jejer.hipda.parser.simplelist.FavoriteThreadItem
+import net.jejer.hipda.parser.simplelist.FavoritesListPage
 import net.jejer.hipda.parser.simplelist.MyRepliesPage
 import net.jejer.hipda.parser.simplelist.MyReplyItem
 import net.jejer.hipda.parser.simplelist.MyThreadItem
@@ -197,7 +204,8 @@ class MinePagesBehaviorTest {
         assertEquals(listOf(ThreadNavArgs("7002", "收藏主题二", forumName = "Discovery")), opened)
 
         // 取消收藏 -> 立即移除 + Snackbar “已取消收藏” + “撤销”恢复
-        composeRule.onAllNodesWithContentDescription("取消收藏").onFirst().performClick()
+        composeRule.onAllNodesWithContentDescription("取消收藏").assertCountEquals(0)
+        removeFavoriteFromMenu("收藏主题一")
         waitUntilIdleAnd {
             composeRule.onAllNodesWithText("已取消收藏").fetchSemanticsNodes().isNotEmpty() && !favRepo.isFavorite("7001")
         }
@@ -216,7 +224,8 @@ class MinePagesBehaviorTest {
         waitUntilIdleAnd {
             composeRule.onAllNodesWithText("关注主题一").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithContentDescription("取消关注").performClick()
+        composeRule.onNodeWithContentDescription("取消关注").assertDoesNotExist()
+        removeFavoriteFromMenu("关注主题一", "取消关注")
         waitUntilIdleAnd {
             composeRule.onAllNodesWithText("已取消关注").fetchSemanticsNodes().isNotEmpty() && !favRepo.isAttention("8001")
         }
@@ -255,9 +264,9 @@ class MinePagesBehaviorTest {
             }
 
             // 连续取消 7001、7002
-            composeRule.onAllNodesWithContentDescription("取消收藏")[0].performClick()
+            removeFavoriteFromMenu("收藏甲")
             composeRule.waitForIdle()
-            composeRule.onAllNodesWithContentDescription("取消收藏")[0].performClick()
+            removeFavoriteFromMenu("收藏乙")
             waitUntilIdleAnd {
                 tokens.size == 2 && !favRepo.isFavorite("7001") && !favRepo.isFavorite("7002") &&
                     composeRule.onAllNodesWithText("撤销").fetchSemanticsNodes().isNotEmpty()
@@ -323,9 +332,9 @@ class MinePagesBehaviorTest {
         }
 
         // 1) 先取消 7002、再取消 7001，然后点撤销 -> 恢复 7001，顺序为 [7001, 7003]
-        composeRule.onAllNodesWithContentDescription("取消收藏")[1].performClick()
+        removeFavoriteFromMenu("收藏乙")
         composeRule.waitForIdle()
-        composeRule.onAllNodesWithContentDescription("取消收藏")[0].performClick()
+        removeFavoriteFromMenu("收藏甲")
         waitUntilIdleAnd {
             !favRepo.isFavorite("7002") && !favRepo.isFavorite("7001") &&
                 composeRule.onAllNodesWithText("撤销").fetchSemanticsNodes().isNotEmpty()
@@ -345,9 +354,9 @@ class MinePagesBehaviorTest {
                 composeRule.onAllNodesWithText("收藏乙").fetchSemanticsNodes().isNotEmpty()
         }
         failRemove7002.set(true)
-        composeRule.onAllNodesWithContentDescription("取消收藏")[1].performClick()
+        removeFavoriteFromMenu("收藏乙")
         assertTrue(remove7002Entered.await(5, TimeUnit.SECONDS))
-        composeRule.onAllNodesWithContentDescription("取消收藏")[0].performClick()
+        removeFavoriteFromMenu("收藏甲")
         waitUntilIdleAnd {
             viewModel.uiState.value.tabState(FavoriteKind.FAVORITE).items.map { it.tid } == listOf("7003")
         }
@@ -397,7 +406,7 @@ class MinePagesBehaviorTest {
         // 发起在途刷新 getList（服务端仍返回旧数据 [7001, 7002, 7003]），期间取消 7001
         viewModel.refresh(FavoriteKind.FAVORITE)
         assertTrue(secondListStarted.await(5, TimeUnit.SECONDS))
-        composeRule.onAllNodesWithContentDescription("取消收藏")[0].performClick()
+        removeFavoriteFromMenu("收藏甲")
         waitUntilIdleAnd { !favRepo.isFavorite("7001") }
 
         // 放行在途 getList 返回，7001 绝不复活
@@ -452,7 +461,7 @@ class MinePagesBehaviorTest {
         }
 
         // 取消首位 7003 后立即点「撤销」-> 必须精确恢复回第 1 位 [7003, 7001, 7002]
-        composeRule.onAllNodesWithContentDescription("取消收藏")[0].performClick()
+        removeFavoriteFromMenu("收藏丙")
         waitUntilIdleAnd {
             !favRepo.isFavorite("7003") &&
                 viewModel.uiState.value.tabState(FavoriteKind.FAVORITE).items.map { it.tid } == listOf("7001", "7002") &&
@@ -516,7 +525,7 @@ class MinePagesBehaviorTest {
             }
 
             // 取消首位 7001，10 秒撤销条在途（未超时）立即切离页面
-            composeRule.onAllNodesWithContentDescription("取消收藏")[0].performClick()
+            removeFavoriteFromMenu("收藏甲")
             waitUntilIdleAnd {
                 !favRepo.isFavorite("7001") &&
                     emittedTokens.size == 1 &&
@@ -542,7 +551,7 @@ class MinePagesBehaviorTest {
             // 回到收藏页取消首位 7003 后立即点撤销 -> 必须恢复回第 1 位 [7003, 7002]
             showFavorites = true
             waitUntilIdleAnd { composeRule.onAllNodesWithText("收藏丙").fetchSemanticsNodes().isNotEmpty() }
-            composeRule.onAllNodesWithContentDescription("取消收藏")[0].performClick()
+            removeFavoriteFromMenu("收藏丙")
             waitUntilIdleAnd {
                 !favRepo.isFavorite("7003") &&
                     composeRule.onAllNodesWithText("撤销").fetchSemanticsNodes().isNotEmpty()
@@ -723,6 +732,93 @@ class MinePagesBehaviorTest {
     }
 
     @Test
+    fun favorites_stalledNextPage_pausesShortListAutoLoadAndResumesOnLoadMoreButton() {
+        val authRepo = MutableAuthRepo(testAccount)
+        val requestedPages = CopyOnWriteArrayList<Int>()
+        val meta = DiscuzPageMeta(DiscuzSessionInfo(true, testAccount.uid, testAccount.username), "fh", null, PromptCounts())
+        val item1 = FavoriteThreadItem("7001", "收藏首屏帖", "2026-11-26 09:30", "Discovery")
+        val item3 = FavoriteThreadItem("7003", "收藏第三页新帖", "2026-11-25 10:00", "Geek Talks")
+        val pagedFavRepo = object : FavoriteRepository {
+            override val favoriteTids: StateFlow<Set<String>> = MutableStateFlow(setOf("7001", "7003")).asStateFlow()
+            override val attentionTids: StateFlow<Set<String>> = MutableStateFlow(emptySet<String>()).asStateFlow()
+            override fun isFavorite(tid: String): Boolean = tid in favoriteTids.value
+            override fun isAttention(tid: String): Boolean = false
+            override suspend fun getList(kind: FavoriteKind, page: Int, priority: AccessPriority): FavoriteListResult {
+                requestedPages += page
+                return when (page) {
+                    1 -> FavoriteListResult.Success(kind, 1, FavoritesListPage(5, listOf(item1), meta))
+                    // 第 2 页无新增可见条目但服务端声明 maxPage=5：必须暂停短列表自动续载，禁止连拉第 3/4/5 页
+                    2 -> FavoriteListResult.Success(kind, 2, FavoritesListPage(5, listOf(item1), meta))
+                    else -> FavoriteListResult.Success(kind, page, FavoritesListPage(page, listOf(item3), meta))
+                }
+            }
+            override suspend fun syncCache(kind: FavoriteKind, maxPages: Int, priority: AccessPriority) =
+                FavoriteSyncResult.Success(kind, favoriteTids.value, 1, 1, 0L)
+            override suspend fun add(kind: FavoriteKind, tid: String, priority: AccessPriority) =
+                FavoriteMutationResult.Success(kind, tid, "ok")
+            override suspend fun remove(kind: FavoriteKind, tid: String, priority: AccessPriority) =
+                FavoriteMutationResult.Success(kind, tid, "ok")
+            override suspend fun removeByForm(kind: FavoriteKind, tid: String, formhash: String, priority: AccessPriority) =
+                FavoriteMutationResult.Success(kind, tid, "ok")
+        }
+        val gateway = SiteAccessGateway(OkHttpClient(), ChallengeDetector(), ChallengeSolver { SolveResult.Cancelled })
+        val viewModel = FavoritesViewModel(pagedFavRepo, authRepo, gateway)
+
+        composeRule.setContent {
+            MineTestHost {
+                FavoritesPane(viewModel, showBack = true, onBack = {}, onOpenThread = {}, onOpenLogin = {})
+            }
+        }
+        composeRule.waitForIdle()
+
+        assertEquals("收藏无增量续载后必须停在第 2 页，不得自动连拉第 3 页", listOf(1, 2), requestedPages)
+        assertTrue(viewModel.uiState.value.tabState(FavoriteKind.FAVORITE).autoLoadMorePaused)
+        composeRule.onNodeWithText("加载更多").assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(listOf(1, 2, 3), requestedPages)
+        composeRule.onNodeWithText("收藏第三页新帖").assertIsDisplayed()
+        composeRule.onNodeWithText("没有更多了").assertIsDisplayed()
+        composeRule.onNodeWithText("加载更多").assertDoesNotExist()
+    }
+
+    @Test
+    fun myPosts_stalledNextPage_pausesShortListAutoLoadAndResumesOnLoadMoreButton() {
+        val authRepo = MutableAuthRepo(testAccount)
+        val meta = DiscuzPageMeta(DiscuzSessionInfo(true, testAccount.uid, testAccount.username), "fh", null, PromptCounts())
+        val item1 = MyThreadItem("9101", "我的首屏主题", "2026-11-26", "Discovery")
+        val item3 = MyThreadItem("9103", "我的第三页主题", "2026-11-24", "Geek Talks")
+        val searchRepo = FakeMyPostsSearchRepo(
+            threads = listOf(item1),
+            replies = emptyList(),
+            pagedThreads = mapOf(
+                1 to MyThreadsResult.Success(1, MyThreadsPage(5, listOf(item1), meta, hasTable = true)),
+                2 to MyThreadsResult.Success(2, MyThreadsPage(5, listOf(item1), meta, hasTable = true)),
+                3 to MyThreadsResult.Success(3, MyThreadsPage(3, listOf(item3), meta, hasTable = true)),
+            ),
+        )
+        val gateway = SiteAccessGateway(OkHttpClient(), ChallengeDetector(), ChallengeSolver { SolveResult.Cancelled })
+        val viewModel = MyPostsViewModel(searchRepo, authRepo, gateway)
+
+        composeRule.setContent {
+            MineTestHost {
+                MyPostsPane(viewModel, ShellSidebarEntry.MyThreads, false, true, {}, {}, {}, {})
+            }
+        }
+        composeRule.waitForIdle()
+
+        assertEquals("我的帖子无增量续载后必须停在第 2 页，不得自动连拉第 3 页", listOf(1, 2), searchRepo.requestedThreadPages)
+        assertTrue(viewModel.uiState.value.tabState(MyPostsTab.Threads).autoLoadMorePaused)
+        composeRule.onNodeWithText("加载更多").assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(listOf(1, 2, 3), searchRepo.requestedThreadPages)
+        composeRule.onNodeWithText("我的第三页主题").assertIsDisplayed()
+        composeRule.onNodeWithText("没有更多了").assertIsDisplayed()
+        composeRule.onNodeWithText("加载更多").assertDoesNotExist()
+    }
+
+    @Test
     fun browseHistory_worksOfflineAndRestoresRoomOnSingleDeleteAndClearAllUndo() {
         val dao = database.browseHistoryDao()
         val e1 = BrowseHistoryEntity("101", "离线历史一", "2", "Discovery", "alice", 1_764_100_000_000L)
@@ -746,7 +842,8 @@ class MinePagesBehaviorTest {
         composeRule.assertGlassSurfaceCountAtMost(0)
 
         // 单条删除 + 撤销完整恢复 Room 记录
-        composeRule.onAllNodesWithContentDescription("删除")[1].performClick()
+        val deleteButton = composeRule.onAllNodesWithContentDescription("删除")[1]
+        deleteButton.assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).performClick()
         waitUntilIdleAnd {
             composeRule.onAllNodesWithText("已删除").fetchSemanticsNodes().isNotEmpty() &&
                 composeRule.onAllNodesWithText("离线历史二").fetchSemanticsNodes().isEmpty()
@@ -774,6 +871,89 @@ class MinePagesBehaviorTest {
                 composeRule.onAllNodesWithText("离线历史三").fetchSemanticsNodes().isNotEmpty()
         }
         assertEquals(listOf(e1, e2, e3), runBlocking { dao.observeRecent(10).first() })
+    }
+
+    @Test
+    fun browseHistory_twoDeletesThenUndo_restoresOnlySecondRecordInOrder() {
+        val dao = database.browseHistoryDao()
+        val entries = (1..4).map { i ->
+            BrowseHistoryEntity("$i", "历史帖子 $i", "2", "Discovery", "alice", 1_764_100_000_000L - i)
+        }
+        runBlocking { entries.forEach { dao.upsert(it) } }
+        val vm = BrowseHistoryViewModel(dao)
+        composeRule.setContent {
+            MineTestHost { BrowseHistoryPane(vm, showBack = false, onBack = null, onOpenThread = {}) }
+        }
+        waitUntilIdleAnd { composeRule.onAllNodesWithContentDescription("删除").fetchSemanticsNodes().size == 4 }
+
+        composeRule.onAllNodesWithContentDescription("删除")[1].performClick()
+        waitUntilIdleAnd { composeRule.onAllNodesWithContentDescription("删除").fetchSemanticsNodes().size == 3 }
+        composeRule.onAllNodesWithContentDescription("删除")[1].performClick()
+        waitUntilIdleAnd {
+            composeRule.onAllNodesWithContentDescription("删除").fetchSemanticsNodes().size == 2 &&
+                composeRule.onAllNodesWithText("撤销").fetchSemanticsNodes().size == 1
+        }
+        composeRule.onNodeWithText("撤销").performClick()
+        waitUntilIdleAnd { composeRule.onAllNodesWithText("历史帖子 3").fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNodeWithText("历史帖子 2").assertDoesNotExist()
+        assertEquals(listOf(entries[0], entries[2], entries[3]), runBlocking { dao.observeRecent(10).first() })
+    }
+
+    @Test
+    fun secondaryThreadRows_formatHistoryAndRawSiteTimeAgainstFixedDate() {
+        val today = LocalDate.of(2026, 11, 29)
+        val nearDates = listOf(today, today.minusDays(1), today.minusDays(2), today.minusYears(1))
+        val entries = nearDates.mapIndexed { i, date ->
+            val timestamp = date.atTime(9, 5).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+            BrowseHistoryEntity("$i", "历史帖子 $i", "2", "Discovery", "alice", timestamp)
+        }
+        composeRule.setContent {
+            MineTestHost {
+                Column {
+                    MineThreadRow(title = "非标准站点时间", time = "5分钟前", referenceDate = today, onClick = {})
+                    BrowseHistoryScreenContent(
+                        uiState = BrowseHistoryUiState(isLoading = false, items = entries),
+                        referenceDate = today,
+                    )
+                }
+            }
+        }
+        listOf("09:05", "昨天", "11-27", "2025-11-29", "5分钟前").forEach {
+            composeRule.onNodeWithText(it).assertIsDisplayed()
+        }
+        composeRule.onAllNodesWithText("Discovery · alice").assertCountEquals(4)
+        val layouts = mutableListOf<TextLayoutResult>()
+        composeRule.onNodeWithText("09:05", useUnmergedTree = true).fetchSemanticsNode()
+            .config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        assertTrue("应能读取次级行时间 TextLayoutResult", layouts.isNotEmpty())
+        assertEquals("次级行时间必须启用 tnum", "tnum", layouts.first().layoutInput.style.fontFeatureSettings)
+    }
+
+    @Test
+    fun mineThreadRow_formatsRawSiteTimeFourTiersAndPassthroughWithTnum() {
+        val today = LocalDate.of(2026, 11, 29)
+        composeRule.setContent {
+            MineTestHost {
+                Column {
+                    MineThreadRow(title = "今日帖", forumName = "Discovery", author = "alice", time = "2026-11-29 08:05", referenceDate = today, onClick = {})
+                    MineThreadRow(title = "昨日帖", forumName = "Geek Talks", time = "2026-11-28 21:15", referenceDate = today, onClick = {})
+                    MineThreadRow(title = "当年帖", author = "bob", time = "2026-06-03 14:20", referenceDate = today, onClick = {})
+                    MineThreadRow(title = "跨年帖", forumName = "E-INK", author = "carol", time = "2025-11-24 19:40", referenceDate = today, onClick = {})
+                    MineThreadRow(title = "透传帖", forumName = "吃喝玩乐", time = "10分钟前", referenceDate = today, onClick = {})
+                }
+            }
+        }
+        listOf("08:05", "昨天", "06-03", "2025-11-24", "10分钟前").forEach { expected ->
+            val node = composeRule.onNodeWithText(expected, useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode()
+            val layouts = mutableListOf<TextLayoutResult>()
+            node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+            assertTrue("应能读取 $expected TextLayoutResult", layouts.isNotEmpty())
+            assertEquals("$expected 必须启用 tnum", "tnum", layouts.first().layoutInput.style.fontFeatureSettings)
+        }
+        composeRule.onNodeWithText("Discovery · alice").assertIsDisplayed()
+        composeRule.onNodeWithText("Geek Talks").assertIsDisplayed()
+        composeRule.onNodeWithText("bob").assertIsDisplayed()
+        composeRule.onNodeWithText("E-INK · carol").assertIsDisplayed()
     }
 
     /** #3：收藏与关注 / 浏览历史点顶栏标题滚回顶部（含减动效 0ms 单帧校验），返回箭头与清空按钮不误触发滚顶。 */
@@ -1144,6 +1324,11 @@ class MinePagesBehaviorTest {
         }
     }
 
+    private fun removeFavoriteFromMenu(title: String, action: String = "取消收藏") {
+        composeRule.onNodeWithText(title).performSemanticsAction(SemanticsActions.OnLongClick)
+        composeRule.onNodeWithText(action).assertIsDisplayed().performClick()
+    }
+
     private fun waitUntilIdleAnd(timeoutMs: Long = 5_000L, condition: () -> Boolean) {
         composeRule.waitUntil(timeoutMs) {
             org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
@@ -1198,14 +1383,18 @@ class MinePagesBehaviorTest {
     private class FakeMyPostsSearchRepo(
         private val threads: List<MyThreadItem>,
         private val replies: List<MyReplyItem>,
+        private val pagedThreads: Map<Int, MyThreadsResult> = emptyMap(),
     ) : SearchRepository {
+        val requestedThreadPages = CopyOnWriteArrayList<Int>()
         override val searchHistory: Flow<List<String>> = MutableStateFlow(emptyList())
         override suspend fun search(query: String, author: String, forumId: Int?, fullText: Boolean, page: Int, searchId: String?, priority: AccessPriority, recordHistory: Boolean) =
             SearchResult.Success(1, false, SearchPage(null, 1, emptyList(), meta()))
         override suspend fun getNewPosts(page: Int, searchId: String?, priority: AccessPriority) =
             SearchResult.Success(1, false, SearchPage(null, 1, emptyList(), meta()))
-        override suspend fun getMyThreads(page: Int, priority: AccessPriority) =
-            MyThreadsResult.Success(page, MyThreadsPage(1, threads, meta(), hasTable = true))
+        override suspend fun getMyThreads(page: Int, priority: AccessPriority): MyThreadsResult {
+            requestedThreadPages += page
+            return pagedThreads[page] ?: MyThreadsResult.Success(page, MyThreadsPage(1, threads, meta(), hasTable = true))
+        }
         override suspend fun getMyReplies(page: Int, priority: AccessPriority) =
             MyRepliesResult.Success(page, MyRepliesPage(1, replies, meta(), hasTable = true))
         override suspend fun recordSearchHistory(query: String) = emptyList<String>()

@@ -472,7 +472,7 @@ class SearchPaneTest {
     }
 
     @Test
-    fun searchResults_supportsPaginationAndOpensThreadWithTargetPid() {
+    fun searchResults_autoLoadsShortFirstPageAndOpensThreadWithTargetPid() {
         val harness = SearchTestHarness(initialHistory = emptyList())
         harness.pagedResults[1] = SearchResult.Success(
             page = 1,
@@ -504,12 +504,42 @@ class SearchPaneTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithText("第一页匹配主题").assertIsDisplayed()
-        composeRule.onNodeWithText("加载更多").assertIsDisplayed().performClick()
-        composeRule.waitForIdle()
-
+        composeRule.onNodeWithText("加载更多").assertDoesNotExist()
+        composeRule.onNodeWithText("没有更多了").assertIsDisplayed()
         composeRule.onNodeWithText("第二页匹配主题").assertIsDisplayed().performClick()
         assertEquals("sid-page", harness.lastSearchId)
         assertEquals(listOf(ThreadNavArgs("5002", "第二页匹配主题", 0, "Discovery", "bob", "88002")), opened)
+    }
+
+    @Test
+    fun searchResults_stalledDuplicateNextPage_pausesShortListAutoLoadAndResumesOnLoadMoreButton() {
+        val harness = SearchTestHarness(initialHistory = emptyList())
+        val firstItem = SearchItem("5001", "88001", "第一页匹配主题", "匹配正文片段", "alice", "1", null, "10分钟前", "Geek Talks")
+        harness.pagedResults[1] = SearchResult.Success(1, true, SearchPage("sid-stall", 5, listOf(firstItem), emptyMeta()))
+        // 第 2 页返回全量重复项（无新条目但服务端仍声明 maxPage=5），短列表续载必须暂停，不得继续狂拉第 3/4/5 页
+        harness.pagedResults[2] = SearchResult.Success(2, true, SearchPage("sid-stall", 5, listOf(firstItem), emptyMeta()))
+        harness.pagedResults[3] = SearchResult.Success(
+            3,
+            true,
+            SearchPage("sid-stall", 3, listOf(SearchItem("5003", "88003", "第三页新匹配主题", "新内容", "carol", "3", null, "昨天", "Discovery")), emptyMeta()),
+        )
+        composeRule.setContent { SearchTestHost(harness.viewModel) }
+        composeRule.waitForIdle()
+
+        val inputNode = composeRule.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText))
+        inputNode.performTextInput("折叠屏")
+        inputNode.performImeAction()
+        composeRule.waitForIdle()
+
+        assertEquals("无增量续载后必须立刻停在第 2 页，不得自动连拉第 3 页", listOf(1, 2), harness.requestedPages)
+        assertTrue(harness.viewModel.uiState.value.results.autoLoadMorePaused)
+        composeRule.onNodeWithText("加载更多").assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(listOf(1, 2, 3), harness.requestedPages)
+        composeRule.onNodeWithText("第三页新匹配主题").assertIsDisplayed()
+        composeRule.onNodeWithText("没有更多了").assertIsDisplayed()
+        composeRule.onNodeWithText("加载更多").assertDoesNotExist()
     }
 
     @Test
@@ -628,6 +658,7 @@ class SearchPaneTest {
         val historyFlow = MutableStateFlow(initialHistory)
         var nextSearchResult: SearchResult = SearchResult.Success(1, false, SearchPage("sid-1", 1, emptyList(), emptyMeta()))
         val pagedResults = HashMap<Int, SearchResult>()
+        val requestedPages = java.util.concurrent.CopyOnWriteArrayList<Int>()
         var lastForumId: Int? = null
         var lastFullText: Boolean = false
         var lastSearchId: String? = null
@@ -635,6 +666,7 @@ class SearchPaneTest {
         private val searchRepo = object : SearchRepository {
             override val searchHistory: Flow<List<String>> = historyFlow
             override suspend fun search(query: String, author: String, forumId: Int?, fullText: Boolean, page: Int, searchId: String?, priority: AccessPriority, recordHistory: Boolean): SearchResult {
+                requestedPages += page
                 lastForumId = forumId
                 lastFullText = fullText
                 lastSearchId = searchId
