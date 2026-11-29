@@ -966,19 +966,19 @@ class QuickReplySheetTest {
         assertTrue("ReplyThread「展开全屏」应紧跟图片/表情按钮右侧", expandNode.positionInRoot.x >= emojiNode.positionInRoot.x + emojiNode.size.width - with(density) { 1.dp.toPx() })
 
         // 发送按钮空态禁用，外层触控 ≥ 48dp，内层视觉胶囊固定 32dp
-        val emptySendNode = composeRule.onNodeWithContentDescription("发送").assertIsDisplayed().assertIsNotEnabled().fetchSemanticsNode()
+        val emptySendNode = composeRule.onNodeWithContentDescription("发送", useUnmergedTree = true).assertIsDisplayed().assertIsNotEnabled().fetchSemanticsNode()
         assertTrue("发送按钮外层触控高必须 ≥ 48dp", with(density) { emptySendNode.size.height.toDp().value } >= 47.5f)
         assertTrue("发送按钮外层触控宽必须 ≥ 48dp", with(density) { emptySendNode.size.width.toDp().value } >= 47.5f)
-        val emptyPillH = emptySendNode.firstChildLayoutHeightPx()?.let { with(density) { it.toDp().value } }
+        val emptyPillH = emptySendNode.sendCapsuleHeightPx()?.let { with(density) { it.toDp().value } }
         assertEquals("发送按钮视觉胶囊高度必须为 32dp", 32f, emptyPillH ?: -1f, 1f)
 
         // 输入内容后：无顶部上下文行故全树不再出现「回复 linus_hi」，且发送按钮启用、保持 32dp 视觉高 + 48dp 触控区
         composeRule.onNodeWithContentDescription("回复 linus_hi").performTextInput("非空回复")
         composeRule.waitForIdle()
         assertEquals("ReplyThread 输入后全树不应残留顶部上下文行文字", 0, composeRule.onAllNodesWithText("回复 linus_hi").fetchSemanticsNodes().size)
-        val activeSendNode = composeRule.onNodeWithContentDescription("发送").assertIsEnabled().fetchSemanticsNode()
+        val activeSendNode = composeRule.onNodeWithContentDescription("发送", useUnmergedTree = true).assertIsEnabled().fetchSemanticsNode()
         assertTrue(with(density) { activeSendNode.size.height.toDp().value } >= 47.5f)
-        assertEquals(32f, activeSendNode.firstChildLayoutHeightPx()?.let { with(density) { it.toDp().value } } ?: -1f, 1f)
+        assertEquals(32f, activeSendNode.sendCapsuleHeightPx()?.let { with(density) { it.toDp().value } } ?: -1f, 1f)
 
         // 2. QuotePost（已登录）：保留单行顶部上下文「引用第 5 楼 · alice」+ 顶部右侧展开全屏，输入框占位改为「输入回复内容」
         composeRule.runOnIdle {

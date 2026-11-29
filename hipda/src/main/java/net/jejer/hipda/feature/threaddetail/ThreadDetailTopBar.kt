@@ -51,7 +51,6 @@ internal val ThreadDetailTopBarHeight: Dp = 48.dp
 @Composable
 internal fun ThreadDetailTopBar(
     title: String,
-    @Suppress("UNUSED_PARAMETER") authorName: String? = null,
     chromeSpec: DetailChromeSpec,
     @Suppress("UNUSED_PARAMETER") isAuthorOnly: Boolean = false,
     isScrolledState: State<Boolean>,

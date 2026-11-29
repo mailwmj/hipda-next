@@ -97,9 +97,6 @@ object HiMotion {
     internal val liquidLensVelocityCache = SpringTokenCache(dampingRatio = 0.5f, stiffness = 300f)
 
     @PublishedApi
-    internal val liquidLensPressCache = SpringTokenCache(dampingRatio = 1.0f, stiffness = 1000f)
-
-    @PublishedApi
     internal val liquidLensScaleXCache = SpringTokenCache(dampingRatio = 0.6f, stiffness = 250f)
 
     @PublishedApi
@@ -143,7 +140,7 @@ object HiMotion {
 
     /** 底部导航液态透镜按压进度弹簧（阻尼比 1.0，刚度 1000）。 */
     inline fun <reified T> liquidLensPress(visibilityThreshold: T? = null): SpringSpec<T> =
-        liquidLensPressCache.specFor(T::class, visibilityThreshold)
+        liquidLensPositionCache.specFor(T::class, visibilityThreshold)
 
     /** 底部导航液态透镜横向缩放弹簧（阻尼比 0.6，刚度 250）。 */
     inline fun <reified T> liquidLensScaleX(visibilityThreshold: T? = null): SpringSpec<T> =

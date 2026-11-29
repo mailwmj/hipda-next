@@ -23,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -784,8 +785,8 @@ class FullEditorIntegrationTest {
                 seed = net.jejer.hipda.ui.designsystem.HiColorPresets.Brand.toSeed(),
                 motionDurationScale = object : androidx.compose.ui.MotionDurationScale { override val scaleFactor: Float = 0f },
             ) {
-                capturedPrimaryArgb = MaterialTheme.colorScheme.primary.hashCode()
-                capturedSurfaceArgb = MaterialTheme.colorScheme.surface.hashCode()
+                capturedPrimaryArgb = MaterialTheme.colorScheme.primary.toArgb()
+                capturedSurfaceArgb = MaterialTheme.colorScheme.surface.toArgb()
                 if (isModal) {
                     FullEditorPlacementFrame(FullEditorPlacement.CenteredModal, 749f, isSubmitting = false, onRequestClose = { vm.requestClose() }) { modalCard ->
                         FullEditorScreen(viewModel = vm, onOpenLogin = {}, isModalCard = modalCard)
@@ -799,12 +800,12 @@ class FullEditorIntegrationTest {
         val density = composeRule.density
 
         fun assertSendButtonGeometry(label: String) {
-            val sendNode = composeRule.onNodeWithContentDescription("发送").assertIsDisplayed().assertIsEnabled().fetchSemanticsNode()
+            val sendNode = composeRule.onNodeWithContentDescription("发送", useUnmergedTree = true).assertIsDisplayed().assertIsEnabled().fetchSemanticsNode()
             val touchHDp = with(density) { sendNode.size.height.toDp().value }
             val touchWDp = with(density) { sendNode.size.width.toDp().value }
             assertTrue("$label 触控高必须 ≥ 48dp，实测 ${touchHDp}dp", touchHDp >= 47.5f)
             assertTrue("$label 触控宽必须 ≥ 48dp，实测 ${touchWDp}dp", touchWDp >= 47.5f)
-            val pillHeightPx = sendNode.firstChildLayoutHeightPx()
+            val pillHeightPx = sendNode.sendCapsuleHeightPx()
             assertNotNull("$label 必须包含独立 32dp 视觉胶囊子层", pillHeightPx)
             val visualHDp = with(density) { requireNotNull(pillHeightPx).toDp().value }
             assertEquals("$label 视觉胶囊高度必须为 32dp", 32f, visualHDp, 1f)

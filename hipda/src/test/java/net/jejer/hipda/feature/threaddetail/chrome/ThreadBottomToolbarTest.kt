@@ -375,7 +375,6 @@ class ThreadBottomToolbarTest {
                 val glassState = rememberHiGlassState()
                 ThreadDetailTopBar(
                     title = "单行标题校验",
-                    authorName = "楼主大人",
                     chromeSpec = DetailChromeSpec(
                         showBack = true,
                         fullScreenState = FullScreenToggle(isFullScreen = isFullScreen, onToggle = { isFullScreen = !isFullScreen }),

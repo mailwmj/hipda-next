@@ -180,7 +180,7 @@ class QuickReplyLayoutMatrixTest(
             }
 
             // 2. 发送按钮完整在面板内、触控高度 ≥ 48dp，且视觉胶囊严格为 32dp
-            val sendNode = composeRule.onNodeWithContentDescription("发送").fetchSemanticsNode()
+            val sendNode = composeRule.onNodeWithContentDescription("发送", useUnmergedTree = true).fetchSemanticsNode()
             val sendTop = sendNode.positionInRoot.y
             val sendBottom = sendTop + sendNode.size.height
             val sendLeft = sendNode.positionInRoot.x
@@ -188,7 +188,7 @@ class QuickReplyLayoutMatrixTest(
             if (sendNode.size.height < minTouchPx) {
                 failures += "$cellTag: send height=${sendNode.size.height}px < 48dp"
             }
-            val pillHeightDp = sendNode.firstChildLayoutHeightPx()?.let { with(density) { it.toDp().value } }
+            val pillHeightDp = sendNode.sendCapsuleHeightPx()?.let { with(density) { it.toDp().value } }
             if (pillHeightDp == null || pillHeightDp !in 31f..33f) {
                 failures += "$cellTag: send visual capsule height=${pillHeightDp}dp != 32dp"
             }
