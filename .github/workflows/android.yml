@@ -197,6 +197,11 @@ jobs:
       - name: Build release APK and lint
         run: ./gradlew assembleRelease lintDebug --stacktrace
 
+      - name: Run release artifact guard unit tests
+        env:
+          CI_REQUIRE_RELEASE_ARTIFACTS: "true"
+        run: ./gradlew :hipda:testDebugUnitTest --tests '*ReleaseResourceAndProfileGuardTest' --tests '*ProguardRulesGuardTest' --rerun --stacktrace
+
       - name: Verify release APK output
         run: |
           set -euo pipefail
@@ -264,6 +269,16 @@ jobs:
           path: |
             hipda/build/reports/lint-results-debug.*
             emoji/build/reports/lint-results-debug.*
+          if-no-files-found: warn
+
+      - name: Upload release guard test reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-guard-test-reports
+          path: |
+            hipda/build/test-results/**/*.xml
+            hipda/build/reports/tests/**
           if-no-files-found: warn
 
   emulator-smoke:

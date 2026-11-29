@@ -296,7 +296,7 @@ class ProguardRulesGuardTest {
         val mappingFile = File(hipdaDir, "build/outputs/mapping/release/mapping.txt")
         val seedsFile = File(hipdaDir, "build/outputs/mapping/release/seeds.txt")
         val missingRulesFile = File(hipdaDir, "build/outputs/mapping/release/missing_rules.txt")
-        val isCi = System.getenv("CI").equals("true", ignoreCase = true)
+        val isCi = System.getenv("CI_REQUIRE_RELEASE_ARTIFACTS").equals("true", ignoreCase = true)
 
         if (isCi) {
             assertTrue("CI 环境下必须已先构建 release APK：${releaseApk.path}", releaseApk.isFile)

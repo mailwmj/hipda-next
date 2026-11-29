@@ -210,7 +210,7 @@ class ReleaseResourceAndProfileGuardTest {
         val repoRoot = locateRepoRoot()
         val releaseApk = File(repoRoot, "hipda/build/outputs/apk/release/hipda-ng-release.apk")
         val resourcesReport = File(repoRoot, "hipda/build/outputs/mapping/release/resources.txt")
-        val isCi = System.getenv("CI").equals("true", ignoreCase = true)
+        val isCi = System.getenv("CI_REQUIRE_RELEASE_ARTIFACTS").equals("true", ignoreCase = true)
 
         if (isCi) {
             assertTrue("CI build must produce ${releaseApk.path} before running unit tests", releaseApk.isFile)
