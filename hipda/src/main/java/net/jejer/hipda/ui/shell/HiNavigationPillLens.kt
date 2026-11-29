@@ -22,6 +22,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -32,6 +33,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -213,10 +215,14 @@ internal class PillDampedDragState(
         positionJob = scope.launch(start = CoroutineStart.UNDISPATCHED) { liveDragValue = null; valueAnim.snapTo(clamped) }
     }
 
-    fun resetImmediate(index: Float) {
-        val clamped = index.coerceIn(valueRange)
+    fun cancel() {
         pointerPressed = false; lensMounted = false; liveDragValue = null
         positionJob?.cancel(); velocityJob?.cancel(); shapeJob?.cancel()
+    }
+
+    fun resetImmediate(index: Float) {
+        val clamped = index.coerceIn(valueRange)
+        cancel()
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             valueAnim.snapTo(clamped); velocityAnim.snapTo(0f); pressAnim.snapTo(0f); scaleXAnim.snapTo(1f); scaleYAnim.snapTo(1f)
         }
@@ -234,6 +240,7 @@ internal fun PillLensSamplingLayer(
     sourceBackdrop: Backdrop,
     tabsBackdrop: LayerBackdrop,
     geometry: PillLayoutGeometry,
+    dragState: PillDampedDragState,
     renderTier: GlassRenderTier,
     compact: Boolean,
     modifier: Modifier = Modifier,
@@ -245,11 +252,12 @@ internal fun PillLensSamplingLayer(
     val config = remember(cs, dark, renderTier, style) {
         resolveHiGlassStyleSpec(cs, dark, renderTier, floating = false, style = style).toBackdropConfig(renderTier)
     }
+    val indicatorColor = cs.primary.copy(alpha = style.indicatorAlpha.coerceIn(0f, 1f))
     val verticalPad = if (compact) 0.dp else PillOuterPadding
     Layout(
         content = itemsContent,
         modifier = modifier
-            .clearAndSetSemantics {}
+            .clearAndSetSemantics { hideFromAccessibility() }
             .alpha(0f)
             .layerBackdrop(tabsBackdrop)
             .drawBackdrop(
@@ -263,7 +271,18 @@ internal fun PillLensSamplingLayer(
                 },
                 highlight = null,
                 shadow = null,
-                onDrawSurface = { drawRect(config.tintColor) },
+                onDrawBehind = {
+                    val restAlpha = (1f - dragState.pressProgress).coerceIn(0f, 1f)
+                    if (restAlpha > 0f) {
+                        val radius = size.minDimension / 2f
+                        drawRoundRect(cs.background.copy(alpha = restAlpha), cornerRadius = CornerRadius(radius, radius))
+                    }
+                },
+                onDrawSurface = {
+                    drawRect(config.tintColor)
+                    val restAlpha = (1f - dragState.pressProgress).coerceIn(0f, 1f)
+                    if (restAlpha > 0f) drawRect(indicatorColor.copy(alpha = indicatorColor.alpha * restAlpha))
+                },
             ),
     ) { measurables, constraints ->
         geometry.revision
@@ -302,6 +321,7 @@ internal fun PillLensOverlay(
 
     Box(
         modifier = modifier
+            .clearAndSetSemantics { hideFromAccessibility() }
             .layout { measurable, _ ->
                 geometry.revision
                 if (!geometry.isValid) return@layout layout(0, 0) {}
@@ -327,8 +347,10 @@ internal fun PillLensOverlay(
                     if (p <= 0f) return@drawBackdrop
                     if (canRefract) {
                         val s = (size.height / HiNavigationLensTokens.ReferenceLensHeight.toPx()).coerceIn(0.5f, 1.5f)
-                        runCatching {
+                        try {
                             lens(HiNavigationLensTokens.LensRefractionHeight.toPx() * s * p, HiNavigationLensTokens.LensRefractionAmount.toPx() * s * p, chromaticAberration = true)
+                        } catch (_: IllegalArgumentException) {
+                            // RuntimeShader 在不支持 AGSL eval() 的环境会抛出 IllegalArgumentException，仅捕获该异常以免吞掉其他错误。
                         }
                     } else {
                         val blurPx = HiNavigationLensTokens.LensBlurOnlyRadius.toPx() * p

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,6 +56,7 @@ fun HiNavigationPill(
     compact: Boolean = false,
     showUnselectedLabels: Boolean = true,
     unreadMessagesCount: Int = 0,
+    suppressed: Boolean = false,
 ) {
     val mode = if (compact) ShellNavigationMode.CompactPill else ShellNavigationMode.BottomPill
     val windowWidthDp = LocalWindowInfo.current.containerDpSize.width.value
@@ -73,11 +75,16 @@ fun HiNavigationPill(
         PillDampedDragState(motionScope, selectedIndex.toFloat(), 0f..ShellDestination.entries.lastIndex.toFloat())
     }
 
+    DisposableEffect(lensDragState) { onDispose { lensDragState.cancel() } }
     LaunchedEffect(lensEnabled) { if (!lensEnabled) lensDragState.resetImmediate(selectedIndex.toFloat()) }
-    LaunchedEffect(selected, lensDragState) {
+    LaunchedEffect(selected, suppressed, lensDragState) {
         val target = selectedIndex.toFloat()
-        if (lensDragState.isLensMounted && !lensDragState.isPressed) lensDragState.animateToValue(target)
-        else lensDragState.syncRestingValue(target)
+        if (lensDragState.isLensMounted) {
+            previewDestination = null
+            lensDragState.animateToValue(target)
+        } else {
+            lensDragState.syncRestingValue(target)
+        }
     }
 
     val pillSizeModifier = Modifier
@@ -122,6 +129,7 @@ fun HiNavigationPill(
                     onPreviewChange = { previewDestination = it },
                     onCommitSelection = onSelect,
                     guardLeftEdge = isNarrowEdgeRisk,
+                    suppressed = suppressed,
                     geometry = geometry,
                     lensDragState = if (lensEnabled) lensDragState else null,
                     modifier = Modifier
@@ -136,7 +144,7 @@ fun HiNavigationPill(
                 val samplingScale: () -> Float = remember(lensDragState) {
                     { lerp(1f, HiNavigationLensTokens.SamplingContentScale, lensDragState.pressProgress) }
                 }
-                PillLensSamplingLayer(activeBackdrop, tabsBackdrop, geometry, renderTier, compact, Modifier.matchParentSize()) {
+                PillLensSamplingLayer(activeBackdrop, tabsBackdrop, geometry, lensDragState, renderTier, compact, Modifier.matchParentSize()) {
                     renderItems(true, samplingScale)
                 }
                 PillLensOverlay(activeBackdrop, tabsBackdrop, geometry, lensDragState, renderTier, compact, Modifier.align(Alignment.TopStart))

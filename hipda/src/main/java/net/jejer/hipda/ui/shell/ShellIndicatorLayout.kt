@@ -41,6 +41,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -154,6 +157,7 @@ internal fun ShellIndicatorLayout(
     onPreviewChange: ((ShellDestination?) -> Unit)? = null,
     onCommitSelection: ((ShellDestination) -> Unit)? = null,
     guardLeftEdge: Boolean = false,
+    suppressed: Boolean = false,
     geometry: PillLayoutGeometry = remember(mode) { PillLayoutGeometry() },
     lensDragState: PillDampedDragState? = null,
     itemsContent: @Composable () -> Unit,
@@ -165,10 +169,14 @@ internal fun ShellIndicatorLayout(
     var isFallbackDragging by remember(mode) { mutableStateOf(false) }
 
     val currentSelected by rememberUpdatedState(selected)
+    val selectionToken = remember(selected) { Any() }
+    val currentSelectionToken by rememberUpdatedState(selectionToken)
+    val currentSuppressed by rememberUpdatedState(suppressed)
     val currentReducedMotion by rememberUpdatedState(reducedMotion)
     val currentOnPreviewChange by rememberUpdatedState(onPreviewChange)
     val currentOnCommitSelection by rememberUpdatedState(onCommitSelection)
     val currentLensDragState by rememberUpdatedState(lensDragState)
+    val coordsHolder = remember(mode) { arrayOfNulls<LayoutCoordinates>(1) }
 
     val fallbackDragScale by animateFloatAsState(
         targetValue = if (isFallbackDragging) IndicatorDragScale else 1f,
@@ -189,13 +197,26 @@ internal fun ShellIndicatorLayout(
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 if (guardLeftEdge && down.position.x < leftEdgeGuardPx) return@awaitEachGesture
                 val activeLens = currentLensDragState
+                val startSelectionToken = currentSelectionToken
+                val startRootY = coordsHolder[0]?.takeIf { it.isAttached }?.positionInRoot()?.y
                 var dragging = false
                 var cancelledByVertical = false
                 var gestureCancelled = false
+                var invalidated = false
                 var lastPreviewIndex: Int? = null
                 var committedIndex: Int? = null
 
-                if (activeLens != null && geometry.layoutWidth > 0 && geometry.offsets.isNotEmpty()) {
+                fun isExternallyInterrupted(): Boolean {
+                    if (currentSuppressed || currentSelectionToken !== startSelectionToken || currentLensDragState !== activeLens) return true
+                    if (startRootY == null) return false
+                    val coords = coordsHolder[0]
+                    return coords == null || !coords.isAttached || coords.positionInRoot().y - startRootY > 0.5f
+                }
+
+                if (currentSuppressed) {
+                    down.consume()
+                    invalidated = true
+                } else if (activeLens != null && geometry.layoutWidth > 0 && geometry.offsets.isNotEmpty()) {
                     val selIdx = ShellDestination.entries.indexOf(currentSelected).coerceAtLeast(0).toFloat()
                     activeLens.press(fromIndex = selIdx, toIndex = geometry.fractionalIndexAtX(down.position.x))
                     val downIdx = geometry.indexAtX(down.position.x)
@@ -207,6 +228,22 @@ internal fun ShellIndicatorLayout(
                     while (true) {
                         val change = awaitPointerEvent(PointerEventPass.Initial).changes
                             .firstOrNull { it.id == down.id } ?: break
+                        if (invalidated || isExternallyInterrupted()) {
+                            change.consume()
+                            if (!change.pressed) {
+                                invalidated = true
+                                break
+                            }
+                            if (!invalidated) {
+                                invalidated = true
+                                currentOnPreviewChange?.invoke(null)
+                                val origIdx = ShellDestination.entries.indexOf(currentSelected).coerceAtLeast(0)
+                                if (activeLens != null && (activeLens.isLensMounted || activeLens.isPressed)) {
+                                    activeLens.animateToValue(origIdx.toFloat())
+                                }
+                            }
+                            continue
+                        }
                         if (!dragging) {
                             if (!change.pressed) {
                                 gestureCancelled = change.isConsumed
@@ -274,9 +311,11 @@ internal fun ShellIndicatorLayout(
                 } finally {
                     currentOnPreviewChange?.invoke(null)
                     val origIdx = ShellDestination.entries.indexOf(currentSelected).coerceAtLeast(0)
-                    val commitIdx = committedIndex
+                    val interrupted = invalidated || isExternallyInterrupted()
+                    val commitIdx = if (interrupted) null else committedIndex
                     if (activeLens != null) {
                         when {
+                            interrupted -> if (activeLens.isLensMounted || activeLens.isPressed) activeLens.animateToValue(origIdx.toFloat())
                             dragging && commitIdx != null -> {
                                 val targetDest = ShellDestination.entries[commitIdx]
                                 activeLens.animateToValue(commitIdx.toFloat())
@@ -321,7 +360,7 @@ internal fun ShellIndicatorLayout(
             )
             itemsContent()
         },
-        modifier = modifier.then(dragGestureModifier),
+        modifier = modifier.onPlaced { coordsHolder[0] = it }.then(dragGestureModifier),
     ) { measurables, constraints ->
         val itemMeasurables = measurables.subList(1, measurables.size)
         val count = itemMeasurables.size

@@ -439,6 +439,7 @@ fun HiAdaptiveShell(
                             compact = mode == ShellNavigationMode.CompactPill,
                             showUnselectedLabels = showUnselectedLabels,
                             unreadMessagesCount = messagesUnreadCount,
+                            suppressed = bottomPillSuppressed || imeVisible,
                             modifier = Modifier
                                 .graphicsLayer {
                                     translationY = if (imeVisible) maxHiddenOffsetPx else barState.hiddenOffsetPx

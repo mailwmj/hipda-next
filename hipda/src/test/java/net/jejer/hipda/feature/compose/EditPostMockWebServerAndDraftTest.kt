@@ -316,6 +316,7 @@ class EditPostMockWebServerAndDraftTest {
 
             assertNull("编辑成功后必须删除 edit:<pid> 草稿", stack.draftDao.observe(editKey.value).first())
             assertEquals("编辑成功绝不得刷新/启动 30s 冷却", cooldownDeadlineBeforeEdit, stack.postRepo.cooldownUntilMs.value)
+            awaitCondition { events.any { it is FullEditorEvent.PostEdited } }
             val postEdited = events.filterIsInstance<FullEditorEvent.PostEdited>().single()
             assertEquals("2607001", postEdited.tid)
             assertEquals("53529001", postEdited.pid)
