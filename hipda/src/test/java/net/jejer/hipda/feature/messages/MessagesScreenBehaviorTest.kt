@@ -460,7 +460,8 @@ class MessagesScreenBehaviorTest {
             onNodeWithText("提醒").assertDoesNotExist()
             assertGlassSurfaceCountAtMost(0)
 
-            onAllNodes(hasContentDescription("更多"))[0].performClick()
+            onNodeWithContentDescription("更多").assertDoesNotExist()
+            onNodeWithText("Alice").performTouchInput { longClick() }
             waitForIdle()
             onNodeWithText("清空").assertIsDisplayed().performClick()
             waitForIdle()
@@ -471,7 +472,7 @@ class MessagesScreenBehaviorTest {
             assertTrue(clearedUids.isEmpty())
             onNodeWithText("Alice").assertIsDisplayed()
 
-            onAllNodes(hasContentDescription("更多"))[0].performClick()
+            onNodeWithText("Alice").performTouchInput { longClick() }
             waitForIdle()
             onNodeWithText("清空").performClick()
             waitForIdle()
