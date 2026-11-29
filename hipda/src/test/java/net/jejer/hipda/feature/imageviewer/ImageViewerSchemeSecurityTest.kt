@@ -9,6 +9,8 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
+import coil3.disk.DiskCache
+import coil3.disk.directory
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import net.jejer.hipda.feature.common.ImageViewerLaunchArgs
@@ -90,6 +92,47 @@ class ImageViewerSchemeSecurityTest {
             "http://img.example.invalid/UPPER.jpg",
             sanitizeViewerImageUrl("HTTP://IMG.EXAMPLE.INVALID/UPPER.jpg"),
         )
+    }
+
+    @Test
+    fun sanitizeViewerImageUrl_allowsCanonicalForumImageUrls() {
+        val urls = listOf(
+            "https://www.4d4y.com/forum/attachments/day_260101/pic1_full.jpg",
+            "https://img.4d4y.com/forum/attachments/day_260101/photo%20name.png",
+            "https://img02.4d4y.com/forum/attachments/day_191007/19100712232dcaeb32ca60666a.png",
+        )
+        for (url in urls) {
+            assertEquals(url, sanitizeViewerImageUrl(url))
+        }
+    }
+
+    @Test
+    fun saveAndShare_rejectCredentialsAndEmbeddedWhitespaceBeforeOpeningDiskSnapshot() = runTest {
+        val urls = listOf(
+            "https://user@evil.com/a.jpg",
+            "https://img.example.invalid/zero\u200Bwidth.jpg",
+            "https://img.example.invalid/white space.jpg",
+        )
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val cacheLookups = mutableListOf<String>()
+        val cache = object : DiskCache by DiskCache.Builder().directory(context.cacheDir.resolve("viewer-link-policy")).build() {
+            override fun openSnapshot(key: String): DiskCache.Snapshot? {
+                cacheLookups += key
+                return null
+            }
+        }
+        val downloader = FakeOriginalImageDownloader()
+        val mediaActions = AndroidImageViewerMediaActions(
+            context = context,
+            originalDownloader = downloader,
+            diskCacheProvider = { cache },
+        )
+
+        val results = urls.map { url -> mediaActions.saveImage(url) to mediaActions.shareImage(url) }
+
+        assertEquals("保存与分享各自必须返回 false", List(urls.size) { false to false }, results)
+        assertEquals("非法 URL 不得访问磁盘缓存", emptyList<String>(), cacheLookups)
+        assertEquals("非法 URL 不得调用下载器", emptyList<String>(), downloader.requestedUrls)
     }
 
     @Test

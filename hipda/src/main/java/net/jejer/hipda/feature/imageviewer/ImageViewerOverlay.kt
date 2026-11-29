@@ -114,6 +114,7 @@ fun ImageViewerOverlay(
         }
     }
     val downloadJobs = remember(args.urls) { mutableMapOf<Int, Job>() }
+    var shareJob by remember(args) { mutableStateOf<Job?>(null) }
     var chromeVisible by remember(args) { mutableStateOf(true) }
     var longPressMenuOpen by remember(args) { mutableStateOf(false) }
     var isSaving by remember(args) { mutableStateOf(false) }
@@ -254,6 +255,7 @@ fun ImageViewerOverlay(
             phase = ViewerTransitionPhase.Dismissing
             chromeVisible = false; longPressMenuOpen = false
             downloadJobs.values.forEach { it.cancel() }; downloadJobs.clear()
+            shareJob?.cancel()
 
             val page = pagerState.currentPage
             val rest = restRectForPage(page)
@@ -355,10 +357,10 @@ fun ImageViewerOverlay(
 
         fun performShare(page: Int) {
             val safeUrl = sanitizeViewerImageUrl(args.urls.getOrNull(page)) ?: return
-            if (isSharing) return
+            if (isSharing || phase == ViewerTransitionPhase.Dismissing) return
             val cached = cachedFileFor(page)
             isSharing = true
-            motionScope.launch {
+            shareJob = motionScope.launch {
                 try {
                     mediaActions.shareImage(safeUrl, cached)
                 } catch (e: CancellationException) {

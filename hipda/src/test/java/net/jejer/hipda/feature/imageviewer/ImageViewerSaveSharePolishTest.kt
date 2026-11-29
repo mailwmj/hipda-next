@@ -21,6 +21,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.lifecycle.ViewModel
@@ -45,6 +46,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.MockResponse
@@ -80,6 +82,8 @@ import okhttp3.OkHttpClient
 import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -373,6 +377,60 @@ class ImageViewerSaveSharePolishTest {
         firstShareGate.complete(true)
         composeRule.waitForIdle()
         composeRule.onNodeWithText("分享").assertIsEnabled()
+    }
+
+    @Test
+    fun closingViewer_cancelsPendingShareBeforeExitAnimationCompletes() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val url = "https://img.example.invalid/slow_share.png"
+        val png = writeTempPngFile(tempDir)
+        val finishDownload = CompletableDeferred<Unit>()
+        val downloader = FakeOriginalImageDownloader {
+            flow {
+                finishDownload.await()
+                emit(OriginalDownloadState.Completed(png, "image/png"))
+            }
+        }
+        var shareCallbacks = 0
+        val actions = AndroidImageViewerMediaActions(
+            context = app,
+            originalDownloader = downloader,
+            ioDispatcher = Dispatchers.Unconfined,
+            mainDispatcher = Dispatchers.Unconfined,
+            uriProvider = { _, _ ->
+                shareCallbacks++
+                Uri.parse("content://net.jejer.hipda.next.provider/external_storage_root/share.png")
+            },
+        )
+        var dismissed = false
+        composeRule.setContent {
+            CompositionLocalProvider(LocalHiImageLoader provides ViewerTestImageLoader.solid()) {
+                HiTheme(themeMode = HiThemeMode.DARK, seed = HiColorPresets.Brand.toSeed()) {
+                    ImageViewerOverlay(
+                        args = ImageViewerLaunchArgs(urls = listOf(url)),
+                        onDismiss = { dismissed = true },
+                        originalDownloader = downloader,
+                        mediaActions = actions,
+                    )
+                }
+            }
+        }
+        composeRule.onNodeWithText("分享").performClick()
+        composeRule.runOnIdle { assertEquals(listOf(url), downloader.requestedUrls) }
+
+        composeRule.mainClock.autoAdvance = false
+        composeRule.onNodeWithContentDescription("关闭").performClick()
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.runOnIdle {
+            assertFalse("下载须在退场动画中放行", dismissed)
+            finishDownload.complete(Unit)
+        }
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.runOnIdle {
+            assertFalse("断言分享回调时，退场动画仍未完成", dismissed)
+            assertEquals("关闭后不得调用分享回调", 0, shareCallbacks)
+            assertNull(Shadows.shadowOf(app).nextStartedActivity)
+        }
     }
 
     private fun ownerWithRepo(
