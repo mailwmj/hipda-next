@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -106,6 +107,8 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -121,8 +124,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
 import kotlinx.coroutines.launch
 import net.jejer.hipda.R
+import net.jejer.hipda.feature.common.currentHiImageLoader
 import net.jejer.hipda.ui.designsystem.HiCappedFontScale
 import net.jejer.hipda.ui.designsystem.HiShapeTokens
 import net.jejer.hipda.ui.designsystem.feedback.HiCountBadge
@@ -141,6 +147,8 @@ private val SidebarBottomFixedBarHeight: Dp = 48.dp
 private val SidebarSlotSize: Dp = 48.dp
 private val SidebarPillSize: Dp = 44.dp
 private val SidebarDividerSectionHeight: Dp = 9.dp
+private val SidebarAccountAvatarSize: Dp = 24.dp
+private const val SidebarAccountAvatarFontRatio: Float = 0.55f
 private val SidebarModalShape = RoundedCornerShape(topEnd = 20.dp, bottomEnd = 20.dp)
 private const val SidebarModalScrimAlpha: Float = 0.32f
 private const val SidebarModalDismissDragFraction: Float = 0.35f
@@ -162,6 +170,7 @@ private val SidebarCollapseVectorIcon: ImageVector by lazy {
 data class HiSidebarAccount(
     val username: String? = null,
     val avatarLabel: String? = null,
+    val avatarUrl: String? = null,
 ) {
     val isLoggedIn: Boolean
         get() = !username.isNullOrBlank()
@@ -203,7 +212,7 @@ fun HiNavigationSidebar(
     onToggleMineGroup: () -> Unit,
     onCollapsedMineClick: () -> Unit,
     onSelectEntry: (ShellSidebarEntry) -> Unit,
-    @Suppress("UNUSED_PARAMETER") onAccountClick: () -> Unit = {},
+    onAccountClick: () -> Unit = {},
     onManageForumsClick: () -> Unit,
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
@@ -264,6 +273,7 @@ fun HiNavigationSidebar(
                     onToggleMineGroup = onToggleMineGroup,
                     onCollapsedMineClick = onCollapsedMineClick,
                     onSelectEntry = onSelectEntry,
+                    onAccountClick = onAccountClick,
                     onManageForumsClick = onManageForumsClick,
                 )
             }
@@ -285,7 +295,7 @@ internal fun HiNavigationSidebarModalOverlay(
     onDismiss: () -> Unit,
     onToggleMineGroup: () -> Unit,
     onSelectEntry: (ShellSidebarEntry) -> Unit,
-    @Suppress("UNUSED_PARAMETER") onAccountClick: () -> Unit = {},
+    onAccountClick: () -> Unit = {},
     onManageForumsClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -395,6 +405,7 @@ internal fun HiNavigationSidebarModalOverlay(
                         onToggleMineGroup = onToggleMineGroup,
                         onCollapsedMineClick = {},
                         onSelectEntry = { entry -> onDismiss(); onSelectEntry(entry) },
+                        onAccountClick = { onDismiss(); onAccountClick() },
                         onManageForumsClick = { onDismiss(); onManageForumsClick() },
                         modifier = Modifier.windowInsetsPadding(WindowInsets.hiHorizontalSafeInsets.only(WindowInsetsSides.Start)),
                     )
@@ -423,6 +434,7 @@ private fun SidebarColumnBody(
     onToggleMineGroup: () -> Unit,
     onCollapsedMineClick: () -> Unit,
     onSelectEntry: (ShellSidebarEntry) -> Unit,
+    onAccountClick: () -> Unit,
     onManageForumsClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -451,7 +463,7 @@ private fun SidebarColumnBody(
                 .windowInsetsPadding(WindowInsets.hiTopSafeBar),
         ) {
             if (expanded) {
-                SidebarExpandedTopBar(onToggleSidebar)
+                SidebarExpandedTopBar(state.account, onAccountClick, onToggleSidebar)
             } else {
                 SidebarCollapsedSlot(
                     tag = HiShellTestTags.SidebarToggleButton,
@@ -603,18 +615,93 @@ private fun SidebarColumnBody(
 
 @Composable
 private fun SidebarExpandedTopBar(
+    account: HiSidebarAccount,
+    onAccountClick: () -> Unit,
     onCollapseClick: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
+    val density = LocalDensity.current
+    val context = LocalContext.current
+    val imageLoader = currentHiImageLoader()
+    val accountInteraction = remember { MutableInteractionSource() }
     val collapseInteraction = remember { MutableInteractionSource() }
+    val username = account.username?.trim()?.takeIf { it.isNotEmpty() }
+    val displayName = username ?: stringResource(R.string.shell_sidebar_login)
+    val initial = username?.take(1)?.uppercase()
+    val avatarUrl = account.avatarUrl?.takeIf { url ->
+        username != null &&
+            url.none { it.isISOControl() || it.isWhitespace() } &&
+            (url.startsWith("https://", ignoreCase = true) || url.startsWith("http://", ignoreCase = true))
+    }
+    val avatarSizePx = with(density) { SidebarAccountAvatarSize.roundToPx() }
+    val initialFontSize = with(density) { (SidebarAccountAvatarSize * SidebarAccountAvatarFontRatio).toSp() }
+    val initialStyle = MaterialTheme.typography.labelMedium.copy(fontSize = initialFontSize, lineHeight = initialFontSize)
+    val accountActionLabel = stringResource(R.string.shell_sidebar_account)
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = SidebarFixedBarHeight)
             .padding(start = 8.dp, end = 4.dp),
-        horizontalArrangement = Arrangement.End,
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .height(SidebarFixedBarHeight)
+                .hiPressScale(accountInteraction)
+                .testTag(HiShellTestTags.SidebarAccountRow)
+                .clip(HiShapeTokens.Full)
+                .clickable(
+                    interactionSource = accountInteraction,
+                    indication = LocalIndication.current,
+                    role = Role.Button,
+                    onClickLabel = accountActionLabel,
+                    onClick = onAccountClick,
+                )
+                .padding(start = 10.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(
+                Modifier
+                    .size(SidebarAccountAvatarSize)
+                    .clip(HiShapeTokens.Full)
+                    .background(if (username != null) cs.primaryContainer else cs.surfaceContainerHigh)
+                    .clearAndSetSemantics {},
+                contentAlignment = Alignment.Center,
+            ) {
+                if (!initial.isNullOrEmpty()) {
+                    Text(initial, style = initialStyle, color = cs.onPrimaryContainer, maxLines = 1, softWrap = false)
+                } else {
+                    Icon(Icons.Rounded.Person, contentDescription = null, tint = cs.onSurfaceVariant, modifier = Modifier.size(14.dp))
+                }
+                if (avatarUrl != null) {
+                    val request = remember(context, avatarUrl, avatarSizePx) {
+                        ImageRequest.Builder(context)
+                            .data(avatarUrl)
+                            .size(avatarSizePx)
+                            .build()
+                    }
+                    AsyncImage(
+                        model = request,
+                        contentDescription = null,
+                        imageLoader = imageLoader,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+            Text(
+                text = displayName,
+                style = MaterialTheme.typography.titleSmall,
+                color = cs.onSurface,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).offset(y = 1.dp),
+            )
+        }
         Box(
             modifier = Modifier
                 .size(SidebarSlotSize)

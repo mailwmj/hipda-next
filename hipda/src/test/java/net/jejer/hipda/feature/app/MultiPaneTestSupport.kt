@@ -26,9 +26,22 @@ import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowInfoTracker
 import androidx.window.layout.WindowInfoTrackerDecorator
 import androidx.window.layout.WindowLayoutInfo
+import coil3.ComponentRegistry
+import coil3.ImageLoader
+import coil3.SingletonImageLoader
+import coil3.annotation.DelicateCoilApi
+import coil3.disk.DiskCache
+import coil3.memory.MemoryCache
+import coil3.request.Disposable
+import coil3.request.ErrorResult
+import coil3.request.ImageRequest
+import coil3.request.ImageResult
 import java.io.Closeable
+import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -192,10 +205,39 @@ internal fun auditGlassModifiers(root: LayoutInfo): GlassModifierAudit {
     return GlassModifierAudit(layerCount, nestedLayerCount, drawCount, visited)
 }
 
+internal val OfflineTestImageLoader: ImageLoader = object : ImageLoader {
+    override val defaults: ImageRequest.Defaults = ImageRequest.Defaults.DEFAULT
+    override val components: ComponentRegistry = ComponentRegistry()
+    override val memoryCache: MemoryCache? = null
+    override val diskCache: DiskCache? = null
+
+    override fun enqueue(request: ImageRequest): Disposable {
+        val deferred = CompletableDeferred<ImageResult>(ErrorResult(null, request, IOException("offline test")))
+        return object : Disposable {
+            override val job: Deferred<ImageResult> = deferred
+            override val isDisposed: Boolean get() = deferred.isCancelled
+            override fun dispose() {
+                deferred.cancel()
+            }
+        }
+    }
+
+    override suspend fun execute(request: ImageRequest): ImageResult =
+        ErrorResult(null, request, IOException("offline test"))
+
+    override fun shutdown() = Unit
+    override fun newBuilder(): ImageLoader.Builder = throw UnsupportedOperationException()
+}
+
+@OptIn(DelicateCoilApi::class)
 internal class MultiPaneTestHarness(
     initialSettings: AppSettings = AppSettings(),
     private val richSampleContent: Boolean = false,
 ) {
+    init {
+        SingletonImageLoader.setUnsafe(OfflineTestImageLoader)
+    }
+
     val settingsRepo = RecordingSettingsRepository(initialSettings)
     val authRepo = OfflineAuthRepository()
     val smsUnread = MutableStateFlow(2)
@@ -248,6 +290,7 @@ internal class MultiPaneTestHarness(
                     currentAccountFlow = authRepo.currentAccount,
                     smsUnreadCountFlow = smsUnread.asStateFlow(),
                     notifyUnreadCountFlow = notifyUnread.asStateFlow(),
+                    imageLoader = OfflineTestImageLoader,
                     loginOverlayRenderer = loginOverlayRenderer,
                     hostViewModel = hostViewModel,
                     forumViewModel = forumViewModel,

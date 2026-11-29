@@ -46,6 +46,7 @@ import net.jejer.hipda.feature.app.NextAppHostViewModel
 import net.jejer.hipda.feature.app.NextAppRoot
 import net.jejer.hipda.feature.app.OfflineAuthRepository
 import net.jejer.hipda.feature.app.OfflineSearchRepository
+import net.jejer.hipda.feature.app.OfflineTestImageLoader
 import net.jejer.hipda.feature.app.OfflineThreadListRepository
 import net.jejer.hipda.feature.app.RecordingSettingsRepository
 import net.jejer.hipda.feature.common.DetailChromeSpec
@@ -379,6 +380,7 @@ class SameThreadRepeatJumpNavSeqTest {
                         currentAccountFlow = authRepo.currentAccount,
                         smsUnreadCountFlow = smsUnread.asStateFlow(),
                         notifyUnreadCountFlow = notifyUnread.asStateFlow(),
+                        imageLoader = OfflineTestImageLoader,
                         hostViewModel = hostVm,
                         forumViewModel = forumVm,
                     )

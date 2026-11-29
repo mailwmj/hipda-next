@@ -12,14 +12,20 @@ import androidx.compose.material3.IconButton
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 import net.jejer.hipda.feature.common.DetailChromeSpec
 import net.jejer.hipda.feature.common.ForumListSource
 import net.jejer.hipda.feature.common.FullScreenToggle
@@ -55,11 +61,13 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * U5a 验收 3：全应用 7 处顶栏标题行高度统一为 48dp、图标按钮触控区 ≥ 48dp，以及 933×696 三栏左/中/右顶栏底边水平对齐。
  */
 @RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(application = Application::class, sdk = [34])
 class U5aTopBarHeightAlignmentTest {
 
@@ -202,5 +210,57 @@ class U5aTopBarHeightAlignmentTest {
         assertEquals("左栏顶栏底边必须为 48dp", 48f, leftBarBottomDp, 1.0f)
         assertEquals("中栏论坛顶栏底边必须与左栏 48dp 水平对齐", leftBarBottomDp, middleActionBottomDp, 1.0f)
         assertEquals("右栏详情顶栏底边必须与左栏 48dp 水平对齐", leftBarBottomDp, rightActionBottomDp, 1.0f)
+    }
+
+    @Test
+    @Config(qualifiers = "w933dp-h696dp-xhdpi")
+    fun u16_threePane933_leftUsernameBaseline_alignsWithMiddlePaneTitleWithin1dp() {
+        val threadTitle = "三栏顶栏 48dp 对齐测试"
+        val harness = MultiPaneTestHarness(richSampleContent = true)
+        harness.hostViewModel.openThread(
+            ThreadNavArgs(tid = "1001", title = threadTitle, fid = 2, forumName = "Discovery", author = "linus_hi"),
+        )
+        composeRule.setContent {
+            harness.RenderRoot(glassEnvironment = GlassEnvironmentState.RefractionAndBlur)
+        }
+        composeRule.waitForIdle()
+        val density = composeRule.density
+
+        fun firstBaselineYDp(node: androidx.compose.ui.semantics.SemanticsNode): Float {
+            val layouts = mutableListOf<TextLayoutResult>()
+            node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+            val baselinePx = node.boundsInRoot.top + layouts.single().firstBaseline
+            return with(density) { baselinePx.toDp().value }
+        }
+
+        val leftUsernameNode = composeRule.onNode(
+            hasText("HiUser") and hasAnyAncestor(hasTestTag(HiShellTestTags.SidebarAccountRow)),
+            useUnmergedTree = true,
+        ).assertIsDisplayed().fetchSemanticsNode()
+        val topBarBottomPx = with(density) { 48.dp.toPx() } + 1f
+        val middleTitleNode = composeRule.onNode(
+            hasText("Discovery") and hasAnyAncestor(hasTestTag(HiShellTestTags.ContentContainer)),
+            useUnmergedTree = true,
+        ).assertIsDisplayed().fetchSemanticsNode()
+        val rightTitleNode = composeRule.onAllNodes(
+            hasText("折腾折叠屏客户端：三栏阅读与实时液态玻璃深度体验") and hasAnyAncestor(hasTestTag(HiShellTestTags.ContentContainer)),
+            useUnmergedTree = true,
+        ).fetchSemanticsNodes().single { it.boundsInRoot.bottom <= topBarBottomPx }
+
+        val leftBaselineDp = firstBaselineYDp(leftUsernameNode)
+        val middleBaselineDp = firstBaselineYDp(middleTitleNode)
+        val rightBaselineDp = firstBaselineYDp(rightTitleNode)
+        println(
+            "U16_THREE_PANE_BASELINES: left=${"%.2f".format(leftBaselineDp)}dp, " +
+                "middle=${"%.2f".format(middleBaselineDp)}dp, " +
+                "right=${"%.2f".format(rightBaselineDp)}dp, " +
+                "diffLeftMiddle=${"%.2f".format(abs(leftBaselineDp - middleBaselineDp))}dp",
+        )
+        assertEquals(
+            "933dp 三栏中左栏用户名基线(${leftBaselineDp}dp) 与中栏标题基线(${middleBaselineDp}dp) 差必须 ≤ 1dp",
+            middleBaselineDp,
+            leftBaselineDp,
+            1.0f,
+        )
     }
 }

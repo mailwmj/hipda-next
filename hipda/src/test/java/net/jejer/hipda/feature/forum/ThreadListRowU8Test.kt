@@ -2,6 +2,7 @@ package net.jejer.hipda.feature.forum
 
 import android.app.Application
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -10,10 +11,19 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
@@ -27,6 +37,9 @@ import net.jejer.hipda.ui.designsystem.HiColorPresets
 import net.jejer.hipda.ui.designsystem.HiTheme
 import net.jejer.hipda.ui.designsystem.HiThemeMode
 import net.jejer.hipda.ui.designsystem.captureHiSnapshot
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -109,24 +122,94 @@ class ThreadListRowU8Test {
     )
 
     @Test
-    @Config(qualifiers = "w411dp-h400dp-xhdpi")
+    @Config(qualifiers = "w411dp-h600dp-xhdpi")
     fun u8_nonCompactRow_avatarCenterAlignsWithTextColumnWithin1dp_forOneAndTwoLineTitles() {
         val offlineLoader = ImageLoader.Builder(ApplicationProvider.getApplicationContext()).build()
         try {
             composeRule.setContent {
                 HiTheme(themeMode = HiThemeMode.LIGHT, seed = HiColorPresets.Brand.toSeed()) {
                     CompositionLocalProvider(LocalHiImageLoader provides offlineLoader) {
-                        Column(Modifier.width(411.dp).background(MaterialTheme.colorScheme.surface)) {
-                            ThreadListRow(oneLineItem, selected = false, compactLayout = false, onClick = {}, referenceDate = refDate)
-                            ThreadListRow(twoLineItem, selected = false, compactLayout = false, onClick = {}, referenceDate = refDate)
+                        Column(Modifier.background(MaterialTheme.colorScheme.surface)) {
+                            Box(Modifier.width(380.dp).testTag("row_host_380_1")) {
+                                ThreadListRow(oneLineItem, selected = false, compactLayout = false, onClick = {}, referenceDate = refDate)
+                            }
+                            Box(Modifier.width(380.dp).testTag("row_host_380_2")) {
+                                ThreadListRow(twoLineItem, selected = false, compactLayout = false, onClick = {}, referenceDate = refDate)
+                            }
+                            Box(Modifier.width(274.dp).testTag("row_host_274_1")) {
+                                ThreadListRow(
+                                    oneLineItem.copy(summary = oneLineItem.summary.copy(tid = "u8_1c", title = "紧凑单行标题对齐校验", author = "charlie_c")),
+                                    selected = false,
+                                    compactLayout = true,
+                                    onClick = {},
+                                    referenceDate = refDate,
+                                )
+                            }
+                            Box(Modifier.width(274.dp).testTag("row_host_274_2")) {
+                                ThreadListRow(
+                                    twoLineItem.copy(summary = twoLineItem.summary.copy(tid = "u8_2c", title = "紧凑双行较长帖子标题：验证所有宽度均在元信息行首放 18dp 头像", author = "delta_d")),
+                                    selected = false,
+                                    compactLayout = true,
+                                    onClick = {},
+                                    referenceDate = refDate,
+                                )
+                            }
                         }
                     }
                 }
             }
             composeRule.waitForIdle()
 
-            assertAvatarCentered(avatarInitial = "A", titlePrefix = "单行短标题", authorMeta = "数码 · alpha_user", timeText = "09:30", label = "1 行标题")
-            assertAvatarCentered(avatarInitial = "B", titlePrefix = "双行较长帖子标题", authorMeta = "讨论 · beta_reader", timeText = "昨天", label = "2 行标题")
+            assertInlineAvatarGeometry("row_host_380_1", "A", "单行短标题", "alpha_user · 数码", "380dp 1 行标题")
+            assertInlineAvatarGeometry("row_host_380_2", "B", "双行较长帖子标题", "beta_reader · 讨论", "380dp 2 行标题")
+            assertInlineAvatarGeometry("row_host_274_1", "C", "紧凑单行标题对齐校验", "charlie_c · 数码", "274dp 1 行标题")
+            assertInlineAvatarGeometry("row_host_274_2", "D", "紧凑双行较长帖子标题", "delta_d · 讨论", "274dp 2 行标题")
+        } finally {
+            offlineLoader.shutdown()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h400dp-xhdpi")
+    fun u16_fontScale130_18dpAvatarInitialInsideCircle_andExcludedFromRowMergedSemantics() {
+        val offlineLoader = ImageLoader.Builder(ApplicationProvider.getApplicationContext()).build()
+        try {
+            composeRule.setContent {
+                CompositionLocalProvider(
+                    LocalDensity provides Density(density = 2f, fontScale = 1.3f),
+                    LocalHiImageLoader provides offlineLoader,
+                ) {
+                    HiTheme(themeMode = HiThemeMode.LIGHT, seed = HiColorPresets.Brand.toSeed()) {
+                        Box(Modifier.width(380.dp).background(MaterialTheme.colorScheme.surface)) {
+                            ThreadListRow(oneLineItem, selected = false, compactLayout = false, onClick = {}, referenceDate = refDate)
+                        }
+                    }
+                }
+            }
+            composeRule.waitForIdle()
+
+            val initialNode = composeRule.onNodeWithText("A", useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode()
+            val avatarNode = initialNode.parent
+            assertNotNull("18dp 头像容器应为首字母的直接语义父节点（clearAndSetSemantics）", avatarNode)
+            val avatarBounds = requireNotNull(avatarNode).boundsInRoot
+            val initialBounds = initialNode.boundsInRoot
+            val avatarWidthDp = with(composeRule.density) { avatarBounds.width.toDp().value }
+            val avatarHeightDp = with(composeRule.density) { avatarBounds.height.toDp().value }
+            assertEquals("fontScale=1.3 下头像宽度应为 18dp", 18f, avatarWidthDp, 0.5f)
+            assertEquals("fontScale=1.3 下头像高度应为 18dp", 18f, avatarHeightDp, 0.5f)
+            assertTrue(
+                "fontScale=1.3 下首字母 bounds($initialBounds) 必须落在 18dp 头像 bounds($avatarBounds) 内",
+                initialBounds.left >= avatarBounds.left - 0.5f &&
+                    initialBounds.top >= avatarBounds.top - 0.5f &&
+                    initialBounds.right <= avatarBounds.right + 0.5f &&
+                    initialBounds.bottom <= avatarBounds.bottom + 0.5f,
+            )
+
+            // 合并语义树（TalkBack）不得再出现单独的首字母文本
+            composeRule.onNodeWithText("A", useUnmergedTree = false).assertDoesNotExist()
+            val mergedRowNode = composeRule.onNodeWithText("单行短标题", substring = true, useUnmergedTree = false).fetchSemanticsNode()
+            val mergedTexts = mergedRowNode.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
+            assertFalse("整行合并语义树不得包含单独的首字母文本「A」，实际=$mergedTexts", "A" in mergedTexts)
         } finally {
             offlineLoader.shutdown()
         }
@@ -148,17 +231,39 @@ class ThreadListRowU8Test {
         compactLayout = true,
     )
 
-    private fun assertAvatarCentered(avatarInitial: String, titlePrefix: String, authorMeta: String, timeText: String, label: String) {
-        val avatarBounds = composeRule.onNodeWithText(avatarInitial, useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        val titleBounds = composeRule.onNodeWithText(titlePrefix, substring = true, useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        val authorBounds = composeRule.onNodeWithText(authorMeta, useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        val timeBounds = composeRule.onNodeWithText(timeText, useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        val textColumnCenterY = (titleBounds.top + maxOf(authorBounds.bottom, timeBounds.bottom)) / 2f
-        val diffDp = with(composeRule.density) { abs(avatarBounds.center.y - textColumnCenterY).toDp().value }
+    private fun assertInlineAvatarGeometry(
+        hostTag: String,
+        avatarInitial: String,
+        titlePrefix: String,
+        authorMeta: String,
+        label: String,
+    ) {
+        val density = composeRule.density
+        val hostMatcher = hasAnyAncestor(hasTestTag(hostTag))
+        val hostBounds = composeRule.onNodeWithTag(hostTag).fetchSemanticsNode().boundsInRoot
+        val titleBounds = composeRule.onNode(hasText(titlePrefix, substring = true) and hostMatcher, useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val authorBounds = composeRule.onNode(hasText(authorMeta) and hostMatcher, useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val initialNode = composeRule.onNode(hasText(avatarInitial) and hostMatcher, useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode()
+        val avatarNode = initialNode.parent
+        assertNotNull("$label：头像容器应存在独立语义边界", avatarNode)
+        val avatarBounds = requireNotNull(avatarNode).boundsInRoot
+
+        val titleLeftOffsetDp = with(density) { (titleBounds.left - hostBounds.left).toDp().value }
+        val avatarLeftOffsetDp = with(density) { (avatarBounds.left - hostBounds.left).toDp().value }
+        val avatarWidthDp = with(density) { avatarBounds.width.toDp().value }
+        val avatarHeightDp = with(density) { avatarBounds.height.toDp().value }
+        val centerYDiffDp = with(density) { abs(avatarBounds.center.y - authorBounds.center.y).toDp().value }
+        val avatarToAuthorGapDp = with(density) { (authorBounds.left - avatarBounds.right).toDp().value }
+
+        assertEquals("$label：标题左缘应等于行容器左缘 + 16dp", 16f, titleLeftOffsetDp, 0.5f)
+        assertEquals("$label：头像左缘应等于标题左缘 16dp", titleLeftOffsetDp, avatarLeftOffsetDp, 0.5f)
+        assertEquals("$label：头像宽度应为 18dp", 18f, avatarWidthDp, 0.5f)
+        assertEquals("$label：头像高度应为 18dp", 18f, avatarHeightDp, 0.5f)
         assertTrue(
-            "$label：非紧凑行头像中心 y(${avatarBounds.center.y}) 与文字列中心 y($textColumnCenterY) 差 ${diffDp}dp 超过 1dp",
-            diffDp <= 1.0f,
+            "$label：头像中心 y(${avatarBounds.center.y}) 与作者文字中心 y(${authorBounds.center.y}) 差 ${centerYDiffDp}dp 超过 1dp",
+            centerYDiffDp <= 1.0f,
         )
+        assertEquals("$label：头像右缘到作者文字左缘间距应为 6dp", 6f, avatarToAuthorGapDp, 0.5f)
     }
 
     private fun captureRows(name: String, width: Dp, compactLayout: Boolean) {
@@ -168,7 +273,7 @@ class ThreadListRowU8Test {
                 HiTheme(themeMode = HiThemeMode.LIGHT, seed = HiColorPresets.Brand.toSeed()) {
                     CompositionLocalProvider(LocalHiImageLoader provides offlineLoader) {
                         val cs = MaterialTheme.colorScheme
-                        val dividerStart = if (compactLayout) 12.dp else 68.dp
+                        val dividerStart = 16.dp
                         Column(Modifier.width(width).background(cs.surface).padding(vertical = 4.dp)) {
                             ThreadListRow(oneLineItem, selected = false, compactLayout = compactLayout, onClick = {}, referenceDate = refDate)
                             HorizontalDivider(Modifier.fillMaxWidth().padding(start = dividerStart), thickness = 0.5.dp, color = cs.outlineVariant.copy(alpha = 0.6f))

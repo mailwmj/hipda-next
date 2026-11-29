@@ -45,7 +45,9 @@ import coil3.Image as CoilImage
 import coil3.asImage
 import coil3.decode.DataSource
 import coil3.memory.MemoryCache
+import coil3.request.ErrorResult
 import coil3.request.SuccessResult
+import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
@@ -213,12 +215,16 @@ class ImageViewerThumbnailBackdropU8Test {
             val loader = ViewerTestImageLoader(memoryCache = memoryCache) { request ->
                 val url = request.data.toString()
                 val thumb = thumbImages[url]
-                if (thumb != null) {
-                    memoryCache[MemoryCache.Key(url)] = MemoryCache.Value(thumb)
-                    SuccessResult(thumb, request, DataSource.NETWORK)
-                } else {
-                    val gate = requireNotNull(fullGates[url]) { "Unexpected image URL: $url" }
-                    SuccessResult(gate.await(), request, DataSource.NETWORK)
+                when {
+                    thumb != null -> {
+                        memoryCache[MemoryCache.Key(url)] = MemoryCache.Value(thumb)
+                        SuccessResult(thumb, request, DataSource.NETWORK)
+                    }
+                    url.contains("/uc_server/data/avatar/") -> ErrorResult(null, request, IOException("offline avatar"))
+                    else -> {
+                        val gate = requireNotNull(fullGates[url]) { "Unexpected image URL: $url" }
+                        SuccessResult(gate.await(), request, DataSource.NETWORK)
+                    }
                 }
             }
 

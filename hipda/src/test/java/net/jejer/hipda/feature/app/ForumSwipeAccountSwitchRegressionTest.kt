@@ -351,6 +351,7 @@ class ForumSwipeAccountSwitchRegressionTest {
                         currentAccountFlow = authRepo.currentAccount,
                         smsUnreadCountFlow = smsUnread.asStateFlow(),
                         notifyUnreadCountFlow = notifyUnread.asStateFlow(),
+                        imageLoader = OfflineTestImageLoader,
                         hostViewModel = hostViewModel,
                         forumViewModel = forumViewModel,
                     )
