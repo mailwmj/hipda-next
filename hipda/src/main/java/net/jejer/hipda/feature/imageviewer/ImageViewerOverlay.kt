@@ -71,14 +71,7 @@ class ImageViewerRendererImpl @Inject constructor(
 
     @Composable
     override fun Overlay(args: ImageViewerLaunchArgs, onDismiss: () -> Unit, resolveBoundsForIndex: (index: Int) -> Rect?) {
-        ImageViewerOverlay(
-            args = args,
-            onDismiss = onDismiss,
-            originalDownloader = originalDownloader,
-            mediaActions = mediaActions,
-            resolveBoundsForIndex = resolveBoundsForIndex,
-            thumbnailUrls = args.thumbnailUrls,
-        )
+        ImageViewerOverlay(args, onDismiss, originalDownloader, mediaActions, resolveBoundsForIndex = resolveBoundsForIndex)
     }
 }
 

@@ -85,9 +85,6 @@ data class ImageViewerLaunchArgs(
 
     fun boundsKeyForPage(page: Int): String? =
         pageMeta.getOrNull(page)?.boundsKey
-
-    fun thumbnailUrlForPage(page: Int): String? =
-        thumbnailUrls.getOrNull(page)
 }
 
 @Immutable

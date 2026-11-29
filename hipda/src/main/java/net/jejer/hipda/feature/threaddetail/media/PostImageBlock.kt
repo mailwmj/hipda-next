@@ -263,24 +263,30 @@ fun PostImageBlock(
         }
     }
 
+    val explicitFloorImageIndex = LocalFloorImageIndex.current
     val matchingGallery = remember(threadGallery, floorPostId, verifiedViewerUrl) {
         if (verifiedViewerUrl == null) emptyList()
         else threadGallery.filter { it.floorPostId == floorPostId && it.url == verifiedViewerUrl }
     }
-    val dupGroup = if (matchingGallery.size > 1 && verifiedViewerUrl != null) "$floorPostId|$verifiedViewerUrl" else null
+    val dupGroup = if (explicitFloorImageIndex == null && matchingGallery.size > 1 && verifiedViewerUrl != null) "$floorPostId|$verifiedViewerUrl" else null
     var dupSlot by remember(dupGroup, boundsRegistry) { mutableIntStateOf(if (dupGroup != null && boundsRegistry != null) -1 else 0) }
     DisposableEffect(boundsRegistry, dupGroup) {
         if (boundsRegistry != null && dupGroup != null) dupSlot = boundsRegistry.registerOccurrence(dupGroup, layoutTracker)
         onDispose { if (boundsRegistry != null && dupGroup != null) boundsRegistry.unregisterOccurrence(dupGroup, layoutTracker) }
     }
-    val matchedItem = if (dupSlot >= 0) matchingGallery.getOrNull(dupSlot) ?: matchingGallery.firstOrNull() else null
+    val matchedItem = when {
+        explicitFloorImageIndex != null -> matchingGallery.firstOrNull { it.imageIndexInFloor == explicitFloorImageIndex }
+        dupSlot >= 0 -> matchingGallery.getOrNull(dupSlot) ?: matchingGallery.firstOrNull()
+        else -> null
+    }
+    val resolvedFloorImageIndex = explicitFloorImageIndex ?: matchedItem?.imageIndexInFloor
     val boundsKey = when {
         verifiedViewerUrl == null || (dupGroup != null && boundsRegistry != null && dupSlot < 0) -> null
-        matchedItem != null -> imageViewerBoundsKey(floorPostId, matchedItem.imageIndexInFloor)
+        resolvedFloorImageIndex != null -> imageViewerBoundsKey(floorPostId, resolvedFloorImageIndex)
         else -> "$floorPostId#$verifiedViewerUrl"
     }
     val latestBoundsKey by rememberUpdatedState(boundsKey)
-    val latestMatchedIndex by rememberUpdatedState(matchedItem?.imageIndexInFloor)
+    val latestMatchedIndex by rememberUpdatedState(resolvedFloorImageIndex)
     DisposableEffect(boundsRegistry, boundsKey) {
         if (boundsRegistry != null && boundsKey != null) layoutTracker.coords?.let { boundsRegistry.update(boundsKey, it) }
         onDispose { if (boundsRegistry != null && boundsKey != null) boundsRegistry.remove(boundsKey, layoutTracker.coords) }

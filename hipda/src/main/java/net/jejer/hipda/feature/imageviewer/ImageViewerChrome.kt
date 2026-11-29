@@ -43,20 +43,21 @@ internal val ImageViewerBottomBarHeight: Dp = 80.dp
 internal object ImageViewerPalette {
     val ScrimColor = Color.Black
     val TopBarGradient = Brush.verticalGradient(
-        0.00f to Color.Black.copy(alpha = 0.46f),
-        0.32f to Color.Black.copy(alpha = 0.34f),
-        0.60f to Color.Black.copy(alpha = 0.16f),
-        0.84f to Color.Black.copy(alpha = 0.04f),
+        0.00f to Color.Black.copy(alpha = 0.48f),
+        0.45f to Color.Black.copy(alpha = 0.40f),
+        0.72f to Color.Black.copy(alpha = 0.28f),
+        0.90f to Color.Black.copy(alpha = 0.10f),
         1.00f to Color.Transparent,
     )
     val BottomBarGradient = Brush.verticalGradient(
         0.00f to Color.Transparent,
-        0.18f to Color.Black.copy(alpha = 0.04f),
-        0.42f to Color.Black.copy(alpha = 0.18f),
-        0.70f to Color.Black.copy(alpha = 0.36f),
-        1.00f to Color.Black.copy(alpha = 0.46f),
+        0.14f to Color.Black.copy(alpha = 0.10f),
+        0.34f to Color.Black.copy(alpha = 0.28f),
+        0.58f to Color.Black.copy(alpha = 0.40f),
+        1.00f to Color.Black.copy(alpha = 0.48f),
     )
-    val OriginalPillBackground = Color(0x29FFFFFF)
+    val IconButtonBackground = Color(0x61000000)
+    val OriginalPillBackground = Color(0x66000000)
     val PillBackground = Color(0xCC1B1D22)
     val PillActiveBackground = Color(0xE6283344)
     val MenuSurface = Color(0xF21B1D22)
@@ -77,21 +78,14 @@ internal fun ImageViewerTopBar(
 ) {
     val closeDesc = stringResource(R.string.image_viewer_action_close)
     val pageText = stringResource(R.string.image_viewer_page_indicator, currentPage + 1, totalPages.coerceAtLeast(1))
-    val closeInteraction = remember { MutableInteractionSource() }
     Column(modifier.fillMaxWidth().background(ImageViewerPalette.TopBarGradient).hiFullscreenOverlaySafePadding(includeTop = true, includeBottomNav = false)) {
         Row(
             modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 56.dp).padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(HiShapeTokens.Full)
-                    .hiPressScale(closeInteraction)
-                    .clickable(closeInteraction, indication = LocalIndication.current, role = Role.Button, onClick = onClose)
-                    .semantics { contentDescription = closeDesc },
-                contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Rounded.Close, null, tint = ImageViewerPalette.ForegroundPrimary, modifier = Modifier.size(24.dp)) }
+            ViewerIconButton(enabled = true, contentDescription = closeDesc, onClick = onClose) {
+                Icon(Icons.Rounded.Close, null, tint = ImageViewerPalette.ForegroundPrimary, modifier = Modifier.size(24.dp))
+            }
             Spacer(Modifier.width(4.dp))
             Text(
                 text = title.orEmpty(),
@@ -102,7 +96,7 @@ internal fun ImageViewerTopBar(
                 modifier = Modifier.weight(1f),
             )
             Spacer(Modifier.width(12.dp))
-            Surface(shape = HiShapeTokens.Full, color = ImageViewerPalette.PillBackground, border = BorderStroke(0.5.dp, ImageViewerPalette.BorderHairline)) {
+            Surface(shape = HiShapeTokens.Full, color = ImageViewerPalette.OriginalPillBackground) {
                 Text(pageText, style = MaterialTheme.typography.labelLarge, color = ImageViewerPalette.ForegroundPrimary, maxLines = 1, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
             }
             Spacer(Modifier.width(8.dp))
@@ -126,8 +120,9 @@ internal fun ImageViewerBottomBar(
     val saveDesc = stringResource(R.string.image_viewer_action_save)
     val shareDesc = stringResource(R.string.image_viewer_action_share)
     val isCompleted = downloadState is OriginalDownloadState.Completed
+    val showOriginalPill = actionsEnabled && !isCompleted
     var lastVisibleDownloadState by remember { mutableStateOf(downloadState) }
-    if (!isCompleted) lastVisibleDownloadState = downloadState
+    if (showOriginalPill) lastVisibleDownloadState = downloadState
 
     val shareEnabled = actionsEnabled && !isSharing
     val shareFg = if (shareEnabled) ImageViewerPalette.ForegroundPrimary else ImageViewerPalette.ForegroundDisabled
@@ -164,15 +159,15 @@ internal fun ImageViewerBottomBar(
                 contentAlignment = Alignment.Center,
             ) {
                 androidx.compose.animation.AnimatedVisibility(
-                    visible = !isCompleted,
+                    visible = showOriginalPill,
                     enter = hiFadeIn(HiMotion.effectsFast()),
                     exit = hiFadeOut(HiMotion.exit(HiMotion.effectsFast())),
                     label = "viewerOriginalPill",
                 ) {
-                    val activeState = if (isCompleted) lastVisibleDownloadState else downloadState
+                    val activeState = if (showOriginalPill) downloadState else lastVisibleDownloadState
                     val activeDownloading = activeState is OriginalDownloadState.Downloading
                     ViewerOriginalPill(
-                        enabled = actionsEnabled && !isCompleted,
+                        enabled = showOriginalPill,
                         semanticDescription = if (activeDownloading) cancelDesc else null,
                         onClick = onOriginalClick,
                     ) {
@@ -222,8 +217,16 @@ private fun ViewerIconButton(
             .semantics { this.contentDescription = contentDescription }
             .clickable(interaction, indication = LocalIndication.current, enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
-        content = content,
-    )
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(HiShapeTokens.Full)
+                .background(ImageViewerPalette.IconButtonBackground),
+            contentAlignment = Alignment.Center,
+            content = content,
+        )
+    }
 }
 
 @Composable

@@ -21,6 +21,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
@@ -29,6 +30,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -253,8 +255,12 @@ class ImageViewerPolishTest {
             val downloader = OkHttpOriginalImageDownloader(OkHttpClient(), cacheDir, Dispatchers.IO)
             val url12k = server.url("/huge_12000x12000.png").toString()
 
+            val snackbars = RecordingSnackbarController()
             composeRule.setContent {
-                CompositionLocalProvider(LocalHiImageLoader provides spyCoil) {
+                CompositionLocalProvider(
+                    LocalHiImageLoader provides spyCoil,
+                    net.jejer.hipda.feature.common.LocalPaneSnackbarController provides snackbars,
+                ) {
                     HiTheme(themeMode = HiThemeMode.DARK, seed = HiColorPresets.Brand.toSeed()) {
                         ImageViewerOverlay(
                             args = ImageViewerLaunchArgs(listOf(url12k)),
@@ -290,12 +296,22 @@ class ImageViewerPolishTest {
                     hdExec.decodedWidth < 12_000 && hdExec.decodedHeight < 12_000,
             )
 
+            val percentMatcher = SemanticsMatcher("percentProgressText") { node ->
+                node.config.getOrNull(SemanticsProperties.Text)?.any { it.text.endsWith("%") } == true
+            }
             composeRule.onNodeWithText("查看原图").performClick()
             composeRule.waitUntil(10_000L) {
                 recorded.any { it.data is File && it.decodedWidth > 0 } &&
-                    composeRule.onAllNodesWithText("查看原图").fetchSemanticsNodes().isEmpty()
+                    "已加载原图" in snackbars.messages &&
+                    composeRule.onAllNodesWithText("查看原图").fetchSemanticsNodes().isEmpty() &&
+                    composeRule.onAllNodesWithContentDescription("正在加载图片，点击取消").fetchSemanticsNodes().isEmpty() &&
+                    composeRule.onAllNodes(percentMatcher).fetchSemanticsNodes().isEmpty()
             }
             composeRule.waitForIdle()
+            assertEquals("原图解码完成后必须发出完成通知", 1, snackbars.messages.count { it == "已加载原图" })
+            assertTrue("淡出结束后不得残留「查看原图」节点", composeRule.onAllNodesWithText("查看原图").fetchSemanticsNodes().isEmpty())
+            assertTrue("淡出结束后不得残留取消下载胶囊", composeRule.onAllNodesWithContentDescription("正在加载图片，点击取消").fetchSemanticsNodes().isEmpty())
+            assertTrue("淡出结束后不得残留百分比进度节点", composeRule.onAllNodes(percentMatcher).fetchSemanticsNodes().isEmpty())
 
             val origExec = recorded.last { it.data is File }
             val origReqW = (origExec.resolvedSize.width as? Dimension.Pixels)?.px ?: -1

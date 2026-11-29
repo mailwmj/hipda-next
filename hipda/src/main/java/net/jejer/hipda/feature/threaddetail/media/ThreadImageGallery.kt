@@ -23,6 +23,13 @@ data class ThreadGalleryItem(
 /** 帖子详情页向下透传同帖全图列表的 CompositionLocal（未提供时默认空列表，自动安全回退单图）。 */
 val LocalThreadImageGallery = compositionLocalOf<List<ThreadGalleryItem>> { emptyList() }
 
+/** 单楼正文按合法图片块顺序透传给 [PostImageBlock] 的楼内图片下标，避免原地编辑产生重复原图 URL 时串页/串缩略图。 */
+internal val LocalFloorImageIndex = compositionLocalOf<Int?> { null }
+
+/** 判定单个 [ContentBlock.Image] 是否会产生合法看图图集条目（供 [extractThreadGalleryItems] 与正文渲染器共用，保下标严格一致）。 */
+internal fun hasValidGalleryViewerUrl(block: ContentBlock.Image): Boolean =
+    resolveImageUrls(block)?.viewerUrl?.let(::sanitizeImageUrl) != null
+
 /**
  * 按楼层与内容块出现顺序提取同帖全部经 `http`/`https` 白名单校验的看图图片条目；
  * 自动跳过被屏蔽作者楼层及非法 scheme 图片，记录楼内图片序号与白名单缩略图地址以便跨楼层定位与进场垫底。
@@ -81,6 +88,9 @@ internal fun buildGalleryLaunchArgs(
     }
     val matchedIndex = imageIndexInFloor?.let { idx ->
         safeGallery.indexOfFirst { it.floorPostId == floorPostId && it.imageIndexInFloor == idx && it.url == clickedUrl }
+            .takeIf { it >= 0 }
+    } ?: safeClickedThumb?.let { thumb ->
+        safeGallery.indexOfFirst { it.floorPostId == floorPostId && it.url == clickedUrl && it.thumbnailUrl == thumb }
             .takeIf { it >= 0 }
     } ?: safeGallery.indexOfFirst { it.floorPostId == floorPostId && it.url == clickedUrl }
         .takeIf { it >= 0 }

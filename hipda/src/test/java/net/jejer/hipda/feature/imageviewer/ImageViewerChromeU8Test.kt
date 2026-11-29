@@ -14,10 +14,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -25,6 +29,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import java.io.File
 import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
 import net.jejer.hipda.feature.common.FeatureScreenshotQualifiers
 import net.jejer.hipda.ui.designsystem.HiColorPresets
 import net.jejer.hipda.ui.designsystem.HiTheme
@@ -166,6 +172,153 @@ class ImageViewerChromeU8Test {
         assertTrue("宽屏底栏按钮区跨度应受 560dp 最大宽约束，实际=${spanDp}dp", spanDp <= 560f)
         val midpoint = (shareBounds.left + saveBounds.right) / 2f
         assertEquals("底栏按钮区应在宽屏水平居中", rootBounds.center.x, midpoint, with(composeRule.density) { 1.dp.toPx() })
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h280dp-xhdpi")
+    fun u8_b1_pureWhiteBackground_renderedIconAndPillContrastMeetsWcagThresholds() {
+        var downloadState by mutableStateOf<OriginalDownloadState>(OriginalDownloadState.Idle)
+        composeRule.setContent {
+            HiTheme(themeMode = HiThemeMode.DARK, seed = HiColorPresets.Brand.toSeed()) {
+                Box(Modifier.fillMaxWidth().height(280.dp).background(Color.White)) {
+                    ImageViewerTopBar(
+                        title = "第 3 楼 · linus_hi",
+                        currentPage = 1,
+                        totalPages = 5,
+                        onClose = {},
+                        modifier = Modifier.align(Alignment.TopCenter),
+                    )
+                    ImageViewerBottomBar(
+                        downloadState = downloadState,
+                        actionsEnabled = true,
+                        isSaving = false,
+                        isSharing = false,
+                        onOriginalClick = {},
+                        onSaveClick = {},
+                        onShareClick = {},
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        val d = composeRule.density.density
+        val idlePixels = composeRule.onRoot().captureToImage().toPixelMap()
+        val fg = ImageViewerPalette.ForegroundPrimary
+
+        fun sampleCircleBg(contentDesc: String): Color {
+            val b = composeRule.onNodeWithContentDescription(contentDesc).fetchSemanticsNode().boundsInRoot
+            // 40dp 圆形底半径 20dp，中心 24dp 图标半径 12dp；取圆内距中心上方 16dp 处避开图标笔画，实测圆底与渐隐合成像素
+            val sx = b.center.x.toInt().coerceIn(0, idlePixels.width - 1)
+            val sy = (b.center.y - 16f * d).toInt().coerceIn(0, idlePixels.height - 1)
+            return idlePixels[sx, sy]
+        }
+
+        val closeContrast = wcagContrast(fg, sampleCircleBg("关闭"))
+        val shareContrast = wcagContrast(fg, sampleCircleBg("分享"))
+        val saveContrast = wcagContrast(fg, sampleCircleBg("保存图片"))
+        assertTrue("纯白图上关闭图标圆底对比度须 ≥ 3.0:1，实际=${"%.2f".format(closeContrast)}:1", closeContrast >= 3.0f)
+        assertTrue("纯白图上分享图标圆底对比度须 ≥ 3.0:1，实际=${"%.2f".format(shareContrast)}:1", shareContrast >= 3.0f)
+        assertTrue("纯白图上保存图标圆底对比度须 ≥ 3.0:1，实际=${"%.2f".format(saveContrast)}:1", saveContrast >= 3.0f)
+
+        val pageBounds = composeRule.onNodeWithText("2 / 5").fetchSemanticsNode().boundsInRoot
+        val pagePillBg = idlePixels[(pageBounds.left - 5f * d).toInt(), pageBounds.center.y.toInt()]
+        val pageContrast = wcagContrast(fg, pagePillBg)
+        assertTrue("纯白图上页码胶囊文字对比度须 ≥ 4.5:1，实际=${"%.2f".format(pageContrast)}:1", pageContrast >= 4.5f)
+
+        val origPillBounds = composeRule.onNodeWithText("查看原图").fetchSemanticsNode().boundsInRoot
+        val origPillBg = idlePixels[(origPillBounds.left + 8f * d).toInt(), origPillBounds.center.y.toInt()]
+        val origContrast = wcagContrast(fg, origPillBg)
+        assertTrue("纯白图上「查看原图」胶囊文字对比度须 ≥ 4.5:1，实际=${"%.2f".format(origContrast)}:1", origContrast >= 4.5f)
+
+        // 切至 40% 加载态，同样验证百分比文字对比度 ≥ 4.5:1
+        downloadState = OriginalDownloadState.Downloading(bytesRead = 400_000L, totalBytes = 1_000_000L, progress = 0.40f)
+        composeRule.waitForIdle()
+        val loadingPixels = composeRule.onRoot().captureToImage().toPixelMap()
+        val pctPillBounds = composeRule.onNodeWithText("40%").fetchSemanticsNode().boundsInRoot
+        val pctPillBg = loadingPixels[(pctPillBounds.right - 8f * d).toInt(), pctPillBounds.center.y.toInt()]
+        val pctContrast = wcagContrast(fg, pctPillBg)
+        assertTrue("纯白图上「40%」胶囊文字对比度须 ≥ 4.5:1，实际=${"%.2f".format(pctContrast)}:1", pctContrast >= 4.5f)
+    }
+
+    @Test
+    @Config(qualifiers = FeatureScreenshotQualifiers.PHONE_411_891)
+    fun u8_b5_noOriginalAvailable_hidesCenterPillWithoutShiftingSideButtons() {
+        var actionsEnabled by mutableStateOf(true)
+        composeRule.setContent {
+            HiTheme(themeMode = HiThemeMode.DARK, seed = HiColorPresets.Brand.toSeed()) {
+                Box(Modifier.fillMaxSize().background(Color.Black)) {
+                    ImageViewerBottomBar(
+                        downloadState = OriginalDownloadState.Idle,
+                        actionsEnabled = actionsEnabled,
+                        isSaving = false,
+                        isSharing = false,
+                        onOriginalClick = {},
+                        onSaveClick = {},
+                        onShareClick = {},
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("查看原图").assertIsDisplayed()
+        val shareBefore = composeRule.onNodeWithContentDescription("分享").fetchSemanticsNode().boundsInRoot
+        val saveBefore = composeRule.onNodeWithContentDescription("保存图片").fetchSemanticsNode().boundsInRoot
+
+        // 无原图可看（actionsEnabled = false）：中间不得渲染任何胶囊，且分享/保存位置不跳
+        actionsEnabled = false
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("查看原图").assertDoesNotExist()
+        assertTrue(composeRule.onAllNodesWithContentDescription("正在加载图片，点击取消").fetchSemanticsNodes().isEmpty())
+        val shareAfter = composeRule.onNodeWithContentDescription("分享").fetchSemanticsNode().boundsInRoot
+        val saveAfter = composeRule.onNodeWithContentDescription("保存图片").fetchSemanticsNode().boundsInRoot
+        val tolPx = with(composeRule.density) { 0.5.dp.toPx() }
+        assertTrue("无原图时分享位置不得跳动：before=$shareBefore, after=$shareAfter", abs(shareAfter.left - shareBefore.left) <= tolPx && abs(shareAfter.center.y - shareBefore.center.y) <= tolPx)
+        assertTrue("无原图时保存位置不得跳动：before=$saveBefore, after=$saveAfter", abs(saveAfter.left - saveBefore.left) <= tolPx && abs(saveAfter.center.y - saveBefore.center.y) <= tolPx)
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h280dp-xhdpi")
+    fun u8_image_viewer_pure_white_bg() = capturePureBg("u8_image_viewer_pure_white_bg", Color.White)
+
+    @Test
+    @Config(qualifiers = "w411dp-h280dp-xhdpi")
+    fun u8_image_viewer_pure_black_bg() = capturePureBg("u8_image_viewer_pure_black_bg", Color.Black)
+
+    private fun capturePureBg(name: String, bgColor: Color) {
+        composeRule.setContent {
+            HiTheme(themeMode = HiThemeMode.DARK, seed = HiColorPresets.Brand.toSeed()) {
+                Box(Modifier.fillMaxWidth().height(280.dp).background(bgColor)) {
+                    ImageViewerTopBar(
+                        title = "第 3 楼 · linus_hi",
+                        currentPage = 1,
+                        totalPages = 5,
+                        onClose = {},
+                        modifier = Modifier.align(Alignment.TopCenter),
+                    )
+                    ImageViewerBottomBar(
+                        downloadState = OriginalDownloadState.Idle,
+                        actionsEnabled = true,
+                        isSaving = false,
+                        isSharing = false,
+                        onOriginalClick = {},
+                        onSaveClick = {},
+                        onShareClick = {},
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.assertGlassSurfaceCountAtMost(0)
+        composeRule.onRoot().captureHiSnapshot(name)
+    }
+
+    private fun wcagContrast(a: Color, b: Color): Float {
+        val la = a.luminance()
+        val lb = b.luminance()
+        return (max(la, lb) + 0.05f) / (min(la, lb) + 0.05f)
     }
 
     // ---- U8 验收 1：底栏三态 × 浅色图 / 深色图背景（6 张） + 顶栏（1 张） ----
