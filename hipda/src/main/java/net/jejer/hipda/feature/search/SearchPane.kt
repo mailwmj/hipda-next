@@ -23,7 +23,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.collectLatest
 import net.jejer.hipda.R
 import net.jejer.hipda.feature.common.*
+import net.jejer.hipda.feature.compose.ComposeSendCapsuleButton
 import net.jejer.hipda.feature.mine.*
+import net.jejer.hipda.ui.designsystem.HiFilledTextField
 import net.jejer.hipda.ui.designsystem.HiShapeTokens
 import net.jejer.hipda.ui.designsystem.hiTopSafeBar
 import net.jejer.hipda.ui.designsystem.feedback.*
@@ -154,7 +156,7 @@ private fun SearchFilterCapsulesAndPanel(uiState: SearchUiState, clearDesc: Stri
     uiState.expandedFilterSection?.let { displayed = it }
     AnimatedVisibility(uiState.expandedFilterSection != null, enter = hiExpandVertically(HiMotion.spatialDefault(), expandFrom = Alignment.Top) + hiFadeIn(), exit = hiShrinkVertically(HiMotion.exit(HiMotion.spatialDefault()), shrinkTowards = Alignment.Top) + hiFadeOut()) {
         val cs = MaterialTheme.colorScheme
-        Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), shape = HiShapeTokens.Medium, color = cs.surfaceContainerLow, border = BorderStroke(0.5.dp, cs.outlineVariant)) {
+        Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), shape = HiShapeTokens.Medium, color = if (displayed == SearchFilterSection.Author) cs.surface else cs.surfaceContainerLow, border = BorderStroke(0.5.dp, cs.outlineVariant)) {
             when (displayed) {
                 SearchFilterSection.Forum -> {
                     val ordered = remember(uiState.followedForums) {
@@ -171,17 +173,17 @@ private fun SearchFilterCapsulesAndPanel(uiState: SearchUiState, clearDesc: Stri
                     SearchFilterCapsule(stringResource(R.string.search_filter_fulltext), uiState.fullText) { vm?.selectFullText(true) }
                 }
                 SearchFilterSection.Author -> Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
+                    HiFilledTextField(
                         value = uiState.author, onValueChange = { vm?.onAuthorChange(it) }, singleLine = true,
-                        label = { Text(authorBase) },
+                        placeholder = { Text(authorBase) },
                         trailingIcon = if (uiState.author.isNotEmpty()) { { MineIconButton(Icons.Rounded.Close, clearDesc, { vm?.onAuthorChange("") }, iconSize = 18.dp) } } else null,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { vm?.submitSearch() }),
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).semantics { contentDescription = authorBase },
                     )
-                    val submitInt = remember { MutableInteractionSource() }
-                    FilledTonalButton(onClick = { vm?.submitSearch() }, shape = HiShapeTokens.Small, interactionSource = submitInt, modifier = Modifier.defaultMinSize(64.dp, 48.dp).hiPressScale(submitInt)) {
-                        Text(stringResource(R.string.search_action_submit))
-                    }
+                    ComposeSendCapsuleButton(
+                        isSubmitting = false, cooldownSeconds = 0, enabled = true, filled = true,
+                        onClick = { vm?.submitSearch() }, label = stringResource(R.string.search_action_submit),
+                    )
                 }
             }
         }

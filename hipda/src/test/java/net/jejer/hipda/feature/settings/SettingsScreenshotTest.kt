@@ -10,6 +10,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -85,6 +91,32 @@ class SettingsScreenshotTest {
             blacklistContent = { _, _ -> },
             contentPadding = PaddingValues(0.dp),
         )
+    }
+
+    @Test
+    @Config(qualifiers = FeatureScreenshotQualifiers.PHONE_411_891)
+    fun settings_server_input_w411_light() = withAnimatorDurationScale(0f) {
+        setContent {
+            HiTheme(themeMode = HiThemeMode.LIGHT, seed = HiColorPresets.Brand.toSeed()) {
+                val vm = remember { previewVm(AppSettings()) }
+                SettingsDetailPane(
+                    group = SettingsGroup.NetworkAndCache, viewModel = vm,
+                    onOpenSystemNotificationSettings = { false }, showBack = true, onBack = {},
+                    onOpenThread = {}, blacklistContent = { _, _ -> }, contentPadding = PaddingValues(0.dp),
+                )
+            }
+        }
+        onNodeWithText("论坛服务器").performClick()
+        val field = onNode(hasSetTextAction())
+        field.performTextReplacement("example.invalid")
+        onNodeWithText("确定").performClick()
+        waitForIdle()
+        val error = onNodeWithText("请输入以 http:// 或 https:// 开头的有效网址")
+        error.assertIsDisplayed()
+        onNode(isDialog()).captureHiSnapshot("settings_server_input_w411_light")
+        field.performTextReplacement("https://example.invalid")
+        waitForIdle()
+        error.assertDoesNotExist()
     }
 
     @Test
