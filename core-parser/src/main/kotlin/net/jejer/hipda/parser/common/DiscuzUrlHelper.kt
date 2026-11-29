@@ -115,7 +115,7 @@ object DiscuzUrlHelper {
 
 /**
  * 规避 Jsoup 1.24.1 `selectFirst`/`first`/`last` 的 `@org.jspecify.annotations.Nullable`
- * 在 Kotlin 2.4 下的泛型推断问题（见 `docs/agents/lesson.md`）。
+ * 在 Kotlin 2.4 下的泛型推断问题（jsoup 未传递依赖 jspecify，导致编译报错），统一改用 `select(...).firstOrNull()`。
  */
 fun Element.firstMatch(selector: String): Element? = select(selector).firstOrNull()
 
