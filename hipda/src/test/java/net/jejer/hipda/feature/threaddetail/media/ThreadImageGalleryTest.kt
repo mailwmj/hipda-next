@@ -124,7 +124,13 @@ class ThreadImageGalleryTest {
         val gallery = extractThreadGalleryItems(floors)
         assertEquals(
             listOf(
-                ThreadGalleryItem(url = dupUrl, floorPostId = "p1", floorNumber = 1, author = "alice"),
+                ThreadGalleryItem(
+                    url = dupUrl,
+                    floorPostId = "p1",
+                    floorNumber = 1,
+                    author = "alice",
+                    thumbnailUrl = "https://img.example.invalid/dup_thumb.jpg",
+                ),
                 ThreadGalleryItem(url = midUrl, floorPostId = "p2", floorNumber = 3, author = "bob"),
                 ThreadGalleryItem(url = dupUrl, floorPostId = "p3", floorNumber = 4, author = "charlie"),
             ),
@@ -202,8 +208,8 @@ class ThreadImageGalleryTest {
             ThreadGalleryItem(url = "intent://scan/#Intent;end", floorPostId = "bad4", floorNumber = 1, author = "evil"),
             ThreadGalleryItem(url = "data:image/png;base64,AAA", floorPostId = "bad5", floorNumber = 1, author = "evil"),
             ThreadGalleryItem(url = "mailto:test@example.com", floorPostId = "bad6", floorNumber = 1, author = "evil"),
-            ThreadGalleryItem(url = safe1, floorPostId = "p1", floorNumber = 2, author = "alice"),
-            ThreadGalleryItem(url = safe2, floorPostId = "p2", floorNumber = 3, author = "bob"),
+            ThreadGalleryItem(url = safe1, floorPostId = "p1", floorNumber = 2, author = "alice", thumbnailUrl = "javascript:alert(1)"),
+            ThreadGalleryItem(url = safe2, floorPostId = "p2", floorNumber = 3, author = "bob", thumbnailUrl = "https://img.example.invalid/safe_2_thumb.jpg"),
         )
         val loader = OfflineTestImageLoader.success()
         val opened = mutableListOf<ImageViewerLaunchArgs>()
@@ -242,11 +248,13 @@ class ThreadImageGalleryTest {
 
         assertEquals(2, opened.size)
         assertEquals(listOf(safe1, safe2), opened[0].urls)
+        assertEquals(listOf(null, "https://img.example.invalid/safe_2_thumb.jpg"), opened[0].thumbnailUrls)
         assertEquals(1, opened[0].initialIndex)
         assertEquals(3, opened[0].floorNumber)
         assertEquals("bob", opened[0].author)
 
         assertEquals(listOf(safe1), opened[1].urls)
+        assertEquals(listOf<String?>(null), opened[1].thumbnailUrls)
         assertEquals(0, opened[1].initialIndex)
         assertNull(opened[1].floorNumber)
         assertNull(opened[1].author)

@@ -96,6 +96,21 @@ interface SettingsProfilePaneRenderer {
     )
 
     @Composable
+    fun SettingsGroupsContent(
+        selectedGroup: SettingsGroup,
+        isSidebar: Boolean,
+        showBack: Boolean,
+        onBack: (() -> Unit)?,
+        onSelectGroup: (SettingsGroup) -> Unit,
+        contentPadding: PaddingValues,
+        listState: LazyListState,
+        account: SavedAccount?,
+        onAccountClick: () -> Unit,
+    ) {
+        SettingsGroupsContent(selectedGroup, isSidebar, showBack, onBack, onSelectGroup, contentPadding, listState)
+    }
+
+    @Composable
     fun SettingsDetailContent(
         group: SettingsGroup,
         showBack: Boolean,

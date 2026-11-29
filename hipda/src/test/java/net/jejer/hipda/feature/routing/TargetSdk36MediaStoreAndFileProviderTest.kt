@@ -25,6 +25,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
@@ -275,7 +276,7 @@ class TargetSdk36MediaStoreAndFileProviderTest {
             }
         }
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("保存图片").performClick()
+        composeRule.onNodeWithContentDescription("保存图片").performClick()
         composeRule.waitForIdle()
 
         assertTrue("API 33-36 保存图片必须 0 次存储权限弹窗", imagePermOwner.requestedPermissions.isEmpty())

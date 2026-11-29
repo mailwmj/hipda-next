@@ -12,6 +12,7 @@ import coil3.ImageLoader
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
+import net.jejer.hipda.data.account.SavedAccount
 import net.jejer.hipda.data.auth.AuthRepository
 import net.jejer.hipda.data.settings.SettingsRepository
 import net.jejer.hipda.data.user.BlacklistRepository
@@ -43,6 +44,29 @@ class SettingsProfilePaneRendererImpl @Inject constructor(
         contentPadding: PaddingValues,
         listState: LazyListState,
     ) = SettingsGroupsPane(selectedGroup, isSidebar, showBack, onBack, onSelectGroup, contentPadding, listState)
+
+    @Composable
+    override fun SettingsGroupsContent(
+        selectedGroup: SettingsGroup,
+        isSidebar: Boolean,
+        showBack: Boolean,
+        onBack: (() -> Unit)?,
+        onSelectGroup: (SettingsGroup) -> Unit,
+        contentPadding: PaddingValues,
+        listState: LazyListState,
+        account: SavedAccount?,
+        onAccountClick: () -> Unit,
+    ) = SettingsGroupsPane(
+        selectedGroup = selectedGroup,
+        isSidebar = isSidebar,
+        showBack = showBack,
+        onBack = onBack,
+        onSelectGroup = onSelectGroup,
+        contentPadding = contentPadding,
+        listState = listState,
+        account = account,
+        onAccountClick = onAccountClick,
+    )
 
     @Composable
     override fun SettingsDetailContent(

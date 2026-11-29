@@ -9,6 +9,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -28,7 +29,9 @@ import net.jejer.hipda.feature.common.LocalAttachmentDownloadHandler
 import net.jejer.hipda.feature.common.LocalPostLinkDispatcher
 import net.jejer.hipda.feature.common.SafeLinkPolicy
 import net.jejer.hipda.feature.threaddetail.interact.QuoteBlock
+import net.jejer.hipda.feature.threaddetail.media.LocalFloorImageIndex
 import net.jejer.hipda.feature.threaddetail.media.PostImageBlock
+import net.jejer.hipda.feature.threaddetail.media.hasValidGalleryViewerUrl
 import net.jejer.hipda.parser.threaddetail.ContentBlock
 import net.jejer.hipda.parser.threaddetail.InlineSpan
 import net.jejer.hipda.parser.threaddetail.TextFormat
@@ -162,12 +165,18 @@ fun PostBodyRenderer(
     }
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        var validImageIndex = 0
         for (block in blocks) {
             when (block) {
                 is ContentBlock.Text -> PostTextBlockView(block.spans, resolvedLinkHandler)
                 is ContentBlock.Quote -> QuoteBlock(block, onJumpToFloor = onJumpToFloor, onLinkClick = resolvedLinkHandler)
                 is ContentBlock.GoToFloor -> PostGoToFloorBlockView(block, onJumpToFloor)
-                is ContentBlock.Image -> PostImageBlock(block, floorPostId, listState, onOpenImageViewer)
+                is ContentBlock.Image -> {
+                    val floorImageIdx = if (hasValidGalleryViewerUrl(block)) validImageIndex++ else null
+                    CompositionLocalProvider(LocalFloorImageIndex provides floorImageIdx) {
+                        PostImageBlock(block, floorPostId, listState, onOpenImageViewer)
+                    }
+                }
                 is ContentBlock.Attachment -> PostAttachmentBlockView(block, resolvedAttachmentHandler)
                 is ContentBlock.Notice -> PostNoticeBlockView(block)
             }

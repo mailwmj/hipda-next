@@ -1,7 +1,6 @@
 package net.jejer.hipda.feature.threaddetail.interact
 
 import androidx.compose.animation.core.VisibilityThreshold
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
@@ -94,31 +93,31 @@ fun QuoteBlock(
     val sizeAnimModifier = if (reducedMotion) Modifier else Modifier.hiAnimateContentSize(HiMotion.spatialDefault(IntSize.VisibilityThreshold), Alignment.TopStart)
 
     Surface(modifier = modifier.fillMaxWidth().then(sizeAnimModifier), shape = HiShapeTokens.Medium, color = cs.surfaceContainerLow) {
-        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).then(cardClickModifier)) {
-            Box(Modifier.width(3.dp).fillMaxHeight().background(cs.primary.copy(alpha = 0.65f)))
-            Column(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (quote.authorAndTime.isNotBlank()) {
-                    val headerJumpMod = if (canJump && isTruncated && !expanded) {
-                        Modifier.clickable(onClickLabel = stringResource(R.string.thread_detail_quote_jump), onClick = jumpAction)
-                    } else {
-                        Modifier
-                    }
-                    Text(quote.authorAndTime, style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = headerJumpMod)
+        Column(
+            modifier = Modifier.fillMaxWidth().then(cardClickModifier).padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            if (quote.authorAndTime.isNotBlank()) {
+                val headerJumpMod = if (canJump && isTruncated && !expanded) {
+                    Modifier.clickable(onClickLabel = stringResource(R.string.thread_detail_quote_jump), onClick = jumpAction)
+                } else {
+                    Modifier
                 }
-                if (content.isNotEmpty()) {
-                    Text(
-                        text = annotatedContent, style = MaterialTheme.typography.bodyMedium, color = cs.onSurface,
-                        maxLines = if (expanded) Int.MAX_VALUE else QUOTE_COLLAPSED_MAX_LINES, overflow = TextOverflow.Ellipsis,
-                        onTextLayout = { if (!expanded) isTruncated = it.hasVisualOverflow },
-                    )
-                }
-                if (isTruncated || expanded) {
-                    Text(
-                        text = stringResource(if (expanded) R.string.thread_detail_quote_collapse else R.string.thread_detail_quote_expand),
-                        style = MaterialTheme.typography.labelMedium, color = cs.primary,
-                        modifier = Modifier.clickable(role = Role.Button) { expanded = !expanded }.padding(vertical = 2.dp),
-                    )
-                }
+                Text(quote.authorAndTime, style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = headerJumpMod)
+            }
+            if (content.isNotEmpty()) {
+                Text(
+                    text = annotatedContent, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant,
+                    maxLines = if (expanded) Int.MAX_VALUE else QUOTE_COLLAPSED_MAX_LINES, overflow = TextOverflow.Ellipsis,
+                    onTextLayout = { if (!expanded) isTruncated = it.hasVisualOverflow },
+                )
+            }
+            if (isTruncated || expanded) {
+                Text(
+                    text = stringResource(if (expanded) R.string.thread_detail_quote_collapse else R.string.thread_detail_quote_expand),
+                    style = MaterialTheme.typography.labelMedium, color = cs.primary,
+                    modifier = Modifier.clickable(role = Role.Button) { expanded = !expanded }.padding(vertical = 2.dp),
+                )
             }
         }
     }
