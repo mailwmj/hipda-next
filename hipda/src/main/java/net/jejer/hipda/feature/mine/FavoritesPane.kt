@@ -4,11 +4,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
@@ -19,6 +21,8 @@ import kotlinx.coroutines.flow.collectLatest
 import net.jejer.hipda.R
 import net.jejer.hipda.data.favorite.FavoriteKind
 import net.jejer.hipda.feature.common.*
+import net.jejer.hipda.ui.designsystem.HI_HIGHLIGHTER_TAB_ROW_HEIGHT
+import net.jejer.hipda.ui.designsystem.HiHighlighterTab
 import net.jejer.hipda.ui.designsystem.topbar.rememberHiScrollToTopAction
 
 /** 「收藏与关注」页面：纯色顶栏 + `收藏 | 关注` 双标签（各自保留滚动位）+ 即时移除与撤销恢复。 */
@@ -73,9 +77,13 @@ internal fun FavoritesScreenContent(
 
     Column(modifier.fillMaxSize().background(cs.surface).semantics { paneTitle = title; isTraversalGroup = true }) {
         MineSolidTopBar(title, isScrolled, showBack, onBack, onScrollToTop = scrollToTop, bottomSlot = {
-            MineSegmentedTabs(listOf(stringResource(R.string.mine_tab_favorites), stringResource(R.string.mine_tab_attention)), if (isFav) 0 else 1, onSelect = {
-                vm?.selectKind(if (it == 0) FavoriteKind.FAVORITE else FavoriteKind.ATTENTION)
-            })
+            Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = HI_HIGHLIGHTER_TAB_ROW_HEIGHT).selectableGroup(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                HiHighlighterTab(stringResource(R.string.mine_tab_favorites), isFav, { if (!isFav) vm?.selectKind(FavoriteKind.FAVORITE) }, Modifier.weight(1f))
+                HiHighlighterTab(stringResource(R.string.mine_tab_attention), !isFav, { if (isFav) vm?.selectKind(FavoriteKind.ATTENTION) }, Modifier.weight(1f))
+            }
         })
         MinePaginatedList(
             uiState.tabState(uiState.selectedKind), uiState.challengeState,

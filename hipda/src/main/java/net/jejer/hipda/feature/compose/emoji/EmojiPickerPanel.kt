@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -47,10 +49,8 @@ import net.jejer.hipda.ui.designsystem.motion.hiFadeOut
 
 private val TAB_BAR_HEIGHT: Dp = 48.dp
 private val TAB_ITEM_WIDTH: Dp = 56.dp
-private val TAB_PILL_WIDTH: Dp = 44.dp
-private val TAB_PILL_HEIGHT: Dp = 34.dp
-private val TAB_INDICATOR_WIDTH: Dp = 24.dp
-private val TAB_INDICATOR_HEIGHT: Dp = 2.5.dp
+private val TAB_SELECTED_CIRCLE_SIZE: Dp = 36.dp
+private const val TAB_SELECTED_ALPHA: Float = 0.6f
 private val TAB_ICON_SIZE: Dp = 24.dp
 private val GRID_ICON_SIZE: Dp = 28.dp
 
@@ -104,7 +104,6 @@ fun EmojiPickerPanel(host: QuickReplyEmojiPanelHost, modifier: Modifier = Modifi
     ) {
         HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.6f), thickness = 0.5.dp)
         EmojiCategoryTabBar(groups, safeIndex, darkTheme, { selectedGroupIndex = it }, host.onBackspace)
-        HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.35f), thickness = 0.5.dp)
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val columns = calculateEmojiGridColumns(maxWidth)
             AnimatedContent(
@@ -136,18 +135,17 @@ private fun EmojiCategoryTabBar(
     Row(Modifier.fillMaxWidth().height(TAB_BAR_HEIGHT).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.height(TAB_BAR_HEIGHT)) {
             Box(Modifier.width(TAB_ITEM_WIDTH).height(TAB_BAR_HEIGHT).graphicsLayer { translationX = effectiveX.toPx() }, Alignment.Center) {
-                Box(Modifier.size(TAB_PILL_WIDTH, TAB_PILL_HEIGHT).clip(HiShapeTokens.Small).background(cs.secondaryContainer))
-                Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 2.dp).size(TAB_INDICATOR_WIDTH, TAB_INDICATOR_HEIGHT).clip(HiShapeTokens.Full).background(cs.primary))
+                Box(Modifier.size(TAB_SELECTED_CIRCLE_SIZE).clip(HiShapeTokens.Full).background(cs.secondaryContainer.copy(alpha = TAB_SELECTED_ALPHA)))
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
                 groups.forEachIndexed { index, group ->
                     val labelRes = resolveEmojiGroupLabelRes(group)
                     val label = if (labelRes != null) stringResource(labelRes) else stringResource(R.string.emoji_group_fallback, index + 1)
                     val interaction = remember(group.iconCode) { MutableInteractionSource() }
                     Box(
-                        Modifier.size(TAB_ITEM_WIDTH, TAB_BAR_HEIGHT).hiPressScale(interaction).clip(HiShapeTokens.Small)
-                            .clickable(interaction, LocalIndication.current, role = Role.Tab) { onSelectGroup(index) }
-                            .semantics { contentDescription = label; selected = index == selectedIndex },
+                        Modifier.size(TAB_ITEM_WIDTH, TAB_BAR_HEIGHT).hiPressScale(interaction).clip(HiShapeTokens.Full)
+                            .selectable(selected = index == selectedIndex, interactionSource = interaction, indication = null, role = Role.Tab) { onSelectGroup(index) }
+                            .semantics { contentDescription = label },
                         Alignment.Center,
                     ) {
                         EmojiMap.drawableFor(group.iconCode, dark = darkTheme)?.let { resId ->
