@@ -1,8 +1,10 @@
 package net.jejer.hipda.feature.threaddetail.interact
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
@@ -30,6 +32,9 @@ import net.jejer.hipda.ui.designsystem.feedback.hiPressScale
 import net.jejer.hipda.ui.designsystem.motion.HiMotion
 import net.jejer.hipda.ui.designsystem.state.HiLoadingSpinner
 
+private val POLL_LIMIT_PREFIX = Regex("""^(多选投票)\s*[:：]\s*[(（]\s*最多可选\s*\d+\s*项\s*[)）]\s*[,，]?\s*""")
+private val METADATA_COLON = Regex("""(?<!\d):\s*""")
+private val METADATA_COMMA = Regex("""(?<=[\u4e00-\u9fff])\s*,\s*""")
 private val PERCENT_REGEX = Regex("""(\d+(?:\.\d+)?)\s*%""")
 
 /** 从 `PollOption.ratesText`（如 `"70.00% (7)"`）提取 `[0f, 1f]` 进度比例，解析失败返回 `null`。 */
@@ -66,13 +71,15 @@ fun ThreadPollCard(
         modifier = modifier.fillMaxWidth(),
         shape = HiShapeTokens.Medium,
         color = cs.surfaceContainerLow,
-        border = BorderStroke(0.5.dp, cs.outlineVariant),
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (poll.titleText.isNotBlank()) Text(poll.titleText, style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
-            poll.timerText?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant) }
-            if (poll.isMultipleChoice && canSubmitVote) {
-                Text(stringResource(R.string.thread_detail_poll_max_choices, maxChoices), style = MaterialTheme.typography.labelMedium, color = cs.primary)
+            val title = poll.titleText.replace(POLL_LIMIT_PREFIX, "$1：").replace(METADATA_COLON, "：").replace(METADATA_COMMA, "，").trimEnd('：', '，')
+            if (title.isNotBlank()) Text(title, style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+            poll.timerText?.takeIf { it.isNotBlank() }?.let {
+                Text(it.replace(METADATA_COLON, "："), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            }
+            if (poll.isMultipleChoice) {
+                Text(stringResource(R.string.thread_detail_poll_max_choices, maxChoices), style = MaterialTheme.typography.labelMedium, color = if (canSubmitVote) cs.primary else cs.onSurfaceVariant)
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -120,21 +127,28 @@ fun ThreadPollCard(
                 }
                 val submitInteraction = remember { MutableInteractionSource() }
                 val submittingDesc = stringResource(R.string.thread_detail_poll_submitting)
-                Button(
-                    onClick = { onSubmitVote(selectedIds) },
-                    enabled = selectedIds.isNotEmpty() && !isSubmitting,
-                    interactionSource = submitInteraction,
-                    shape = HiShapeTokens.Small,
-                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).hiPressScale(submitInteraction),
+                val canSubmit = selectedIds.isNotEmpty() && !isSubmitting
+                Box(
+                    Modifier.align(Alignment.End).hiPressScale(submitInteraction)
+                        .clickable(submitInteraction, indication = null, enabled = canSubmit, role = Role.Button) { onSubmitVote(selectedIds) }
+                        .minimumInteractiveComponentSize(),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    if (isSubmitting) {
-                        HiLoadingSpinner(
-                            modifier = Modifier.size(18.dp).semantics { contentDescription = submittingDesc },
-                            color = cs.onSurfaceVariant,
-                            trackColor = cs.onSurfaceVariant.copy(alpha = 0.25f),
-                        )
-                    } else {
-                        Text(stringResource(R.string.thread_detail_poll_submit))
+                    val container = if (canSubmit) cs.primary else cs.onSurface.copy(alpha = 0.12f)
+                    val contentColor = if (canSubmit) cs.onPrimary else cs.onSurface.copy(alpha = 0.38f)
+                    Box(
+                        Modifier.height(32.dp).defaultMinSize(minWidth = 56.dp).clip(HiShapeTokens.Full)
+                            .background(container).indication(submitInteraction, LocalIndication.current).padding(horizontal = 14.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (isSubmitting) {
+                            HiLoadingSpinner(
+                                Modifier.size(16.dp).semantics { contentDescription = submittingDesc },
+                                strokeWidth = 2.dp, color = cs.onSurfaceVariant, trackColor = cs.onSurfaceVariant.copy(alpha = 0.25f),
+                            )
+                        } else {
+                            Text(stringResource(R.string.thread_detail_poll_submit), color = contentColor, style = MaterialTheme.typography.labelLarge)
+                        }
                     }
                 }
             }

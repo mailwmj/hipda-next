@@ -319,13 +319,13 @@ fun SettingsDetailPane(
     fun showContentSnackbar(msg: String) { scope.launch { snackbar.show(msg, PaneSnackbarTarget.ContentArea) } }
     fun withLogs(onNonEmpty: (String) -> Unit) = viewModel.loadErrorLogs { safe -> if (safe.isBlank()) showContentSnackbar(logsEmptyMsg) else onNonEmpty(safe) }
 
-    Column(modifier.fillMaxSize().background(bgColor)) {
+    Column(modifier.fillMaxSize().background(bgColor), horizontalAlignment = Alignment.CenterHorizontally) {
         SettingsSolidTopBar(settingsGroupTitle(group), scrolled, showBack, onBack)
         AnimatedContent(
             targetState = group,
             transitionSpec = { (hiFadeIn() togetherWith hiFadeOut()).using(null) },
             label = "SettingsGroupDetail",
-            modifier = Modifier.weight(1f).fillMaxWidth(),
+            modifier = Modifier.weight(1f).widthIn(max = 680.dp).fillMaxWidth(),
         ) { targetGroup ->
             LazyColumn(
                 state = groupListStates.getValue(targetGroup),
@@ -462,7 +462,6 @@ private fun NotificationPermissionDeniedBanner(onOpenSettings: () -> Unit) {
     Surface(
         shape = HiShapeTokens.Medium,
         color = cs.surfaceContainerLow,
-        border = BorderStroke(0.5.dp, cs.outlineVariant),
         modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
     ) {
         Row(
@@ -531,7 +530,7 @@ private fun LazyListScope.aboutItems(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(R.string.settings_error_logs_view to onViewLogs, R.string.settings_error_logs_copy to onCopyLogs, R.string.settings_error_logs_share to onShareLogs).forEach { (resId, action) ->
                     val interaction = remember { MutableInteractionSource() }
-                    FilledTonalButton(action, Modifier.defaultMinSize(64.dp, 48.dp).hiPressScale(interaction), shape = HiShapeTokens.Small, interactionSource = interaction) { Text(stringResource(resId)) }
+                    TextButton(action, Modifier.defaultMinSize(64.dp, 48.dp).hiPressScale(interaction), interactionSource = interaction) { Text(stringResource(resId)) }
                 }
             }
         }
@@ -542,13 +541,7 @@ private fun LazyListScope.aboutItems(
 private fun <T> SegmentedSettingBlock(title: String, options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            options.forEachIndexed { idx, (value, label) ->
-                SegmentedButton(value == selected, { onSelect(value) }, SegmentedButtonDefaults.itemShape(idx, options.size), Modifier.defaultMinSize(minHeight = 48.dp)) {
-                    Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-        }
+        HiSegmentedControl(options.map { it.second }, options.indexOfFirst { it.first == selected }) { onSelect(options[it].first) }
     }
 }
 
@@ -558,17 +551,14 @@ private fun ThemeSeedSelectorBlock(selectedSeed: String, isDynamicColorSupported
     Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(stringResource(R.string.settings_theme_color_title), style = MaterialTheme.typography.titleMedium, color = cs.onSurface, modifier = Modifier.padding(horizontal = 16.dp))
         if (isDynamicColorSupported) {
-            val interaction = remember { MutableInteractionSource() }
-            FilterChip(
-                selected = selectedSeed.equals(AppSettings.THEME_SEED_WALLPAPER, ignoreCase = true),
-                onClick = { onSelectSeed(AppSettings.THEME_SEED_WALLPAPER) },
-                label = { Text(stringResource(R.string.settings_theme_color_wallpaper)) },
-                interactionSource = interaction,
-                modifier = Modifier.padding(horizontal = 16.dp).defaultMinSize(minHeight = 48.dp).hiPressScale(interaction),
-            )
+            SwitchSettingRow(
+                stringResource(R.string.settings_theme_color_wallpaper),
+                summary = null,
+                checked = selectedSeed.equals(AppSettings.THEME_SEED_WALLPAPER, ignoreCase = true),
+            ) { checked -> onSelectSeed(if (checked) AppSettings.THEME_SEED_WALLPAPER else HiColorPresets.Brand.id) }
         }
-        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(HiColorPresets.ALL, key = { it.id }) { preset ->
+        FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            HiColorPresets.ALL.forEach { preset ->
                 val isSelected = selectedSeed == preset.id
                 val interaction = remember { MutableInteractionSource() }
                 Box(
@@ -601,19 +591,13 @@ private fun FontSizeSettingBlock(fontStep: Int, lineSpacing: LineSpacing, onSele
             Text(stringResource(R.string.settings_font_size_title), style = MaterialTheme.typography.titleMedium, color = cs.onSurface, modifier = Modifier.weight(1f))
             Text("${stepEnum.baseSp.toInt()}sp", style = MaterialTheme.typography.labelLarge, color = cs.primary)
         }
-        Surface(Modifier.fillMaxWidth(), shape = HiShapeTokens.Medium, color = cs.surfaceContainerLow, border = BorderStroke(0.5.dp, cs.outlineVariant)) {
+        Surface(Modifier.fillMaxWidth(), shape = HiShapeTokens.Medium, color = cs.surfaceContainerLow) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(stringResource(R.string.settings_font_preview_title), style = previewTokens.threadTitle, color = cs.onSurface)
                 Text(stringResource(R.string.settings_font_preview_body), style = previewTokens.postBody, color = cs.onSurfaceVariant)
             }
         }
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            HiFontSizeStep.entries.forEachIndexed { idx, step ->
-                SegmentedButton(idx == fontStep.coerceIn(AppSettings.MIN_FONT_STEP, AppSettings.MAX_FONT_STEP), { onSelectStep(idx) }, SegmentedButtonDefaults.itemShape(idx, HiFontSizeStep.entries.size), Modifier.defaultMinSize(minHeight = 48.dp)) {
-                    Text("${step.baseSp.toInt()}", maxLines = 1)
-                }
-            }
-        }
+        HiSegmentedControl(HiFontSizeStep.entries.map { it.baseSp.toInt().toString() }, stepEnum.ordinal, onSelect = onSelectStep)
     }
 }
 

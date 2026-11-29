@@ -1,6 +1,5 @@
 package net.jejer.hipda.feature.threaddetail
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -196,7 +195,7 @@ private fun WarnedFloorBadge(floorNumber: Int, clickable: Boolean, onClick: () -
             .semantics(mergeDescendants = true) { contentDescription = description }.then(clickMod),
         contentAlignment = Alignment.CenterEnd,
     ) {
-        Surface(shape = HiShapeTokens.Small, color = cs.errorContainer, contentColor = cs.onErrorContainer, border = BorderStroke(0.5.dp, cs.error.copy(alpha = 0.55f))) {
+        Surface(shape = HiShapeTokens.Small, color = cs.errorContainer, contentColor = cs.onErrorContainer) {
             Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Icon(Icons.Rounded.Warning, contentDescription = null, tint = cs.onErrorContainer, modifier = Modifier.size(14.dp))
                 Text(stringResource(R.string.common_floor_badge, floorNumber), style = MaterialTheme.typography.labelMedium, color = cs.onErrorContainer, maxLines = 1)

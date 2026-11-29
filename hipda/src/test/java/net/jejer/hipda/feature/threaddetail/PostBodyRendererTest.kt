@@ -229,6 +229,7 @@ class PostBodyRendererTest {
         val offlineLoader = OfflineTestImageLoader.success(width = 400, height = 300)
         val openedImages = mutableListOf<ImageViewerLaunchArgs>()
         val openedLinks = mutableListOf<String>()
+        val jumpedFloors = mutableListOf<Pair<String, String?>>()
         val authorOnlySample = ThreadDetailParser.parse(
             html = SampleTestLoader.loadSample("thread_detail/thread_author_only.html"),
             tid = "2602293",
@@ -282,6 +283,7 @@ class PostBodyRendererTest {
                                 listState = listState,
                                 onOpenImageViewer = { openedImages += it },
                                 onLinkClick = { openedLinks += it },
+                                onJumpToFloor = { pid, tid -> jumpedFloors += pid to tid },
                             )
                         }
                     }
@@ -290,7 +292,10 @@ class PostBodyRendererTest {
             composeRule.waitForIdle()
 
             composeRule.onNodeWithText(sampleQuote.authorAndTime).assertIsDisplayed()
-            composeRule.onNodeWithText(sampleGoTo.label).assertIsDisplayed()
+            composeRule.onNodeWithText("第 ${sampleGoTo.floor} 楼 · ${sampleGoTo.author}")
+                .assertIsDisplayed()
+                .performClick()
+            assertEquals(listOf(sampleGoTo.targetPid to sampleGoTo.targetTid), jumpedFloors)
             composeRule.onNodeWithContentDescription(":lol:").assertIsDisplayed()
             composeRule.onNodeWithContentDescription("{:2_41:}").assertIsDisplayed()
             composeRule.onNodeWithContentDescription("{:3_64:}").assertIsDisplayed()

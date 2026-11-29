@@ -106,6 +106,10 @@ class SettingsViewModelAndScreenTest {
         waitForIdle()
         assertEquals(AppSettings.THEME_SEED_WALLPAPER, repo.state.value.themeSeed)
 
+        onNodeWithText("跟随壁纸").performClick()
+        waitForIdle()
+        assertEquals(HiColorPresets.Brand.id, repo.state.value.themeSeed)
+
         onNodeWithText("18").performClick()
         waitForIdle()
         assertEquals(4, repo.state.value.fontStep)

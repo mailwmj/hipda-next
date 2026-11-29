@@ -193,7 +193,7 @@ class QuoteAndHighlightTest {
 
         composeRule.mainClock.autoAdvance = false
         try {
-            composeRule.onNodeWithText("回复 39# 本页目标作者").performClick()
+            composeRule.onNodeWithText("第 39 楼 · 本页目标作者").performClick()
             repeat(6) {
                 ShadowLooper.idleMainLooper()
                 Snapshot.sendApplyNotifications()

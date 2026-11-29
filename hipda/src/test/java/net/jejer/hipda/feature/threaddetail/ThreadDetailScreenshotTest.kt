@@ -103,6 +103,14 @@ class ThreadDetailScreenshotTest {
     )
 
     @Test
+    @Config(qualifiers = FeatureScreenshotQualifiers.PHONE_411_891)
+    fun thread_detail_warned_w411_dark() = captureDetail(
+        name = "thread_detail_warned_w411_dark",
+        themeMode = HiThemeMode.DARK,
+        firstFloorWarned = true,
+    )
+
+    @Test
     @Config(qualifiers = FeatureScreenshotQualifiers.FOLD8_PORTRAIT_559_749)
     fun thread_detail_w559_light() = captureDetail(
         name = "thread_detail_w559_light",
@@ -220,12 +228,14 @@ class ThreadDetailScreenshotTest {
         emptyOnFilter: Boolean = false,
         errorResult: ThreadDetailError? = null,
         holdLoading: Boolean = false,
+        firstFloorWarned: Boolean = false,
     ) {
         val loadingGate = if (holdLoading) CompletableDeferred<Unit>() else null
         val repo = SnapshotThreadDetailRepository(
             loadingGate = loadingGate,
             emptyOnFilter = emptyOnFilter,
             errorResult = errorResult,
+            firstFloorWarned = firstFloorWarned,
         )
         val vm = ThreadDetailViewModel(repo, createIdleGateway())
         val offlineImageLoader = OfflineTestImageLoader.success(
@@ -300,6 +310,7 @@ class ThreadDetailScreenshotTest {
         private val loadingGate: CompletableDeferred<Unit>? = null,
         private val emptyOnFilter: Boolean = false,
         private val errorResult: ThreadDetailError? = null,
+        private val firstFloorWarned: Boolean = false,
     ) : ThreadDetailRepository {
 
         override suspend fun loadPage(
@@ -319,7 +330,7 @@ class ThreadDetailScreenshotTest {
                     threadAuthorId = "1001",
                 )
             }
-            val allFloors = sampleRichFloors()
+            val allFloors = sampleRichFloors(firstFloorWarned)
             val filtered = if (filter is ThreadDetailFilter.AuthorOnly) allFloors.filter { it.uid == "1001" } else allFloors
             return ThreadDetailLoadResult.Success(
                 page = ThreadDetailPage(
@@ -368,7 +379,7 @@ class ThreadDetailScreenshotTest {
             promptCounts = PromptCounts(),
         )
 
-        private fun sampleRichFloors(): List<PostFloor> = listOf(
+        private fun sampleRichFloors(firstFloorWarned: Boolean): List<PostFloor> = listOf(
             PostFloor(
                 postId = "53529001",
                 floor = 1,
@@ -377,7 +388,7 @@ class ThreadDetailScreenshotTest {
                 author = "linus_hi",
                 avatarUrl = null,
                 timePost = "2026-11-25 21:05",
-                isWarned = false,
+                isWarned = firstFloorWarned,
                 postStatus = "本帖最后由 linus_hi 于 2026-11-25 21:20 编辑",
                 signature = null,
                 poll = null,

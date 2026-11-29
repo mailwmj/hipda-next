@@ -350,7 +350,7 @@ class NotificationPermissionMatrixTest {
         assertFalse("无系统设置入口时应安全返回 false 零崩溃", brokenOpener.open())
     }
 
-    private class ControlledPermissionRegistryOwner(
+    internal class ControlledPermissionRegistryOwner(
         var nextGrantResult: Boolean,
         private val autoDispatch: Boolean = true,
     ) : ActivityResultRegistryOwner {
