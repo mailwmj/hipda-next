@@ -13,9 +13,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import dagger.Binds
 import dagger.Module
@@ -41,7 +43,9 @@ import net.jejer.hipda.feature.common.*
 import net.jejer.hipda.parser.common.*
 import net.jejer.hipda.parser.message.*
 import net.jejer.hipda.testing.withAnimatorDurationScale
+import net.jejer.hipda.ui.designsystem.HI_CHROME_MAX_FONT_SCALE
 import net.jejer.hipda.ui.designsystem.HiColorPresets
+import net.jejer.hipda.ui.designsystem.HiHighlighterTab
 import net.jejer.hipda.ui.designsystem.HiTheme
 import net.jejer.hipda.ui.designsystem.HiThemeMode
 import net.jejer.hipda.ui.designsystem.feedback.HiSnackbarHost
@@ -773,6 +777,134 @@ class MessagesScreenBehaviorTest {
         } finally {
             scope.cancel()
         }
+    }
+
+    @Test
+    fun messagesList_highlighterTabs_textCenterStaysCenteredWithUnreadDotAndAcrossExitFrames() = withAnimatorDurationScale(1f) {
+        val initialEntries = listOf(
+            NotifyEntry("n1", NotifyItem(NotifyKind.THREAD, "未读提醒 1", "Alice 回复了您的帖子", "Alice", "20001", null, "1001", "5001", "刚刚", true), isRead = false),
+            NotifyEntry("n2", NotifyItem(NotifyKind.REPLY, "未读提醒 2", "Bob 回复了您的帖子", "Bob", "20002", null, "1002", "5002", "1分钟前", true), isRead = false),
+        )
+        val notifyRepo = FakeNotifyRepository(initialEntries = initialEntries, initialSmsUnread = 0)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        var errorColorArgb = 0
+        try {
+            val renderer: MessagesPaneRenderer = MessagesPaneRendererImpl(
+                FakeSmsRepository(), notifyRepo, FakeAuthRepository(signedIn = true), idleGateway(scope),
+            )
+            setContent {
+                val listState = rememberLazyListState()
+                HiTheme(themeMode = HiThemeMode.LIGHT, seed = HiColorPresets.Brand.toSeed()) {
+                    errorColorArgb = MaterialTheme.colorScheme.error.toArgb()
+                    renderer.ListContent(
+                        entry = ShellSidebarEntry.Notify,
+                        isSidebar = false,
+                        showBack = false,
+                        onBack = null,
+                        selectedConversationUid = null,
+                        onSelectMessageEntry = {},
+                        onOpenConversation = {},
+                        onOpenThread = {},
+                        onOpenUserProfile = { _, _ -> },
+                        onOpenLogin = {},
+                        contentPadding = PaddingValues(0.dp),
+                        listState = listState,
+                    )
+                }
+            }
+            waitForIdle()
+
+            val roleTabMatcher = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
+            val halfDpPx = with(density) { 0.5.dp.toPx() }
+            fun tabCenterX(label: String): Float =
+                onNode(roleTabMatcher and hasText(label)).fetchSemanticsNode().boundsInRoot.center.x
+            fun textCenterX(label: String): Float =
+                onNode(hasText(label) and !roleTabMatcher, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center.x
+            fun countTabErrorPixels(label: String): Int {
+                val bmp = onNode(roleTabMatcher and hasText(label)).captureToImage().asAndroidBitmap()
+                val errR = android.graphics.Color.red(errorColorArgb)
+                val errG = android.graphics.Color.green(errorColorArgb)
+                val errB = android.graphics.Color.blue(errorColorArgb)
+                var count = 0
+                for (y in 0 until bmp.height) {
+                    for (x in 0 until bmp.width) {
+                        val p = bmp.getPixel(x, y)
+                        if (abs(android.graphics.Color.red(p) - errR) <= 12 &&
+                            abs(android.graphics.Color.green(p) - errG) <= 12 &&
+                            abs(android.graphics.Color.blue(p) - errB) <= 12
+                        ) {
+                            count++
+                        }
+                    }
+                }
+                return count
+            }
+
+            // 1. 单侧有未读（sms=0, notify=2）：两标签文字中心均须与各自半栏中心对齐（<= 0.5dp）
+            val smsTabCenter = tabCenterX("短消息")
+            val notifyTabCenter = tabCenterX("提醒")
+            val smsTextNoDot = textCenterX("短消息")
+            val notifyTextWithDot = textCenterX("提醒")
+            assertEquals("无未读点时「短消息」文字中心应与标签几何中心重合", smsTabCenter, smsTextNoDot, halfDpPx)
+            assertEquals("有未读点时「提醒」文字中心不得左偏（必须 <= 0.5dp）", notifyTabCenter, notifyTextWithDot, halfDpPx)
+            assertEquals("初始短消息应无红点", 0, countTabErrorPixels("短消息"))
+            assertTrue("初始提醒必须真实绘制红点", countTabErrorPixels("提醒") >= 50)
+
+            // 2. 短消息未读点进场（0 -> 3）：逐帧验证文字中心不动
+            mainClock.autoAdvance = false
+            notifyRepo.updateSmsUnreadState(setOf("20001"), 3)
+            repeat(20) { frame ->
+                mainClock.advanceTimeByFrame()
+                val x = textCenterX("短消息")
+                assertEquals("短消息未读点进场第 $frame 帧文字中心偏移超 0.5dp", smsTextNoDot, x, halfDpPx)
+                assertEquals("短消息未读点进场第 $frame 帧未对齐半栏中心", smsTabCenter, x, halfDpPx)
+            }
+            mainClock.autoAdvance = true
+            waitForIdle()
+            assertTrue("短消息红点进场后必须可见", countTabErrorPixels("短消息") >= 50)
+            assertEquals("短消息有红点后文字中心必须与无红点时一致（<= 0.5dp）", smsTextNoDot, textCenterX("短消息"), halfDpPx)
+
+            // 3. 提醒未读点退场（2 -> 0）：模拟「全部已读」逐帧验证退场全程及末帧文字中心 0 跳变（<= 0.5dp）
+            mainClock.autoAdvance = false
+            kotlinx.coroutines.runBlocking { notifyRepo.markAllNotificationsRead() }
+            repeat(30) { frame ->
+                mainClock.advanceTimeByFrame()
+                val x = textCenterX("提醒")
+                assertEquals("提醒未读点退场第 $frame 帧文字中心相对有红点态偏移超 0.5dp", notifyTextWithDot, x, halfDpPx)
+                assertEquals("提醒未读点退场第 $frame 帧文字中心偏离半栏几何中心", notifyTabCenter, x, halfDpPx)
+            }
+            mainClock.autoAdvance = true
+            waitForIdle()
+            assertEquals("提醒红点退场完成后必须完全消失", 0, countTabErrorPixels("提醒"))
+            val notifyTextAfterExit = textCenterX("提醒")
+            assertEquals("提醒红点退场前后文字中心 x 必须不变（<= 0.5dp）", notifyTextWithDot, notifyTextAfterExit, halfDpPx)
+            assertEquals("提醒红点消失后文字中心必须保持在半栏中心（<= 0.5dp）", notifyTabCenter, notifyTextAfterExit, halfDpPx)
+        } finally {
+            mainClock.autoAdvance = true
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun hiHighlighterTab_capsFontScaleInternallyWithoutOuterWrapper() = withAnimatorDurationScale(0f) {
+        var observedFontScale = 0f
+        setContent {
+            val baseDensity = LocalDensity.current
+            HiTheme(themeMode = HiThemeMode.LIGHT, seed = HiColorPresets.Brand.toSeed()) {
+                CompositionLocalProvider(LocalDensity provides Density(density = baseDensity.density, fontScale = 1.6f)) {
+                    HiHighlighterTab(
+                        text = "提醒",
+                        selected = true,
+                        onClick = {},
+                        trailingContent = {
+                            observedFontScale = LocalDensity.current.fontScale
+                        },
+                    )
+                }
+            }
+        }
+        waitForIdle()
+        assertEquals("HiHighlighterTab 内部必须自动封顶 fontScale 至 1.25f", HI_CHROME_MAX_FONT_SCALE, observedFontScale, 0.001f)
     }
 
     @Test
