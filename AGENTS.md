@@ -22,6 +22,11 @@
 - 动效时长与曲线只用 `ui/designsystem/motion/HiMotion.kt` 的令牌，`MotionTokenScanTest` 会检查。
 - 自动触发的网络请求（自动加载更多、预取）要有上限，并有测试证明每次用户操作最多发出多少批请求。
 
+## 协作流程
+- 维护者以任务卡派发工作：流程与规范见 `docs/agents/DISPATCH.md`，项目经验见 `docs/agents/lesson.md`，用户决策见 `docs/agents/decisions.md`，当前待办见 `docs/agents/handoff.md`。
+- 卡片里的范围、验收和停止条件优先于这里的通用约定；完成整张卡再回复，结论和证据写在最后一条回复里。
+- 本机编译遵守 `DISPATCH.md` 第 2 节（flock 串行、限制内存）。
+
 ## 设计
 - 设计规范：`docs/design/product-design.md`（代码按章节号引用，改文档时保持章节编号）。
 - 界面文案：`docs/design/copy.md`。
