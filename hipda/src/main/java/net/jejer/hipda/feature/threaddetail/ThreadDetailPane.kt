@@ -10,6 +10,9 @@ import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.List
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -841,7 +844,7 @@ fun ThreadDetailPane(
                     DetailBodySlot.SKELETON -> ThreadDetailSkeleton(topClearance)
                     DetailBodySlot.ERROR -> Box(Modifier.fillMaxSize().padding(top = topClearance), Alignment.Center) {
                         uiState.error?.let { err ->
-                            HiErrorState(stringResource(err.messageRes), details = err.details, action = err.toStateAction(viewModel::retry, onOpenLogin))
+                            HiErrorState(stringResource(err.messageRes), details = err.displayDetails, action = err.toStateAction(viewModel::retry, onOpenLogin))
                         }
                     }
                     DetailBodySlot.EMPTY -> Box(Modifier.fillMaxSize().padding(top = topClearance), Alignment.Center) {
@@ -850,7 +853,11 @@ fun ThreadDetailPane(
                         } else {
                             HiStateAction(stringResource(R.string.common_action_refresh)) { viewModel.retry() }
                         }
-                        HiEmptyState(stringResource(R.string.common_empty_floors), action = action)
+                        HiEmptyState(
+                            message = stringResource(R.string.common_empty_floors),
+                            action = action,
+                            icon = if (hasActiveFilter) Icons.Outlined.Search else Icons.AutoMirrored.Outlined.List,
+                        )
                     }
                     DetailBodySlot.CONTENT -> {
                         SideEffect { anchorController.syncBeforeMeasure(uiState, listState, viewModel::consumePendingScroll) }

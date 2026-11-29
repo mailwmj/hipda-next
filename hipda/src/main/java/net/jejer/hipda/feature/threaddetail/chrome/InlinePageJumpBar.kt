@@ -2,7 +2,6 @@ package net.jejer.hipda.feature.threaddetail.chrome
 
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -258,8 +257,19 @@ private fun PageJumpSlider(
             interactionSource = interactionSource,
             thumb = {
                 Box(Modifier.height(48.dp), contentAlignment = Alignment.Center) {
-                    SliderDefaults.Thumb(interactionSource, enabled = lastPage > 1, thumbSize = DpSize(4.dp, 36.dp))
+                    SliderDefaults.Thumb(interactionSource, enabled = lastPage > 1, thumbSize = DpSize(18.dp, 18.dp))
                 }
+            },
+            track = { state ->
+                SliderDefaults.Track(
+                    sliderState = state,
+                    trackCornerSize = 2.dp,
+                    modifier = Modifier.height(4.dp),
+                    enabled = lastPage > 1,
+                    drawStopIndicator = null,
+                    thumbTrackGapSize = 0.dp,
+                    trackInsideCornerSize = 2.dp,
+                )
             },
             modifier = Modifier.padding(horizontal = 10.dp).heightIn(min = 48.dp).semantics { stateDescription = stateDesc },
         )
@@ -290,8 +300,7 @@ private fun PageJumpNumberInput(textFieldState: TextFieldState, hint: String, on
                     .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                     .padding(vertical = 6.dp)
                     .clip(HiShapeTokens.Small)
-                    .background(cs.surfaceContainerHigh.copy(alpha = 0.85f))
-                    .border(0.75.dp, cs.outlineVariant, HiShapeTokens.Small)
+                    .background(cs.surfaceContainerHigh)
                     .padding(horizontal = 6.dp),
                 contentAlignment = Alignment.Center,
             ) {
@@ -316,16 +325,15 @@ private fun DynamicJumpActionButton(canJump: Boolean, closeDescription: String, 
             .clickable(interaction, LocalIndication.current, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Box(
-            modifier = Modifier.size(36.dp).clip(HiShapeTokens.Full).background(if (canJump) cs.primaryContainer else cs.surfaceContainerHigh.copy(alpha = 0.72f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = if (canJump) Icons.Rounded.Check else Icons.Rounded.Close,
-                contentDescription = if (canJump) goDescription else closeDescription,
-                tint = if (canJump) cs.onPrimaryContainer else cs.onSurface,
-                modifier = Modifier.size(20.dp),
-            )
+        if (canJump) {
+            Box(
+                modifier = Modifier.size(36.dp).clip(HiShapeTokens.Full).background(cs.primaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Rounded.Check, contentDescription = goDescription, tint = cs.onPrimaryContainer, modifier = Modifier.size(20.dp))
+            }
+        } else {
+            Icon(Icons.Rounded.Close, contentDescription = closeDescription, tint = cs.onSurface, modifier = Modifier.size(20.dp))
         }
     }
 }

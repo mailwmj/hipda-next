@@ -32,9 +32,8 @@ fun NewThreadsPill(count: Int, onClick: () -> Unit, modifier: Modifier = Modifie
         Surface(
             onClick = onClick,
             shape = HiShapeTokens.Full,
-            color = cs.primaryContainer,
-            contentColor = cs.onPrimaryContainer,
-            shadowElevation = 3.dp,
+            color = cs.primary,
+            contentColor = cs.onPrimary,
             interactionSource = interaction,
             modifier = Modifier.hiPressScale(interaction),
         ) {

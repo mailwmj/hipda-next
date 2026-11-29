@@ -23,6 +23,13 @@ data class UiError(
     val formatArgs: List<Any> = emptyList(),
 )
 
+val UiError.isLoginRequired: Boolean
+    get() = action == UiErrorAction.Login
+
+/** 供 [net.jejer.hipda.ui.designsystem.state.HiErrorState] 展示的排错详情；需登录引导类错误隐藏排错入口。 */
+val UiError.displayDetails: String?
+    get() = if (isLoginRequired) null else details
+
 @Composable
 fun UiError.asString(): String =
     if (formatArgs.isEmpty()) stringResource(messageRes) else stringResource(messageRes, *formatArgs.toTypedArray())
@@ -30,11 +37,13 @@ fun UiError.asString(): String =
 @Composable
 fun UiError.toStateAction(onRetry: (AccessPriority) -> Unit, onLogin: () -> Unit): HiStateAction? =
     action?.let { act ->
-        HiStateAction(stringResource(act.labelRes)) {
+        val label = stringResource(act.labelRes)
+        val callback: () -> Unit = {
             when (act) {
                 UiErrorAction.Retry -> onRetry(AccessPriority.UserBlocking)
                 UiErrorAction.Login -> onLogin()
                 UiErrorAction.Reverify -> onRetry(AccessPriority.UserExplicit)
             }
         }
+        if (act == UiErrorAction.Login) HiStateAction.withoutErrorDetails(label, callback) else HiStateAction(label, callback)
     }

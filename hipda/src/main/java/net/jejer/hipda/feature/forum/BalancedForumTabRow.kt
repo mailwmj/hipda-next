@@ -11,7 +11,14 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
@@ -76,6 +83,10 @@ fun BalancedForumTabRow(
                 }
                 val fitBalanced = tabs.isNotEmpty() && (tabMinWidths.maxOrNull() ?: HI_HIGHLIGHTER_TAB_MIN_WIDTH) * tabs.size <= maxWidth
                 val scrollState = rememberScrollState()
+                val trailingPaddingPx = with(density) { (HI_HIGHLIGHTER_TAB_HORIZONTAL_PADDING + 4.dp).roundToPx() }
+                val showRightFade by remember(scrollState, trailingPaddingPx) {
+                    derivedStateOf { scrollState.maxValue - scrollState.value > trailingPaddingPx }
+                }
                 val tabBounds = remember { mutableStateMapOf<ForumListSource, Pair<Int, Int>>() }
                 val viewportPx = with(density) { maxWidth.roundToPx() }
                 val reducedMotion = HiTheme.isReducedMotion
@@ -89,7 +100,38 @@ fun BalancedForumTabRow(
 
                 Row(
                     modifier = Modifier.fillMaxWidth()
-                        .then(if (fitBalanced) Modifier else Modifier.horizontalScroll(scrollState).padding(horizontal = 4.dp))
+                        .then(
+                            if (fitBalanced) {
+                                Modifier
+                            } else {
+                                Modifier
+                                    .graphicsLayer {
+                                        compositingStrategy = if (showRightFade) {
+                                            CompositingStrategy.Offscreen
+                                        } else {
+                                            CompositingStrategy.Auto
+                                        }
+                                    }
+                                    .drawWithContent {
+                                        drawContent()
+                                        if (showRightFade) {
+                                            val fadeWidthPx = 24.dp.toPx().coerceAtMost(size.width)
+                                            drawRect(
+                                                brush = Brush.horizontalGradient(
+                                                    colors = listOf(Color.Black, Color.Transparent),
+                                                    startX = size.width - fadeWidthPx,
+                                                    endX = size.width,
+                                                ),
+                                                topLeft = Offset(size.width - fadeWidthPx, 0f),
+                                                size = Size(fadeWidthPx, size.height),
+                                                blendMode = BlendMode.DstIn,
+                                            )
+                                        }
+                                    }
+                                    .horizontalScroll(scrollState)
+                                    .padding(horizontal = 4.dp)
+                            },
+                        )
                         .selectableGroup(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

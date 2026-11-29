@@ -5,7 +5,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.LocalIndication
@@ -49,7 +48,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.List
 import androidx.compose.material.icons.automirrored.rounded.Send
-import androidx.compose.material.icons.outlined.DateRange
 import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Home
@@ -58,7 +56,6 @@ import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.DateRange
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Home
@@ -86,7 +83,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -102,7 +98,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
@@ -130,14 +125,12 @@ import kotlinx.coroutines.launch
 import net.jejer.hipda.R
 import net.jejer.hipda.ui.designsystem.HiCappedFontScale
 import net.jejer.hipda.ui.designsystem.HiShapeTokens
-import net.jejer.hipda.ui.designsystem.feedback.HiRollingNumber
+import net.jejer.hipda.ui.designsystem.feedback.HiCountBadge
 import net.jejer.hipda.ui.designsystem.feedback.hiPressScale
 import net.jejer.hipda.ui.designsystem.motion.HiMotion
 import net.jejer.hipda.ui.designsystem.motion.hiExpandVertically
 import net.jejer.hipda.ui.designsystem.motion.hiFadeIn
 import net.jejer.hipda.ui.designsystem.motion.hiFadeOut
-import net.jejer.hipda.ui.designsystem.motion.hiScaleIn
-import net.jejer.hipda.ui.designsystem.motion.hiScaleOut
 import net.jejer.hipda.ui.designsystem.motion.hiShrinkVertically
 import net.jejer.hipda.ui.designsystem.motion.hiSlideInHorizontally
 import net.jejer.hipda.ui.designsystem.motion.hiSlideOutHorizontally
@@ -152,7 +145,6 @@ private val SidebarModalShape = RoundedCornerShape(topEnd = 20.dp, bottomEnd = 2
 private const val SidebarModalScrimAlpha: Float = 0.32f
 private const val SidebarModalDismissDragFraction: Float = 0.35f
 private const val SidebarModalDismissVelocityPxPerSec: Float = -600f
-private const val UnreadBadgeOverflowLimit: Int = 99
 
 private val SidebarCollapseVectorIcon: ImageVector by lazy {
     ImageVector.Builder("HiSidebar.Collapse", 24.dp, 24.dp, 24f, 24f).apply {
@@ -781,7 +773,7 @@ private fun SidebarMineGroupItem(
                     Triple(ShellSidebarEntry.FavoritesAndAttention, R.string.shell_sidebar_favorites_and_attention, Icons.Rounded.Favorite to Icons.Outlined.FavoriteBorder),
                     Triple(ShellSidebarEntry.MyThreads, R.string.shell_sidebar_my_threads, Icons.AutoMirrored.Rounded.List to Icons.AutoMirrored.Rounded.List),
                     Triple(ShellSidebarEntry.MyReplies, R.string.shell_sidebar_my_replies, Icons.AutoMirrored.Rounded.Send to Icons.AutoMirrored.Rounded.Send),
-                    Triple(ShellSidebarEntry.History, R.string.shell_sidebar_history, Icons.Rounded.DateRange to Icons.Outlined.DateRange),
+                    Triple(ShellSidebarEntry.History, R.string.shell_sidebar_history, SidebarHistoryVectorIcon to SidebarHistoryVectorIcon),
                 )
                 children.forEach { (entry, labelRes, icons) ->
                     SidebarNavigationRow(
@@ -1066,48 +1058,27 @@ private fun SidebarCollapsedSlot(
     }
 }
 
+/** 浏览历史时钟矢量图标（对齐 Material Icons History 24×24；模块仅依赖 material-icons-core）。 */
+internal val SidebarHistoryVectorIcon: ImageVector by lazy {
+    ImageVector.Builder("HiSidebar.History", 24.dp, 24.dp, 24f, 24f).apply {
+        path(fill = SolidColor(Color.Black)) {
+            moveTo(13f, 3f); curveTo(8.03f, 3f, 4f, 7.03f, 4f, 12f); horizontalLineTo(1f)
+            lineTo(4.89f, 15.89f); lineTo(4.96f, 16.03f); lineTo(9f, 12f); horizontalLineTo(6f)
+            curveTo(6f, 8.13f, 9.13f, 5f, 13f, 5f); reflectiveCurveTo(20f, 8.13f, 20f, 12f)
+            reflectiveCurveTo(16.87f, 19f, 13f, 19f); curveTo(11.07f, 19f, 9.32f, 18.21f, 8.06f, 16.94f)
+            lineTo(6.64f, 18.36f); curveTo(8.27f, 19.99f, 10.51f, 21f, 13f, 21f)
+            curveTo(17.97f, 21f, 22f, 16.97f, 22f, 12f); reflectiveCurveTo(17.97f, 3f, 13f, 3f); close()
+            moveTo(12f, 8f); verticalLineTo(13f); lineTo(16.28f, 15.54f); lineTo(17f, 14.33f)
+            lineTo(13.5f, 12.25f); verticalLineTo(8f); horizontalLineTo(12f); close()
+        }
+    }.build()
+}
+
 @Composable
 internal fun SidebarUnreadBadge(
     count: Int,
     compact: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val visible = count > 0
-    val visibleState = remember { MutableTransitionState(visible) }
-    visibleState.targetState = visible
-    var displayedCount by remember { mutableIntStateOf(count.coerceAtLeast(1)) }
-    if (visible) displayedCount = count
-    if (!visibleState.currentState && !visibleState.targetState) return
-
-    val cs = MaterialTheme.colorScheme
-    AnimatedVisibility(
-        visibleState = visibleState,
-        modifier = modifier,
-        enter = hiScaleIn(HiMotion.spatialFast(), 0f, TransformOrigin.Center) + hiFadeIn(HiMotion.effectsFast()),
-        exit = hiScaleOut(HiMotion.exit(HiMotion.spatialFast()), 0f, TransformOrigin.Center) +
-            hiFadeOut(HiMotion.exit(HiMotion.effectsFast())),
-        label = "SidebarUnreadBadge",
-    ) {
-        val minSize = if (compact) 16.dp else 18.dp
-        val textStyle = if (compact) {
-            MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp)
-        } else {
-            MaterialTheme.typography.labelSmall
-        }
-        Box(
-            modifier = Modifier
-                .widthIn(min = minSize)
-                .heightIn(min = minSize)
-                .clip(HiShapeTokens.Full)
-                .background(cs.error)
-                .padding(horizontal = if (compact) 4.dp else 5.dp, vertical = 1.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (displayedCount > UnreadBadgeOverflowLimit) {
-                Text(text = "99+", style = textStyle, color = cs.onError, maxLines = 1, softWrap = false)
-            } else {
-                HiRollingNumber(value = displayedCount, style = textStyle, color = cs.onError)
-            }
-        }
-    }
+    HiCountBadge(count = count, modifier = modifier, compact = compact)
 }
