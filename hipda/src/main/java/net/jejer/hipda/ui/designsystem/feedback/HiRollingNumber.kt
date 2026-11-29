@@ -35,6 +35,7 @@ import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlin.math.abs
 import net.jejer.hipda.ui.designsystem.HiShapeTokens
 import net.jejer.hipda.ui.designsystem.HiTheme
@@ -107,13 +108,16 @@ fun HiRollingNumber(
     }
 }
 
-/** 计数角标（§2 原则 2、§6.3）：count <= 0 不进语义树，0→>0 中心放大，>0→0 缩小退场且不闪烁 0。 */
+private const val COUNT_BADGE_OVERFLOW_LIMIT: Int = 99
+
+/** 计数角标（§2 原则 2、§6.3）：count <= 0 不进语义树，>99 显示「99+」，0→>0 中心放大，>0→0 缩小退场且不闪烁 0。 */
 @Composable
 fun HiCountBadge(
     count: Int,
     modifier: Modifier = Modifier,
     containerColor: Color = MaterialTheme.colorScheme.error,
     contentColor: Color = MaterialTheme.colorScheme.onError,
+    compact: Boolean = false,
 ) {
     val visible = count > 0
     val visibleState = remember { MutableTransitionState(visible) }
@@ -123,6 +127,12 @@ fun HiCountBadge(
     val displayedCount = if (visible) count else lastPositiveCount[0]
     if (!visibleState.currentState && !visibleState.targetState) return
 
+    val minSize = if (compact) 16.dp else 18.dp
+    val textStyle = if (compact) {
+        MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp)
+    } else {
+        MaterialTheme.typography.labelSmall
+    }
     AnimatedVisibility(
         visibleState = visibleState,
         modifier = modifier,
@@ -133,14 +143,18 @@ fun HiCountBadge(
     ) {
         Box(
             modifier = Modifier
-                .widthIn(min = 18.dp)
-                .heightIn(min = 18.dp)
+                .widthIn(min = minSize)
+                .heightIn(min = minSize)
                 .clip(HiShapeTokens.Full)
                 .background(containerColor)
-                .padding(horizontal = 5.dp, vertical = 1.dp),
+                .padding(horizontal = if (compact) 4.dp else 5.dp, vertical = 1.dp),
             contentAlignment = Alignment.Center,
         ) {
-            HiRollingNumber(displayedCount, style = MaterialTheme.typography.labelSmall, color = contentColor)
+            if (displayedCount > COUNT_BADGE_OVERFLOW_LIMIT) {
+                Text(text = "99+", style = textStyle, color = contentColor, maxLines = 1, softWrap = false)
+            } else {
+                HiRollingNumber(displayedCount, style = textStyle, color = contentColor)
+            }
         }
     }
 }

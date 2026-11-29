@@ -31,9 +31,12 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import coil3.Image as CoilImage
@@ -382,15 +385,17 @@ fun PostImageBlock(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TapToLoadContent(fileSizeBytes: Long, onTapLoad: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
     val sizeText = remember(fileSizeBytes) { ImageSizeFormatter.formatOrNull(fileSizeBytes) }
+    val baseLabel = stringResource(R.string.thread_detail_image_placeholder)
     val label = if (sizeText != null) {
         stringResource(R.string.thread_media_tap_to_load_with_size, sizeText)
     } else {
-        stringResource(R.string.thread_detail_image_placeholder)
+        baseLabel
     }
     Box(
         modifier = Modifier
@@ -401,7 +406,19 @@ private fun TapToLoadContent(fileSizeBytes: Long, onTapLoad: () -> Unit) {
             .padding(16.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text = label, style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant, textAlign = TextAlign.Center)
+        if (sizeText != null && label.startsWith(baseLabel)) {
+            val sizePart = label.removePrefix(baseLabel)
+            FlowRow(
+                horizontalArrangement = Arrangement.Center,
+                verticalArrangement = Arrangement.Center,
+                modifier = Modifier.clearAndSetSemantics { text = AnnotatedString(label) },
+            ) {
+                Text(text = baseLabel, style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant, textAlign = TextAlign.Center)
+                Text(text = sizePart, style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant, maxLines = 1, softWrap = false)
+            }
+        } else {
+            Text(text = label, style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant, textAlign = TextAlign.Center)
+        }
     }
 }
 

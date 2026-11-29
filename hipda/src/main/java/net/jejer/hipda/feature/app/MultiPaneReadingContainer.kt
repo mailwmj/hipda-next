@@ -24,6 +24,10 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.List
+import androidx.compose.material.icons.outlined.Email
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -331,6 +335,11 @@ fun MultiPaneReadingContainer(
             ShellSidebarEntry.Notify -> stringResource(R.string.shell_empty_select_notify)
             else -> stringResource(R.string.shell_empty_select_thread)
         }
+        val emptyIcon = when (branchSidebarEntry) {
+            ShellSidebarEntry.Sms -> Icons.Outlined.Email
+            ShellSidebarEntry.Notify -> Icons.Outlined.Notifications
+            else -> Icons.AutoMirrored.Outlined.List
+        }
         AnimatedContent(
             targetState = slot,
             contentKey = { it.slotKey },
@@ -349,7 +358,7 @@ fun MultiPaneReadingContainer(
             label = "MultiPaneRightSlot",
         ) { target ->
             when (target) {
-                RightPaneSlot.Empty -> Box(Modifier.fillMaxSize(), Alignment.Center) { HiEmptyState(emptyText) }
+                RightPaneSlot.Empty -> Box(Modifier.fillMaxSize(), Alignment.Center) { HiEmptyState(emptyText, icon = emptyIcon) }
                 is RightPaneSlot.Thread -> detailMovableFor(target.args.tid)(target.args, rootDetailChrome, padding) { hostViewModel.handleBack(paneLayout.layoutMode) }
                 is RightPaneSlot.SmsConversation -> currentSmsConversation(target.args, !paneLayout.hasDetailPane, { hostViewModel.handleBack(paneLayout.layoutMode) }, padding)
                 RightPaneSlot.Settings -> currentSettingsDetail(padding)

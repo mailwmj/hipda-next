@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -167,6 +169,7 @@ class HiStateScreenshotTest {
                     message = "暂无帖子",
                     modifier = Modifier.fillMaxSize(),
                     action = HiStateAction(label = "刷新", onClick = {}),
+                    icon = Icons.AutoMirrored.Outlined.List,
                 )
             }
         }

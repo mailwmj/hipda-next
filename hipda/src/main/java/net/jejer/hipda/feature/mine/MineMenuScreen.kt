@@ -22,11 +22,12 @@ import net.jejer.hipda.ui.designsystem.HiShapeTokens
 import net.jejer.hipda.ui.designsystem.feedback.*
 import net.jejer.hipda.ui.designsystem.topbar.rememberHiScrollToTopAction
 import net.jejer.hipda.ui.shell.ShellSidebarEntry
+import net.jejer.hipda.ui.shell.SidebarHistoryVectorIcon
 
 private val MINE_MENU_ITEMS = listOf(
     Triple(ShellSidebarEntry.FavoritesAndAttention, R.string.shell_sidebar_favorites_and_attention, Icons.Outlined.FavoriteBorder),
     Triple(ShellSidebarEntry.MyThreads, R.string.shell_sidebar_my_threads, Icons.AutoMirrored.Rounded.List),
-    Triple(ShellSidebarEntry.History, R.string.shell_sidebar_history, Icons.Outlined.DateRange),
+    Triple(ShellSidebarEntry.History, R.string.shell_sidebar_history, SidebarHistoryVectorIcon),
     Triple(ShellSidebarEntry.Settings, R.string.shell_sidebar_settings, Icons.Outlined.Settings),
 )
 

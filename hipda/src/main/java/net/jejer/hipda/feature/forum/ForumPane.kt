@@ -2,6 +2,8 @@ package net.jejer.hipda.feature.forum
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
@@ -158,10 +160,14 @@ fun ForumPane(
                 }
                 uiState.isLoading && uiState.items.isEmpty() -> ForumListSkeleton(compactRow, listContentPadding)
                 uiState.error != null && uiState.items.isEmpty() -> Box(Modifier.fillMaxSize().padding(listContentPadding), Alignment.Center) {
-                    uiState.error.let { err -> HiErrorState(stringResource(err.messageRes), details = err.details, action = err.toStateAction(viewModel::retry, onOpenLogin)) }
+                    uiState.error.let { err -> HiErrorState(stringResource(err.messageRes), details = err.displayDetails, action = err.toStateAction(viewModel::retry, onOpenLogin)) }
                 }
                 !uiState.isLoading && uiState.items.isEmpty() -> Box(Modifier.fillMaxSize().padding(listContentPadding), Alignment.Center) {
-                    HiEmptyState(stringResource(R.string.common_empty_threads), action = HiStateAction(stringResource(R.string.common_action_refresh)) { viewModel.refresh() })
+                    HiEmptyState(
+                        message = stringResource(R.string.common_empty_threads),
+                        action = HiStateAction(stringResource(R.string.common_action_refresh)) { viewModel.refresh() },
+                        icon = Icons.AutoMirrored.Outlined.List,
+                    )
                 }
                 else -> {
                     val pullState = rememberPullToRefreshState()
@@ -188,7 +194,8 @@ fun ForumPane(
                         modifier = Modifier.fillMaxSize(),
                         indicator = { PullToRefreshDefaults.Indicator(pullState, uiState.isRefreshing, Modifier.align(Alignment.TopCenter).padding(top = topBarExpandedHeight)) },
                     ) {
-                        val dividerStartIndent = if (compactRow) 12.dp else 68.dp
+                        val dividerStartIndent = if (compactRow) 16.dp else 68.dp
+                        val rowModifier = remember(compactRow) { if (compactRow) Modifier.padding(horizontal = 4.dp) else Modifier }
                         LazyColumn(state = listState, modifier = Modifier.fillMaxSize().then(glassSourceModifier), contentPadding = listContentPadding) {
                             itemsIndexed(items = uiState.items, key = { _, item -> item.tid }) { index, item ->
                                 Column(Modifier.animateItem(HiMotion.effectsDefault(), HiMotion.spatialDefault(), HiMotion.exit(HiMotion.effectsDefault()))) {
@@ -201,6 +208,7 @@ fun ForumPane(
                                         selected = isSelected,
                                         compactLayout = compactRow,
                                         referenceDate = uiState.referenceDate,
+                                        modifier = rowModifier,
                                         onClick = { onOpenThread(navArgs) },
                                         onLongClick = { onOpenThread(navArgs.copy(openLastPage = true)) },
                                     )
@@ -265,7 +273,7 @@ fun ForumPane(
 @Composable
 private fun ForumListSkeleton(compactLayout: Boolean, contentPadding: PaddingValues) {
     Column(
-        modifier = Modifier.fillMaxSize().padding(contentPadding).padding(horizontal = if (compactLayout) 12.dp else 16.dp, vertical = 12.dp),
+        modifier = Modifier.fillMaxSize().padding(contentPadding).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         repeat(6) {

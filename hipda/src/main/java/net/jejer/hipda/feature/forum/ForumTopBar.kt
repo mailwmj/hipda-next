@@ -14,7 +14,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -43,7 +42,6 @@ import kotlinx.coroutines.launch
 import net.jejer.hipda.R
 import net.jejer.hipda.feature.common.ForumListSource
 import net.jejer.hipda.ui.designsystem.HiCappedFontScale
-import net.jejer.hipda.ui.designsystem.HiShapeTokens
 import net.jejer.hipda.ui.designsystem.HiTheme
 import net.jejer.hipda.ui.designsystem.hiTopSafeBar
 import net.jejer.hipda.ui.designsystem.feedback.hiPressScale
@@ -276,21 +274,12 @@ private fun ForumTopBarUpperRow(
                             .hiPressScale(filterInteraction)
                             .semantics { stateDescription = activeCategoryLabel },
                     ) {
-                        Box(
-                            modifier = if (isFiltered) {
-                                Modifier.size(36.dp).clip(HiShapeTokens.Full).background(cs.primaryContainer)
-                            } else {
-                                Modifier.size(36.dp)
-                            },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = FilterListVectorIcon,
-                                contentDescription = stringResource(R.string.forum_action_filter_type),
-                                tint = if (isFiltered) cs.onPrimaryContainer else cs.onSurface,
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
+                        Icon(
+                            imageVector = FilterListVectorIcon,
+                            contentDescription = stringResource(R.string.forum_action_filter_type),
+                            tint = if (isFiltered) cs.primary else cs.onSurface,
+                            modifier = Modifier.size(22.dp),
+                        )
                     }
                     DropdownMenu(
                         expanded = categoryMenuExpanded,
