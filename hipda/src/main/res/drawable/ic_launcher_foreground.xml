@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Geometric pill-stroke "H" and "i" stem with cobalt-to-indigo gradient -->
+    <path
+        android:pathData="M32.5,37.0 A4.6,4.6 0 0,1 41.7,37.0 L41.7,49.4 L52.5,49.4 L52.5,37.0 A4.6,4.6 0 0,1 61.7,37.0 L61.7,71.0 A4.6,4.6 0 0,1 52.5,71.0 L52.5,58.6 L41.7,58.6 L41.7,71.0 A4.6,4.6 0 0,1 32.5,71.0 Z M66.3,50.6 A4.6,4.6 0 0,1 75.5,50.6 L75.5,71.0 A4.6,4.6 0 0,1 66.3,71.0 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="75.5"
+                android:endY="75.6"
+                android:startX="32.5"
+                android:startY="32.4"
+                android:type="linear">
+                <item
+                    android:color="#256DF0"
+                    android:offset="0.0" />
+                <item
+                    android:color="#315CE6"
+                    android:offset="0.52" />
+                <item
+                    android:color="#4844DA"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Sky-cyan circular accent dot above "i" -->
+    <path
+        android:pathData="M70.9,32.4 A4.85,4.85 0 1,0 70.9,42.1 A4.85,4.85 0 1,0 70.9,32.4 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="75.75"
+                android:endY="42.1"
+                android:startX="66.05"
+                android:startY="32.4"
+                android:type="linear">
+                <item
+                    android:color="#2AC5FA"
+                    android:offset="0.0" />
+                <item
+                    android:color="#1DB6F5"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>
