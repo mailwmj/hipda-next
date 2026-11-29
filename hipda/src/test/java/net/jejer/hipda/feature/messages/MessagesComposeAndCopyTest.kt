@@ -128,8 +128,13 @@ class MessagesComposeAndCopyTest {
             assertEquals(1, loginClicks)
             assertEquals(0, smsRepo.sendCallCount.get())
 
-            // 切到「提醒」标签：顶栏仅显示「全部已读」，绝不显示「发送短消息」按钮
+            // 切到「提醒」标签：未登录态不显示「全部已读」也不显示「发送短消息」按钮；登录后仅显示「全部已读」
             onNodeWithText("提醒").performClick()
+            waitForIdle()
+            onNodeWithContentDescription("发送短消息").assertDoesNotExist()
+            onNodeWithText("全部已读").assertDoesNotExist()
+
+            authRepo.signIn(SavedAccount("10000", "HiUser", "0".repeat(32), lastLoginAt = 100L))
             waitForIdle()
             onNodeWithContentDescription("发送短消息").assertDoesNotExist()
             onNodeWithText("全部已读").assertIsDisplayed()

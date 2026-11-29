@@ -1,13 +1,10 @@
 package net.jejer.hipda.feature.mine
 
 import android.content.res.Resources
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.*
@@ -22,11 +19,13 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
-import java.text.SimpleDateFormat
-import java.util.*
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -35,6 +34,7 @@ import net.jejer.hipda.data.auth.*
 import net.jejer.hipda.data.favorite.FavoriteError
 import net.jejer.hipda.data.network.access.*
 import net.jejer.hipda.feature.common.*
+import net.jejer.hipda.feature.forum.formatThreadTime
 import net.jejer.hipda.ui.challenge.*
 import net.jejer.hipda.ui.designsystem.*
 import net.jejer.hipda.ui.designsystem.feedback.*
@@ -43,17 +43,29 @@ import net.jejer.hipda.ui.designsystem.state.*
 import net.jejer.hipda.ui.designsystem.topbar.HiSolidTopBar
 
 private const val MINE_PREFETCH_THRESHOLD: Int = 4
+private val historyTimeFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.US)
 private val FAVORITE_PERMISSION_KEYWORDS = listOf("无权", "权限", "不允许访问", "等级不够")
+
+private data class MinePrefetchTick<T>(
+    val state: PagedTabState<T>,
+    val pos: Pair<Int, Int>,
+    val lastVisible: Int?,
+    val canScrollForward: Boolean,
+)
+
+private fun isMineScrolledPast(pos: Pair<Int, Int>, anchor: Pair<Int, Int>): Boolean =
+    pos.first > anchor.first || (pos.first == anchor.first && pos.second > anchor.second)
 
 @Immutable
 data class PagedTabState<T>(
     val items: List<T> = emptyList(), val page: Int = 0, val hasMore: Boolean = false,
     val hasLoadedOnce: Boolean = false, val isLoading: Boolean = false, val isRefreshing: Boolean = false,
     val isLoadingMore: Boolean = false, val error: UiError? = null, val challengeFailure: ChallengeFailureKind? = null,
+    val autoLoadMorePaused: Boolean = false,
 ) {
-    fun markLoading(append: Boolean, isRefresh: Boolean) = copy(isLoading = !append && !isRefresh, isRefreshing = isRefresh, isLoadingMore = append, error = null, challengeFailure = null)
-    fun markSuccess(merged: List<T>, page: Int, hasMore: Boolean) = copy(items = merged, page = page, hasMore = hasMore, hasLoadedOnce = true, isLoading = false, isRefreshing = false, isLoadingMore = false, error = null, challengeFailure = null)
-    fun markError(keepContent: Boolean, error: UiError, cf: ChallengeFailureKind?) = copy(hasLoadedOnce = true, isLoading = false, isRefreshing = false, isLoadingMore = false, error = if (keepContent) null else error, challengeFailure = if (keepContent) null else cf)
+    fun markLoading(append: Boolean, isRefresh: Boolean) = copy(isLoading = !append && !isRefresh, isRefreshing = isRefresh, isLoadingMore = append, error = null, challengeFailure = null, autoLoadMorePaused = false)
+    fun markSuccess(merged: List<T>, page: Int, hasMore: Boolean, pauseAutoLoadMore: Boolean = false) = copy(items = merged, page = page, hasMore = hasMore, hasLoadedOnce = true, isLoading = false, isRefreshing = false, isLoadingMore = false, error = null, challengeFailure = null, autoLoadMorePaused = hasMore && (pauseAutoLoadMore || (isLoadingMore && merged.size <= items.size)))
+    fun markError(keepContent: Boolean, error: UiError, cf: ChallengeFailureKind?) = copy(hasLoadedOnce = true, isLoading = false, isRefreshing = false, isLoadingMore = false, error = if (keepContent) null else error, challengeFailure = if (keepContent) null else cf, autoLoadMorePaused = false)
 }
 
 /** 唯一最新可撤销令牌管理器：新操作立即覆盖并失效旧令牌，同一时刻仅最新操作可撤销。 */
@@ -153,29 +165,6 @@ internal fun MineSolidTopBar(
     bottomSlot = bottomSlot,
 )
 
-/** 顶部双分段标签（`spatialFast` 滑动指示器，`≥ 48dp` 触控区 + `hiPressScale`）。 */
-@Composable
-internal fun MineSegmentedTabs(labels: List<String>, selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
-    if (labels.isEmpty()) return
-    val cs = MaterialTheme.colorScheme; val safeIndex = selectedIndex.coerceIn(0, labels.lastIndex)
-    HiCappedFontScale {
-        BoxWithConstraints(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).clip(HiShapeTokens.Full).background(cs.surfaceContainerHigh).padding(4.dp)) {
-            val tabWidth = maxWidth / labels.size
-            val indicatorOffset by animateDpAsState(tabWidth * safeIndex, HiMotion.spatialFast(), label = "MineSegmentIndicatorOffset")
-            Box(Modifier.align(Alignment.CenterStart).offset { IntOffset(indicatorOffset.roundToPx(), 0) }.width(tabWidth).height(44.dp).clip(HiShapeTokens.Full).background(cs.secondaryContainer))
-            Row(Modifier.fillMaxWidth()) {
-                labels.forEachIndexed { idx, label ->
-                    val selected = idx == safeIndex; val interaction = remember(idx) { MutableInteractionSource() }
-                    val textColor by animateColorAsState(if (selected) cs.onSecondaryContainer else cs.onSurfaceVariant, HiMotion.effectsFast(), label = "MineSegmentTabColor")
-                    Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(HiShapeTokens.Full).hiPressScale(interaction).selectable(selected, interaction, null, role = Role.Tab) { if (!selected) onSelect(idx) }, Alignment.Center) {
-                        Text(label, style = MaterialTheme.typography.labelLarge.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium), color = textColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
-        }
-    }
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun <T> MinePaginatedList(
@@ -197,28 +186,59 @@ internal fun <T> MinePaginatedList(
             else -> {
                 val latestState by rememberUpdatedState(tabState); val latestLoadMore by rememberUpdatedState(onLoadMore)
                 LaunchedEffect(listState) {
+                    var pausedAnchor: Pair<Int, Int>? = null
+                    var lastTriggeredPage: Int? = null
                     snapshotFlow {
-                        val s = latestState
-                        if (!s.hasMore || s.isLoading || s.isRefreshing || s.isLoadingMore || s.error != null) return@snapshotFlow false
-                        if (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) return@snapshotFlow false
-                        val info = listState.layoutInfo
-                        info.totalItemsCount > 0 && (info.visibleItemsInfo.lastOrNull()?.index ?: -1) >= info.totalItemsCount - MINE_PREFETCH_THRESHOLD
-                    }.distinctUntilChanged().collect { if (it) latestLoadMore() }
+                        MinePrefetchTick(
+                            state = latestState,
+                            pos = listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset,
+                            lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index,
+                            canScrollForward = listState.canScrollForward,
+                        )
+                    }.collect { (s, pos, lastVisible, canScrollForward) ->
+                        if (!s.autoLoadMorePaused) {
+                            pausedAnchor = null
+                        } else {
+                            val prev = pausedAnchor
+                            if (prev == null || isMineScrolledPast(prev, pos)) pausedAnchor = pos
+                        }
+                        if (!s.hasMore || s.isLoading || s.isRefreshing || s.error != null) {
+                            lastTriggeredPage = null
+                            return@collect
+                        }
+                        if (s.isLoadingMore) return@collect
+                        if (s.autoLoadMorePaused) {
+                            val anchor = pausedAnchor ?: return@collect
+                            if ((pos.first == 0 && pos.second == 0) || !isMineScrolledPast(pos, anchor)) return@collect
+                        } else if (canScrollForward && pos.first == 0 && pos.second == 0) {
+                            return@collect
+                        }
+                        val nearBottom = lastVisible != null && lastVisible >= s.items.size - MINE_PREFETCH_THRESHOLD + 1
+                        if (!nearBottom) {
+                            lastTriggeredPage = null
+                            return@collect
+                        }
+                        if (lastTriggeredPage != s.page) {
+                            lastTriggeredPage = s.page
+                            pausedAnchor = pos
+                            latestLoadMore()
+                        }
+                    }
                 }
                 PullToRefreshBox(isRefreshing = tabState.isRefreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
                     LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = listBottomPadding) {
                         items(items = tabState.items, key = itemKey) { item ->
                             Column(Modifier.animateItem(HiMotion.effectsDefault(), HiMotion.spatialDefault(), HiMotion.exit(HiMotion.effectsDefault()))) {
                                 itemContent(item)
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), thickness = 0.5.dp)
+                                MineThreadDivider()
                             }
                         }
                         item("mine_footer") {
                             when {
                                 tabState.isLoadingMore -> HiListFooter(HiFooterState.Loading)
                                 tabState.error != null -> HiListFooter(HiFooterState.Failed(onLoadMore))
-                                tabState.hasMore -> Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), Alignment.Center) { TextButton(onClick = onLoadMore, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) { Text(stringResource(R.string.common_action_load_more)) } }
-                                else -> HiListFooter(HiFooterState.End)
+                                tabState.autoLoadMorePaused && tabState.hasMore -> ListLoadMoreButton(onLoadMore)
+                                !tabState.hasMore -> HiListFooter(HiFooterState.End)
                             }
                         }
                     }
@@ -226,6 +246,28 @@ internal fun <T> MinePaginatedList(
             }
         }
     }
+}
+
+@Composable
+internal fun ListLoadMoreButton(onClick: () -> Unit) {
+    Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), Alignment.Center) {
+        TextButton(
+            onClick = onClick,
+            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.primary),
+            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+        ) {
+            Text(stringResource(R.string.common_action_load_more))
+        }
+    }
+}
+
+@Composable
+internal fun MineThreadDivider() {
+    HorizontalDivider(
+        Modifier.padding(start = 16.dp),
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+        thickness = 0.5.dp,
+    )
 }
 
 @Composable
@@ -239,15 +281,29 @@ internal fun MineThreadRow(
     onDismiss: (() -> Unit)? = null,
     onLongClickLabel: String? = null,
     onLongClick: (() -> Unit)? = null,
+    referenceDate: LocalDate = LocalDate.now(),
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
-    val cs = MaterialTheme.colorScheme; val rowInt = remember { MutableInteractionSource() }; val hasDismiss = dismissDesc != null && onDismiss != null
+    val cs = MaterialTheme.colorScheme
+    val rowInt = remember { MutableInteractionSource() }
+    val hasDismiss = dismissDesc != null && onDismiss != null
+    val yesterdayLabel = stringResource(R.string.forum_time_yesterday)
+    val meta = remember(forumName, author) {
+        listOfNotNull(forumName?.trim(), author?.trim()).filter(String::isNotEmpty).joinToString(" · ")
+    }
+    val timeText = remember(time, referenceDate, yesterdayLabel) {
+        formatThreadTime(time.orEmpty(), referenceDate, yesterdayLabel)
+    }
+    val bodySmall = MaterialTheme.typography.bodySmall
+    val metaNumericStyle = remember(bodySmall) { bodySmall.copy(fontFeatureSettings = "tnum") }
     val haptics = LocalHapticFeedback.current
     Row(
         Modifier
             .fillMaxWidth()
             .combinedClickable(
                 interactionSource = rowInt,
+                enabled = enabled,
                 indication = hiListItemPressIndication(),
                 onClick = onClick,
                 onLongClickLabel = if (onLongClick != null) onLongClickLabel else null,
@@ -265,11 +321,17 @@ internal fun MineThreadRow(
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(title, style = HiTheme.typography.threadTitle, color = cs.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
             preview?.trim()?.takeIf(String::isNotEmpty)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis) }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                forumName?.trim()?.takeIf(String::isNotEmpty)?.let { Box(Modifier.clip(HiShapeTokens.Small).background(cs.surfaceContainerHigh).padding(horizontal = 6.dp, vertical = 2.dp)) { Text(it, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, maxLines = 1, softWrap = false) } }
-                val cleanAuthor = author?.trim()?.takeIf(String::isNotEmpty)
-                if (cleanAuthor != null) Text(cleanAuthor, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)) else Spacer(Modifier.weight(1f))
-                time?.trim()?.takeIf(String::isNotEmpty)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, softWrap = false) }
+            if (meta.isNotEmpty() || timeText.isNotEmpty()) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (meta.isNotEmpty()) {
+                        Text(meta, Modifier.weight(1f), style = bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
+                    if (timeText.isNotEmpty()) {
+                        Text(timeText, style = metaNumericStyle, color = cs.onSurfaceVariant, maxLines = 1, softWrap = false)
+                    }
+                }
             }
         }
         if (hasDismiss) MineIconButton(Icons.Rounded.Close, dismissDesc, onDismiss)
@@ -289,4 +351,4 @@ internal fun MineListSkeleton(contentPadding: PaddingValues) {
 }
 
 internal fun formatHistoryTimestamp(timestampMs: Long): String =
-    if (timestampMs <= 0L) "" else SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(timestampMs))
+    if (timestampMs <= 0L) "" else historyTimeFormat.format(Instant.ofEpochMilli(timestampMs).atZone(ZoneId.systemDefault()))

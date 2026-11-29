@@ -414,7 +414,7 @@ private fun SmsSolidInputBar(
         inputInteraction.interactions.collect { if (it is PressInteraction.Press) latestOnInputPress() }
     }
 
-    Column(Modifier.fillMaxWidth().background(cs.surfaceContainerLow).padding(bottom = bottomPadding)) {
+    Column(Modifier.fillMaxWidth().background(cs.surface).padding(bottom = bottomPadding)) {
         HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.6f), thickness = 0.5.dp)
         Row(
             Modifier.fillMaxWidth().padding(start = if (hasEmojiSlot) 4.dp else 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
@@ -431,10 +431,10 @@ private fun SmsSolidInputBar(
                     HiIconSwitch(if (isEmojiPanelOpen) ComposeVectorIcons.Keyboard else Icons.Rounded.Face, emojiCd, tint = cs.onSurface, iconSize = 22.dp)
                 }
             }
-            OutlinedTextField(
+            HiFilledTextField(
                 value = inputValue, onValueChange = onInputChange,
                 placeholder = { Text(stringResource(R.string.messages_input_hint), maxLines = 1) },
-                maxLines = 4, shape = HiShapeTokens.Large, interactionSource = inputInteraction,
+                maxLines = 4, interactionSource = inputInteraction,
                 modifier = Modifier.weight(1f).focusRequester(focusRequester),
             )
             val sendInteraction = remember { MutableInteractionSource() }

@@ -39,6 +39,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import net.jejer.hipda.R
 import net.jejer.hipda.feature.common.asString
 import net.jejer.hipda.ui.challenge.ChallengeStatusView
+import net.jejer.hipda.ui.designsystem.HiCappedFontScale
+import net.jejer.hipda.ui.designsystem.HiFilledTextField
 import net.jejer.hipda.ui.designsystem.HiShapeTokens
 import net.jejer.hipda.ui.designsystem.hiFullscreenOverlaySafePadding
 import net.jejer.hipda.ui.designsystem.feedback.HiIconSwitch
@@ -106,6 +108,8 @@ fun LoginScreenContent(
             onSecurityAnswerChange = onSecurityAnswerChange,
             onSubmit = onSubmit,
             onConsumeFocusRequest = onConsumeFocusRequest,
+            inModal = isModalCard,
+            compact = windowSize.height < LOGIN_MODAL_HEIGHT_BREAKPOINT,
             modifier = bodyModifier,
         )
     }
@@ -128,8 +132,8 @@ fun LoginScreenContent(
             ) {
                 Column(Modifier.fillMaxWidth()) {
                     LoginTopBar(title, isModalCard = true, onDismiss = onDismiss)
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    formBody(Modifier)
+                    HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    formBody(Modifier.background(MaterialTheme.colorScheme.surface))
                 }
             }
         }
@@ -140,7 +144,7 @@ fun LoginScreenContent(
         ) {
             Column(Modifier.fillMaxSize().hiFullscreenOverlaySafePadding(includeTop = true, includeBottomNav = true, includeIme = true)) {
                 LoginTopBar(title, isModalCard = false, onDismiss = onDismiss)
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                     formBody(Modifier.widthIn(max = LOGIN_MAX_WIDTH))
                 }
@@ -153,26 +157,34 @@ fun LoginScreenContent(
 private fun LoginTopBar(title: String, isModalCard: Boolean, onDismiss: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val btnMod = Modifier.defaultMinSize(48.dp, 48.dp).hiPressScale(interaction)
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = if (isModalCard) 20.dp else 8.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (!isModalCard) {
-            IconButton(onClick = onDismiss, interactionSource = interaction, modifier = btnMod) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.common_action_back))
+    HiCappedFontScale {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .padding(start = if (isModalCard) 16.dp else 4.dp, end = if (isModalCard) 4.dp else 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (!isModalCard) {
+                IconButton(onClick = onDismiss, interactionSource = interaction, modifier = btnMod) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.common_action_back))
+                }
             }
-        }
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f).padding(horizontal = if (isModalCard) 0.dp else 8.dp).semantics { heading() },
-        )
-        if (isModalCard) {
-            IconButton(onClick = onDismiss, interactionSource = interaction, modifier = btnMod) {
-                Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.login_action_close))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = if (isModalCard) 0.dp else 4.dp, end = if (isModalCard) 4.dp else 0.dp)
+                    .semantics { heading() },
+            )
+            if (isModalCard) {
+                IconButton(onClick = onDismiss, interactionSource = interaction, modifier = btnMod) {
+                    Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.login_action_close))
+                }
             }
         }
     }
@@ -187,6 +199,8 @@ private fun LoginFormBody(
     onSecurityAnswerChange: (String) -> Unit,
     onSubmit: () -> Unit,
     onConsumeFocusRequest: (Long) -> Unit,
+    inModal: Boolean,
+    compact: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val cs = MaterialTheme.colorScheme
@@ -209,33 +223,34 @@ private fun LoginFormBody(
     }
 
     Column(
-        modifier = modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = if (compact) 8.dp else 20.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp),
     ) {
         val usernameErr = uiState.fieldError?.takeIf { it.field == LoginField.Username }
-        OutlinedTextField(
+        HiFilledTextField(
             value = uiState.username,
             onValueChange = onUsernameChange,
-            label = { Text(stringResource(R.string.login_field_username)) },
+            label = stringResource(R.string.login_field_username),
+            inModal = inModal,
             singleLine = true,
             enabled = !uiState.isSubmitting,
-            isError = usernameErr != null,
-            supportingText = usernameErr?.let { err -> { FieldErrorText(err.messageRes) } },
+            errorText = usernameErr?.let { stringResource(it.messageRes) },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next, autoCorrectEnabled = false),
             keyboardActions = KeyboardActions(onNext = { passwordFocus.requestFocus() }),
-            modifier = Modifier.fillMaxWidth().focusRequester(usernameFocus),
+            modifier = Modifier.fillMaxWidth(),
+            fieldModifier = Modifier.focusRequester(usernameFocus),
         )
 
         val passwordErr = uiState.fieldError?.takeIf { it.field == LoginField.Password }
         val toggleInteraction = remember { MutableInteractionSource() }
-        OutlinedTextField(
+        HiFilledTextField(
             value = uiState.password,
             onValueChange = onPasswordChange,
-            label = { Text(stringResource(R.string.login_field_password)) },
+            label = stringResource(R.string.login_field_password),
+            inModal = inModal,
             singleLine = true,
             enabled = !uiState.isSubmitting,
-            isError = passwordErr != null,
-            supportingText = passwordErr?.let { err -> { FieldErrorText(err.messageRes) } },
+            errorText = passwordErr?.let { stringResource(it.messageRes) },
             visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
             trailingIcon = {
                 IconButton(
@@ -260,13 +275,15 @@ private fun LoginFormBody(
                 onNext = { if (uiState.showSecurityAnswer) answerFocus.requestFocus() },
                 onDone = { onSubmit() },
             ),
-            modifier = Modifier.fillMaxWidth().focusRequester(passwordFocus),
+            modifier = Modifier.fillMaxWidth(),
+            fieldModifier = Modifier.focusRequester(passwordFocus),
         )
 
         val answerErr = uiState.fieldError?.takeIf { it.field == LoginField.SecurityAnswer }
         SecurityQuestionDropdown(
             selectedQuestionId = uiState.securityQuestionId,
             enabled = !uiState.isSubmitting,
+            inModal = inModal,
             collapsedErrorRes = if (!uiState.showSecurityAnswer) answerErr?.messageRes else null,
             focusRequester = questionFocus,
             onSelect = onSecurityQuestionSelected,
@@ -277,17 +294,18 @@ private fun LoginFormBody(
             enter = hiExpandVertically(HiMotion.spatialDefault(), expandFrom = Alignment.Top) + hiFadeIn(),
             exit = hiShrinkVertically(HiMotion.exit(HiMotion.spatialDefault()), shrinkTowards = Alignment.Top) + hiFadeOut(),
         ) {
-            OutlinedTextField(
+            HiFilledTextField(
                 value = uiState.securityAnswer,
                 onValueChange = onSecurityAnswerChange,
-                label = { Text(stringResource(R.string.login_field_security_answer)) },
+                label = stringResource(R.string.login_field_security_answer),
+                inModal = inModal,
                 singleLine = true,
                 enabled = !uiState.isSubmitting,
-                isError = answerErr != null,
-                supportingText = answerErr?.let { err -> { FieldErrorText(err.messageRes) } },
+                errorText = answerErr?.let { stringResource(it.messageRes) },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done, autoCorrectEnabled = false),
                 keyboardActions = KeyboardActions(onDone = { onSubmit() }),
-                modifier = Modifier.fillMaxWidth().focusRequester(answerFocus),
+                modifier = Modifier.fillMaxWidth(),
+                fieldModifier = Modifier.focusRequester(answerFocus),
             )
         }
 
@@ -327,6 +345,7 @@ private fun LoginFormBody(
 private fun SecurityQuestionDropdown(
     selectedQuestionId: Int,
     enabled: Boolean,
+    inModal: Boolean,
     collapsedErrorRes: Int?,
     focusRequester: FocusRequester,
     onSelect: (Int) -> Unit,
@@ -336,17 +355,18 @@ private fun SecurityQuestionDropdown(
         DISCUZ_SECURITY_QUESTIONS.firstOrNull { it.id == selectedQuestionId } ?: DISCUZ_SECURITY_QUESTIONS.first()
     }
     ExposedDropdownMenuBox(expanded = expanded && enabled, onExpandedChange = { if (enabled) expanded = it }, modifier = Modifier.fillMaxWidth()) {
-        OutlinedTextField(
+        HiFilledTextField(
             value = stringResource(selected.labelRes),
             onValueChange = {},
             readOnly = true,
             enabled = enabled,
             singleLine = true,
-            label = { Text(stringResource(R.string.login_field_security_question)) },
+            label = stringResource(R.string.login_field_security_question),
+            inModal = inModal,
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded && enabled) },
-            isError = collapsedErrorRes != null,
-            supportingText = collapsedErrorRes?.let { errRes -> { FieldErrorText(errRes) } },
-            modifier = Modifier.fillMaxWidth().focusRequester(focusRequester).menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = enabled),
+            errorText = collapsedErrorRes?.let { stringResource(it) },
+            modifier = Modifier.fillMaxWidth(),
+            fieldModifier = Modifier.focusRequester(focusRequester).menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = enabled),
         )
         ExposedDropdownMenu(expanded = expanded && enabled, onDismissRequest = { expanded = false }) {
             DISCUZ_SECURITY_QUESTIONS.forEach { option ->
@@ -359,13 +379,6 @@ private fun SecurityQuestionDropdown(
         }
     }
 }
-
-@Composable
-private fun FieldErrorText(messageRes: Int) = Text(
-    text = stringResource(messageRes),
-    color = MaterialTheme.colorScheme.error,
-    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-)
 
 private object LoginIcons {
     val Visibility: ImageVector by lazy {

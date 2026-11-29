@@ -14,9 +14,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -168,62 +170,91 @@ fun AccountManagementContent(
         val navInt = remember { MutableInteractionSource() }
         val btnMod = Modifier.defaultMinSize(48.dp, 48.dp).hiPressScale(navInt)
         Column(mod) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = if (isModalCard) 20.dp else 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = if (isModalCard) 20.dp else 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (!isModalCard) IconButton(onDismiss, btnMod, enabled = !uiState.isBusy, interactionSource = navInt) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.common_action_back)) }
                 Text(title, style = MaterialTheme.typography.titleLarge, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(horizontal = if (isModalCard) 0.dp else 8.dp).semantics { heading() })
                 if (isModalCard) IconButton(onDismiss, btnMod, enabled = !uiState.isBusy, interactionSource = navInt) { Icon(Icons.Rounded.Close, stringResource(R.string.settings_action_close)) }
             }
-            HorizontalDivider(color = cs.outlineVariant)
+            HorizontalDivider(thickness = 0.5.dp, color = cs.outlineVariant.copy(alpha = 0.5f))
             Box(if (isModalCard) Modifier.fillMaxWidth() else Modifier.weight(1f).fillMaxWidth(), Alignment.TopCenter) {
-                Column((if (isModalCard) Modifier else Modifier.widthIn(max = ACCOUNT_MAX_WIDTH)).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column((if (isModalCard) Modifier else Modifier.widthIn(max = ACCOUNT_MAX_WIDTH)).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp)) {
                     uiState.error?.let { Text(it.asString(), style = MaterialTheme.typography.bodyMedium, color = cs.error, modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }) }
-                    uiState.savedAccounts.forEach { account ->
+                    uiState.savedAccounts.forEachIndexed { index, account ->
                         val isCurrent = account.uid == uiState.currentAccount?.uid
-                        Surface(shape = HiShapeTokens.Medium, color = if (isCurrent) cs.secondaryContainer.copy(alpha = 0.55f) else cs.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 60.dp)
-                                    .clickable(remember { MutableInteractionSource() }, hiListItemPressIndication(), enabled = !isCurrent && !uiState.isBusy) { onSwitchAccount(account.uid) }
-                                    .padding(start = 14.dp, end = if (isCurrent) 14.dp else 4.dp, top = 6.dp, bottom = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        Row(
+                            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 60.dp).clip(HiShapeTokens.Medium)
+                                .background(if (isCurrent) cs.secondaryContainer.copy(alpha = 0.55f) else Color.Transparent)
+                                .clickable(remember { MutableInteractionSource() }, hiListItemPressIndication(), enabled = !isCurrent && !uiState.isBusy) { onSwitchAccount(account.uid) }
+                                .padding(start = 14.dp, end = if (isCurrent) 14.dp else 4.dp, top = 6.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Box(
+                                Modifier.size(40.dp).clip(HiShapeTokens.Full).background(
+                                    when {
+                                        isCurrent -> cs.primaryContainer
+                                        isModalCard -> cs.onSurface.copy(alpha = 0.08f)
+                                        else -> cs.surfaceContainerHigh
+                                    },
+                                ),
+                                Alignment.Center,
                             ) {
-                                Box(Modifier.size(40.dp).clip(HiShapeTokens.Full).background(if (isCurrent) cs.primaryContainer else cs.surfaceContainerHigh), Alignment.Center) {
-                                    Text(account.username.trim().firstOrNull()?.uppercase() ?: "?", style = MaterialTheme.typography.titleMedium, color = if (isCurrent) cs.onPrimaryContainer else cs.onSurface)
-                                }
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(account.username, style = MaterialTheme.typography.titleMedium, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    if (isCurrent) Text(stringResource(R.string.settings_account_current), style = MaterialTheme.typography.bodySmall, color = cs.primary)
-                                }
-                                when {
-                                    uiState.switchingUid == account.uid || uiState.removingUid == account.uid ->
-                                        Box(Modifier.size(48.dp), Alignment.Center) { HiLoadingSpinner(Modifier.size(20.dp), strokeWidth = 2.dp) }
-                                    !isCurrent -> {
-                                        val removeInt = remember(account.uid) { MutableInteractionSource() }
-                                        IconButton(
-                                            onClick = { confirmRemoveSaved = account },
-                                            modifier = Modifier.defaultMinSize(48.dp, 48.dp).hiPressScale(removeInt),
-                                            enabled = !uiState.isBusy,
-                                            interactionSource = removeInt,
-                                        ) {
-                                            Icon(Icons.Rounded.Close, stringResource(R.string.settings_account_remove_cd, account.username), tint = cs.onSurfaceVariant)
-                                        }
+                                Text(account.username.trim().firstOrNull()?.uppercase() ?: "?", style = MaterialTheme.typography.titleMedium, color = if (isCurrent) cs.onPrimaryContainer else cs.onSurface)
+                            }
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(account.username, style = MaterialTheme.typography.titleMedium, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (isCurrent) Text(stringResource(R.string.settings_account_current), style = MaterialTheme.typography.bodySmall, color = cs.primary)
+                            }
+                            when {
+                                uiState.switchingUid == account.uid || uiState.removingUid == account.uid ->
+                                    Box(Modifier.size(48.dp), Alignment.Center) { HiLoadingSpinner(Modifier.size(20.dp), strokeWidth = 2.dp) }
+                                !isCurrent -> {
+                                    val removeInt = remember(account.uid) { MutableInteractionSource() }
+                                    IconButton(
+                                        onClick = { confirmRemoveSaved = account },
+                                        modifier = Modifier.defaultMinSize(48.dp, 48.dp).hiPressScale(removeInt),
+                                        enabled = !uiState.isBusy,
+                                        interactionSource = removeInt,
+                                    ) {
+                                        Icon(Icons.Rounded.Close, stringResource(R.string.settings_account_remove_cd, account.username), tint = cs.onSurfaceVariant)
                                     }
                                 }
                             }
                         }
+                        val nextIsCurrent = uiState.savedAccounts.getOrNull(index + 1)?.uid == uiState.currentAccount?.uid
+                        if (index != uiState.savedAccounts.lastIndex && !isCurrent && !nextIsCurrent) {
+                            HorizontalDivider(Modifier.padding(start = 66.dp, end = 14.dp), thickness = 0.5.dp, color = cs.outlineVariant.copy(alpha = 0.5f))
+                        }
                     }
-                    val addInt = remember { MutableInteractionSource() }
-                    FilledTonalButton(onAddAccount, Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).hiPressScale(addInt), enabled = !uiState.isBusy, shape = HiShapeTokens.Small, interactionSource = addInt) {
-                        Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.settings_account_add))
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(HiShapeTokens.Medium)
+                            .clickable(remember { MutableInteractionSource() }, hiListItemPressIndication(), enabled = !uiState.isBusy, role = Role.Button, onClick = onAddAccount)
+                            .padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        val color = if (uiState.isBusy) cs.onSurface.copy(alpha = 0.38f) else cs.onSurface
+                        Icon(Icons.Rounded.Add, null, Modifier.size(24.dp), tint = color)
+                        Text(stringResource(R.string.settings_account_add), style = MaterialTheme.typography.titleMedium, color = color)
                     }
                     uiState.currentAccount?.let { active ->
                         val logoutInt = remember { MutableInteractionSource() }
-                        OutlinedButton(onLogout, Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).hiPressScale(logoutInt), enabled = !uiState.isBusy, shape = HiShapeTokens.Small, interactionSource = logoutInt) {
-                            if (uiState.isLoggingOut) HiLoadingSpinner(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(stringResource(R.string.settings_account_logout))
+                        TextButton(
+                            onLogout, Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).hiPressScale(logoutInt),
+                            enabled = !uiState.isBusy, shape = HiShapeTokens.Medium,
+                            colors = ButtonDefaults.textButtonColors(contentColor = cs.error),
+                            interactionSource = logoutInt, contentPadding = PaddingValues(horizontal = 14.dp),
+                        ) {
+                            if (uiState.isLoggingOut) HiLoadingSpinner(Modifier.size(18.dp), strokeWidth = 2.dp, color = cs.error) else Text(stringResource(R.string.settings_account_logout), Modifier.fillMaxWidth())
                         }
-                        Spacer(Modifier.height(8.dp)); HorizontalDivider(color = cs.outlineVariant)
+                        HorizontalDivider(thickness = 0.5.dp, color = cs.outlineVariant.copy(alpha = 0.5f))
                         val clearInt = remember { MutableInteractionSource() }
-                        TextButton({ confirmClear = active }, Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).hiPressScale(clearInt), enabled = !uiState.isBusy, shape = HiShapeTokens.Small, colors = ButtonDefaults.textButtonColors(contentColor = cs.error), interactionSource = clearInt) {
-                            if (uiState.isClearingCredentials) HiLoadingSpinner(Modifier.size(18.dp), strokeWidth = 2.dp, color = cs.error) else Text(stringResource(R.string.settings_account_clear))
+                        TextButton(
+                            { confirmClear = active }, Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).hiPressScale(clearInt),
+                            enabled = !uiState.isBusy, shape = HiShapeTokens.Medium,
+                            colors = ButtonDefaults.textButtonColors(contentColor = cs.error),
+                            interactionSource = clearInt, contentPadding = PaddingValues(horizontal = 14.dp),
+                        ) {
+                            if (uiState.isClearingCredentials) HiLoadingSpinner(Modifier.size(18.dp), strokeWidth = 2.dp, color = cs.error) else Text(stringResource(R.string.settings_account_clear), Modifier.fillMaxWidth())
                         }
                     }
                 }
@@ -249,7 +280,7 @@ fun AccountManagementContent(
             onDismissRequest = { if (!uiState.isBusy) confirmClear = null }, shape = HiShapeTokens.Large,
             title = { Text(stringResource(R.string.settings_account_clear_confirm_title, target.username)) },
             dismissButton = { TextButton({ confirmClear = null }, Modifier.defaultMinSize(48.dp, 48.dp), enabled = !uiState.isBusy) { Text(stringResource(R.string.settings_action_cancel)) } },
-            confirmButton = { TextButton({ confirmClear = null; onClearCredentials(target.uid) }, Modifier.defaultMinSize(48.dp, 48.dp), enabled = !uiState.isBusy, colors = ButtonDefaults.textButtonColors(contentColor = cs.error)) { Text(stringResource(R.string.settings_account_clear_confirm_action)) } },
+            confirmButton = { TextButton({ confirmClear = null; onClearCredentials(target.uid) }, Modifier.defaultMinSize(48.dp, 48.dp), enabled = !uiState.isBusy, colors = ButtonDefaults.textButtonColors(contentColor = cs.error)) { Text(stringResource(R.string.settings_account_clear_confirm_action), fontWeight = FontWeight.SemiBold) } },
         )
     }
 
@@ -258,7 +289,7 @@ fun AccountManagementContent(
             onDismissRequest = { if (!uiState.isBusy) confirmRemoveSaved = null }, shape = HiShapeTokens.Large,
             title = { Text(stringResource(R.string.settings_account_remove_confirm_title, target.username)) },
             dismissButton = { TextButton({ confirmRemoveSaved = null }, Modifier.defaultMinSize(48.dp, 48.dp), enabled = !uiState.isBusy) { Text(stringResource(R.string.settings_action_cancel)) } },
-            confirmButton = { TextButton({ confirmRemoveSaved = null; onRemoveSavedAccount(target) }, Modifier.defaultMinSize(48.dp, 48.dp), enabled = !uiState.isBusy, colors = ButtonDefaults.textButtonColors(contentColor = cs.error)) { Text(stringResource(R.string.settings_account_clear_confirm_action)) } },
+            confirmButton = { TextButton({ confirmRemoveSaved = null; onRemoveSavedAccount(target) }, Modifier.defaultMinSize(48.dp, 48.dp), enabled = !uiState.isBusy, colors = ButtonDefaults.textButtonColors(contentColor = cs.error)) { Text(stringResource(R.string.settings_account_clear_confirm_action), fontWeight = FontWeight.SemiBold) } },
         )
     }
 }

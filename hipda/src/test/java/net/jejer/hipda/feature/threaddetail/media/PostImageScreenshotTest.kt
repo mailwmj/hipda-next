@@ -47,8 +47,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * 帖子图片渲染 6 张 Roborazzi 截图基线（前缀 `thread_image_`，对齐 E2b 验收项 4）：
- * `411`/`749`/`1280dp` × 浅/深，同屏覆盖默认占位态、已加载态、失败重试态与省流点击加载态。
+ * 帖子图片渲染 Roborazzi 截图基线（前缀 `thread_image_`，对齐 E2b 验收项 4）：
+ * `411`/`749`/`1280dp` × 浅/深和 `411dp` 纯黑，同屏覆盖默认占位态、已加载态、失败重试态与省流点击加载态。
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -103,7 +103,11 @@ class PostImageScreenshotTest {
     @Config(qualifiers = FeatureScreenshotQualifiers.TABLET_1280_800)
     fun thread_image_w1280_dark() = captureGallery("thread_image_w1280_dark", HiThemeMode.DARK)
 
-    private fun captureGallery(name: String, themeMode: HiThemeMode) {
+    @Test
+    @Config(qualifiers = FeatureScreenshotQualifiers.PHONE_411_891)
+    fun thread_image_w411_oled_pure_black() = captureGallery("thread_image_w411_oled_pure_black", HiThemeMode.DARK, pureBlack = true)
+
+    private fun captureGallery(name: String, themeMode: HiThemeMode, pureBlack: Boolean = false) {
         val isDark = themeMode == HiThemeMode.DARK
         val holdPlaceholder = CompletableDeferred<Unit>()
         val loader = OfflineTestImageLoader { request ->
@@ -129,6 +133,7 @@ class PostImageScreenshotTest {
             CompositionLocalProvider(LocalHiImageLoader provides loader) {
                 HiTheme(
                     themeMode = themeMode,
+                    pureBlack = pureBlack,
                     seed = HiColorPresets.Brand.toSeed(),
                     motionDurationScale = staticScale,
                 ) {

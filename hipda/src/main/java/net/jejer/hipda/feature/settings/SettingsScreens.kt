@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.List
 import androidx.compose.material.icons.rounded.*
@@ -51,13 +50,14 @@ import net.jejer.hipda.ui.designsystem.feedback.hiListItemPressIndication
 import net.jejer.hipda.ui.designsystem.feedback.hiPressScale
 import net.jejer.hipda.ui.designsystem.motion.*
 import net.jejer.hipda.ui.designsystem.state.HiLoadingSpinner
+import net.jejer.hipda.ui.designsystem.topbar.HiSolidTopBar
 import net.jejer.hipda.ui.shell.ForumMetadata
 import net.jejer.hipda.ui.shell.ForumMetadataRegistry
 
 private enum class SettingsSubPage { ManageForums, Blacklist }
 private enum class SettingsDialogKind { TailText, TailUrl, ForumServer, CacheLimit, QuietBegin, QuietEnd, ErrorLogs }
 
-/** 纯色设置顶栏（零毛玻璃，`surface -> surfaceContainer` 随滚渐变）。 */
+/** 纯色设置顶栏（委托设计系统统一 [HiSolidTopBar]，零毛玻璃，静止无底线、滚动后 0.5dp 底线淡入）。 */
 @Composable
 internal fun SettingsSolidTopBar(
     title: String,
@@ -65,23 +65,15 @@ internal fun SettingsSolidTopBar(
     showBack: Boolean,
     onBack: (() -> Unit)?,
     modifier: Modifier = Modifier,
-) {
-    val cs = MaterialTheme.colorScheme
-    val bgColor by animateColorAsState(if (scrolled) cs.surfaceContainer else cs.surface, HiMotion.effectsDefault(), label = "SettingsTopBarColor")
-    Column(modifier.fillMaxWidth().background(bgColor)) {
-        Spacer(Modifier.windowInsetsTopHeight(WindowInsets.hiTopSafeBar))
-        Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = if (showBack) 4.dp else 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (showBack && onBack != null) {
-                val interaction = remember { MutableInteractionSource() }
-                IconButton(onBack, Modifier.defaultMinSize(48.dp, 48.dp).hiPressScale(interaction), interactionSource = interaction) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.common_action_back), tint = cs.onSurface)
-                }
-            }
-            Text(title, style = MaterialTheme.typography.titleLarge, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(horizontal = if (showBack) 4.dp else 0.dp).semantics { heading() })
-        }
-        HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.6f), thickness = 0.5.dp)
-    }
-}
+) = HiSolidTopBar(
+    title = title,
+    isScrolled = scrolled,
+    modifier = modifier,
+    showBack = showBack,
+    onBack = onBack,
+    titleHorizontalPadding = if (showBack && onBack != null) 4.dp else 0.dp,
+    endPadding = if (showBack && onBack != null) 4.dp else 16.dp,
+)
 
 @Composable
 internal fun HiExpandableSection(visible: Boolean, content: @Composable () -> Unit) {
@@ -319,13 +311,13 @@ fun SettingsDetailPane(
     fun showContentSnackbar(msg: String) { scope.launch { snackbar.show(msg, PaneSnackbarTarget.ContentArea) } }
     fun withLogs(onNonEmpty: (String) -> Unit) = viewModel.loadErrorLogs { safe -> if (safe.isBlank()) showContentSnackbar(logsEmptyMsg) else onNonEmpty(safe) }
 
-    Column(modifier.fillMaxSize().background(bgColor)) {
+    Column(modifier.fillMaxSize().background(bgColor), horizontalAlignment = Alignment.CenterHorizontally) {
         SettingsSolidTopBar(settingsGroupTitle(group), scrolled, showBack, onBack)
         AnimatedContent(
             targetState = group,
             transitionSpec = { (hiFadeIn() togetherWith hiFadeOut()).using(null) },
             label = "SettingsGroupDetail",
-            modifier = Modifier.weight(1f).fillMaxWidth(),
+            modifier = Modifier.weight(1f).widthIn(max = 680.dp).fillMaxWidth(),
         ) { targetGroup ->
             LazyColumn(
                 state = groupListStates.getValue(targetGroup),
@@ -462,7 +454,6 @@ private fun NotificationPermissionDeniedBanner(onOpenSettings: () -> Unit) {
     Surface(
         shape = HiShapeTokens.Medium,
         color = cs.surfaceContainerLow,
-        border = BorderStroke(0.5.dp, cs.outlineVariant),
         modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
     ) {
         Row(
@@ -531,7 +522,7 @@ private fun LazyListScope.aboutItems(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(R.string.settings_error_logs_view to onViewLogs, R.string.settings_error_logs_copy to onCopyLogs, R.string.settings_error_logs_share to onShareLogs).forEach { (resId, action) ->
                     val interaction = remember { MutableInteractionSource() }
-                    FilledTonalButton(action, Modifier.defaultMinSize(64.dp, 48.dp).hiPressScale(interaction), shape = HiShapeTokens.Small, interactionSource = interaction) { Text(stringResource(resId)) }
+                    TextButton(action, Modifier.defaultMinSize(64.dp, 48.dp).hiPressScale(interaction), interactionSource = interaction) { Text(stringResource(resId)) }
                 }
             }
         }
@@ -542,13 +533,7 @@ private fun LazyListScope.aboutItems(
 private fun <T> SegmentedSettingBlock(title: String, options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            options.forEachIndexed { idx, (value, label) ->
-                SegmentedButton(value == selected, { onSelect(value) }, SegmentedButtonDefaults.itemShape(idx, options.size), Modifier.defaultMinSize(minHeight = 48.dp)) {
-                    Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-        }
+        HiSegmentedControl(options.map { it.second }, options.indexOfFirst { it.first == selected }) { onSelect(options[it].first) }
     }
 }
 
@@ -558,17 +543,14 @@ private fun ThemeSeedSelectorBlock(selectedSeed: String, isDynamicColorSupported
     Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(stringResource(R.string.settings_theme_color_title), style = MaterialTheme.typography.titleMedium, color = cs.onSurface, modifier = Modifier.padding(horizontal = 16.dp))
         if (isDynamicColorSupported) {
-            val interaction = remember { MutableInteractionSource() }
-            FilterChip(
-                selected = selectedSeed.equals(AppSettings.THEME_SEED_WALLPAPER, ignoreCase = true),
-                onClick = { onSelectSeed(AppSettings.THEME_SEED_WALLPAPER) },
-                label = { Text(stringResource(R.string.settings_theme_color_wallpaper)) },
-                interactionSource = interaction,
-                modifier = Modifier.padding(horizontal = 16.dp).defaultMinSize(minHeight = 48.dp).hiPressScale(interaction),
-            )
+            SwitchSettingRow(
+                stringResource(R.string.settings_theme_color_wallpaper),
+                summary = null,
+                checked = selectedSeed.equals(AppSettings.THEME_SEED_WALLPAPER, ignoreCase = true),
+            ) { checked -> onSelectSeed(if (checked) AppSettings.THEME_SEED_WALLPAPER else HiColorPresets.Brand.id) }
         }
-        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(HiColorPresets.ALL, key = { it.id }) { preset ->
+        FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            HiColorPresets.ALL.forEach { preset ->
                 val isSelected = selectedSeed == preset.id
                 val interaction = remember { MutableInteractionSource() }
                 Box(
@@ -601,19 +583,13 @@ private fun FontSizeSettingBlock(fontStep: Int, lineSpacing: LineSpacing, onSele
             Text(stringResource(R.string.settings_font_size_title), style = MaterialTheme.typography.titleMedium, color = cs.onSurface, modifier = Modifier.weight(1f))
             Text("${stepEnum.baseSp.toInt()}sp", style = MaterialTheme.typography.labelLarge, color = cs.primary)
         }
-        Surface(Modifier.fillMaxWidth(), shape = HiShapeTokens.Medium, color = cs.surfaceContainerLow, border = BorderStroke(0.5.dp, cs.outlineVariant)) {
+        Surface(Modifier.fillMaxWidth(), shape = HiShapeTokens.Medium, color = cs.surfaceContainerLow) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(stringResource(R.string.settings_font_preview_title), style = previewTokens.threadTitle, color = cs.onSurface)
                 Text(stringResource(R.string.settings_font_preview_body), style = previewTokens.postBody, color = cs.onSurfaceVariant)
             }
         }
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            HiFontSizeStep.entries.forEachIndexed { idx, step ->
-                SegmentedButton(idx == fontStep.coerceIn(AppSettings.MIN_FONT_STEP, AppSettings.MAX_FONT_STEP), { onSelectStep(idx) }, SegmentedButtonDefaults.itemShape(idx, HiFontSizeStep.entries.size), Modifier.defaultMinSize(minHeight = 48.dp)) {
-                    Text("${step.baseSp.toInt()}", maxLines = 1)
-                }
-            }
-        }
+        HiSegmentedControl(HiFontSizeStep.entries.map { it.baseSp.toInt().toString() }, stepEnum.ordinal, onSelect = onSelectStep)
     }
 }
 
@@ -774,14 +750,14 @@ private fun TextInputDialog(title: String, initialValue: String, validator: (Str
     var err by rememberSaveable(title) { mutableStateOf<String?>(null) }
     AlertDialog(
         onDismissRequest = onDismiss, shape = HiShapeTokens.Large,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
         properties = DialogProperties(usePlatformDefaultWidth = false),
         modifier = Modifier.padding(horizontal = 24.dp).widthIn(min = 280.dp, max = 480.dp),
         title = { Text(title) },
         text = {
-            OutlinedTextField(
-                value = text, onValueChange = { text = it; err = null }, singleLine = true, isError = err != null,
-                supportingText = err?.let { msg -> { Text(msg, color = MaterialTheme.colorScheme.error) } },
-                modifier = Modifier.fillMaxWidth(),
+            HiFilledTextField(
+                value = text, onValueChange = { text = it; err = null }, singleLine = true, inModal = true, errorText = err,
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = title },
             )
         },
         dismissButton = { TextButton(onDismiss, Modifier.defaultMinSize(48.dp, 48.dp)) { Text(stringResource(R.string.settings_action_cancel)) } },

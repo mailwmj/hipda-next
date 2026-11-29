@@ -6,13 +6,13 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.painter.Painter
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.res.stringResource
@@ -36,9 +36,13 @@ import kotlinx.coroutines.withContext
 import net.jejer.hipda.R
 import net.jejer.hipda.data.network.access.AccessPriority
 import net.jejer.hipda.feature.common.*
+import net.jejer.hipda.feature.mine.ListLoadMoreButton
+import net.jejer.hipda.feature.mine.MineThreadDivider
+import net.jejer.hipda.feature.mine.MineThreadRow
+import net.jejer.hipda.ui.designsystem.HI_HIGHLIGHTER_TAB_ROW_HEIGHT
+import net.jejer.hipda.ui.designsystem.HiHighlighterTab
 import net.jejer.hipda.ui.designsystem.HiShapeTokens
 import net.jejer.hipda.ui.designsystem.HiTheme
-import net.jejer.hipda.ui.designsystem.feedback.hiListItemPressIndication
 import net.jejer.hipda.ui.designsystem.feedback.hiPressScale
 import net.jejer.hipda.ui.designsystem.motion.hiFadeIn
 import net.jejer.hipda.ui.designsystem.motion.hiFadeOut
@@ -106,7 +110,6 @@ internal suspend fun evictProfileAvatarCache(imageLoader: ImageLoader, avatarUrl
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UserProfileScreenContent(
     uiState: UserProfileUiState,
@@ -144,7 +147,7 @@ fun UserProfileScreenContent(
     val scrollToTop = rememberHiScrollToTopAction(activeListState)
     val title = uiState.displayUsername.ifBlank { stringResource(R.string.profile_uid_format, uiState.uid) }
 
-    Column(modifier.fillMaxSize().background(cs.surface)) {
+    Column(modifier.fillMaxSize().background(cs.surface), horizontalAlignment = Alignment.CenterHorizontally) {
         HiSolidTopBar(
             title = title,
             isScrolled = scrolled,
@@ -155,11 +158,14 @@ fun UserProfileScreenContent(
             endPadding = if (showBack) 4.dp else 16.dp,
         )
         ProfileFixedHeader(uiState, onOpenSms, onToggleBlacklist, showMessage)
-        PrimaryTabRow(if (uiState.selectedTab == UserProfileTab.Info) 0 else 1, containerColor = cs.surface, contentColor = cs.primary) {
-            Tab(uiState.selectedTab == UserProfileTab.Info, { onSelectTab(UserProfileTab.Info) }, Modifier.defaultMinSize(minHeight = 48.dp), text = { Text(stringResource(R.string.profile_tab_info)) })
-            Tab(uiState.selectedTab == UserProfileTab.Threads, { onSelectTab(UserProfileTab.Threads) }, Modifier.defaultMinSize(minHeight = 48.dp), text = { Text(stringResource(R.string.profile_tab_threads)) })
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = HI_HIGHLIGHTER_TAB_ROW_HEIGHT).selectableGroup(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            HiHighlighterTab(stringResource(R.string.profile_tab_info), uiState.selectedTab == UserProfileTab.Info, { onSelectTab(UserProfileTab.Info) }, Modifier.weight(1f))
+            HiHighlighterTab(stringResource(R.string.profile_tab_threads), uiState.selectedTab == UserProfileTab.Threads, { onSelectTab(UserProfileTab.Threads) }, Modifier.weight(1f))
         }
-        AnimatedContent(uiState.selectedTab, Modifier.weight(1f).fillMaxWidth(), transitionSpec = { (hiFadeIn() togetherWith hiFadeOut()).using(null) }, label = "UserProfileTabContent") { tab ->
+        AnimatedContent(uiState.selectedTab, Modifier.weight(1f).widthIn(max = 680.dp).fillMaxWidth(), transitionSpec = { (hiFadeIn() togetherWith hiFadeOut()).using(null) }, label = "UserProfileTabContent") { tab ->
             when (tab) {
                 UserProfileTab.Info -> ProfileInfoTab(uiState, infoListState, contentPadding, onRetryProfile, onOpenLogin, safeLinkOpener)
                 UserProfileTab.Threads -> ProfileThreadsTab(uiState, threadsListState, contentPadding, onRetryThreads, onLoadMoreThreads, onOpenThread, onOpenLogin)
@@ -190,7 +196,7 @@ private fun ProfileFixedHeader(
     var lastAvatarPainter by remember(safeAvatar) { mutableStateOf<Painter?>(null) }
     val avatarInt = remember { MutableInteractionSource() }
 
-    Column(Modifier.fillMaxWidth().background(cs.surface).padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.widthIn(max = 680.dp).fillMaxWidth().background(cs.surface).padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier
@@ -259,7 +265,14 @@ private fun ProfileFixedHeader(
             val smsInt = remember { MutableInteractionSource() }
             FilledTonalButton(onOpenSms, Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).hiPressScale(smsInt), shape = HiShapeTokens.Small, interactionSource = smsInt) { Text(stringResource(R.string.profile_action_sms), maxLines = 1) }
             val blInt = remember { MutableInteractionSource() }
-            OutlinedButton(onToggleBlacklist, Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).hiPressScale(blInt), enabled = !uiState.isBlacklistMutating && uiState.displayUsername.isNotBlank(), shape = HiShapeTokens.Small, interactionSource = blInt) {
+            FilledTonalButton(
+                onToggleBlacklist,
+                Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).hiPressScale(blInt),
+                enabled = !uiState.isBlacklistMutating && uiState.displayUsername.isNotBlank(),
+                shape = HiShapeTokens.Full,
+                colors = ButtonDefaults.filledTonalButtonColors(containerColor = cs.surfaceContainerHigh, contentColor = cs.onSurface),
+                interactionSource = blInt,
+            ) {
                 if (uiState.isBlacklistMutating) HiLoadingSpinner(Modifier.size(18.dp), strokeWidth = 2.dp)
                 else Text(stringResource(if (uiState.isBlocked) R.string.profile_action_remove_blacklist else R.string.profile_action_add_blacklist), maxLines = 1)
             }
@@ -280,7 +293,7 @@ private fun ProfileInfoTab(uiState: UserProfileUiState, listState: LazyListState
         val imageLoader = currentHiImageLoader()
         LazyColumn(state = listState, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = contentPadding.calculateBottomPadding() + 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxSize()) {
             itemsIndexed(parsed.sections, key = { idx, it -> "${idx}:${it.title.orEmpty()}" }) { _, section ->
-                Surface(Modifier.fillMaxWidth(), shape = HiShapeTokens.Medium, color = cs.surfaceContainerLow, border = BorderStroke(0.5.dp, cs.outlineVariant)) {
+                Surface(Modifier.fillMaxWidth(), shape = HiShapeTokens.Medium, color = cs.surfaceContainerLow) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         section.title?.takeIf(String::isNotBlank)?.let { Text(it, style = MaterialTheme.typography.titleSmall, color = cs.primary, modifier = Modifier.semantics { heading() }) }
                         section.lines.forEach { line ->
@@ -299,58 +312,47 @@ private fun ProfileInfoTab(uiState: UserProfileUiState, listState: LazyListState
 
 @Composable
 private fun ProfileThreadsTab(uiState: UserProfileUiState, listState: LazyListState, contentPadding: PaddingValues, onRetry: (AccessPriority) -> Unit, onLoadMore: () -> Unit, onOpenThread: (ThreadNavArgs) -> Unit, onOpenLogin: () -> Unit) {
-    val cs = MaterialTheme.colorScheme
     HiContentState(
         state = uiState.threadsLoadState, modifier = Modifier.fillMaxSize(),
         skeleton = { Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) { repeat(4) { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { HiSkeletonBlock(260.dp, 18.dp); HiSkeletonBlock(140.dp, 14.dp) } } } },
         empty = { HiEmptyState(stringResource(R.string.profile_empty_threads)) },
         error = { err -> HiErrorState(stringResource(uiState.threadsError?.messageRes ?: R.string.common_error_load_failed), action = uiState.threadsError?.toStateAction(onRetry, onOpenLogin), details = err.details) },
     ) { items ->
-        val shouldLoadMore by remember(listState, uiState.hasNextThreadsPage, uiState.isLoadingNextThreadsPage, uiState.nextThreadsPageFailed) {
+        val latestOnLoadMore by rememberUpdatedState(onLoadMore)
+        val shouldLoadMore by remember(listState, uiState.hasNextThreadsPage, uiState.isLoadingNextThreadsPage, uiState.nextThreadsPageFailed, uiState.autoLoadMoreThreadsPaused) {
             derivedStateOf {
                 val total = listState.layoutInfo.totalItemsCount
                 val last = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
-                uiState.hasNextThreadsPage && !uiState.isLoadingNextThreadsPage && !uiState.nextThreadsPageFailed && total > 0 && last >= total - 3
+                uiState.hasNextThreadsPage && !uiState.isLoadingNextThreadsPage && !uiState.nextThreadsPageFailed && !uiState.autoLoadMoreThreadsPaused && total > 0 && last >= total - 3
             }
         }
-        LaunchedEffect(shouldLoadMore) { if (shouldLoadMore) onLoadMore() }
+        LaunchedEffect(shouldLoadMore) { if (shouldLoadMore) latestOnLoadMore() }
 
-        val haptics = LocalHapticFeedback.current
         val openLastPageLabel = stringResource(R.string.common_action_open_last_page)
         LazyColumn(state = listState, contentPadding = PaddingValues(top = 4.dp, bottom = contentPadding.calculateBottomPadding() + 24.dp), modifier = Modifier.fillMaxSize()) {
             itemsIndexed(items, key = { idx, it -> "${idx}:${it.tid.orEmpty()}:${it.pid.orEmpty()}" }) { _, item ->
                 val tid = item.tid?.trim().orEmpty()
                 val navArgs = ThreadNavArgs(tid, item.title, forumName = item.forumName, author = item.author ?: uiState.displayUsername.ifBlank { null }, targetPid = item.pid)
-                Column(
-                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 64.dp)
-                        .combinedClickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = hiListItemPressIndication(),
-                            enabled = tid.isNotEmpty(),
-                            onClick = { onOpenThread(navArgs) },
-                            onLongClickLabel = openLastPageLabel,
-                            onLongClick = {
-                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onOpenThread(navArgs.copy(openLastPage = true))
-                            },
-                        )
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                MineThreadRow(
+                    title = item.title,
+                    forumName = item.forumName,
+                    author = navArgs.author,
+                    time = item.time,
+                    enabled = tid.isNotEmpty(),
+                    onLongClickLabel = openLastPageLabel,
+                    onLongClick = { onOpenThread(navArgs.copy(openLastPage = true)) },
                 ) {
-                    Text(item.title, style = HiTheme.typography.threadTitle, color = cs.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    val meta = listOfNotNull(item.forumName?.trim()?.takeIf(String::isNotEmpty), item.time?.trim()?.takeIf(String::isNotEmpty)).joinToString(" · ")
-                    if (meta.isNotEmpty()) Text(meta, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1)
+                    onOpenThread(navArgs)
                 }
-                HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.45f), thickness = 0.5.dp)
+                MineThreadDivider()
             }
             item("threads_footer") {
-                val footer = when {
-                    uiState.isLoadingNextThreadsPage -> HiFooterState.Loading
-                    uiState.nextThreadsPageFailed -> HiFooterState.Failed(onLoadMore)
-                    !uiState.hasNextThreadsPage -> HiFooterState.End
-                    else -> null
+                when {
+                    uiState.isLoadingNextThreadsPage -> HiListFooter(HiFooterState.Loading)
+                    uiState.nextThreadsPageFailed -> HiListFooter(HiFooterState.Failed(latestOnLoadMore))
+                    uiState.autoLoadMoreThreadsPaused && uiState.hasNextThreadsPage -> ListLoadMoreButton(latestOnLoadMore)
+                    !uiState.hasNextThreadsPage -> HiListFooter(HiFooterState.End)
                 }
-                if (footer != null) HiListFooter(footer)
             }
         }
     }

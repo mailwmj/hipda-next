@@ -21,6 +21,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
@@ -67,6 +68,7 @@ import net.jejer.hipda.data.settings.LineSpacing
 import net.jejer.hipda.data.settings.PaneSplit
 import net.jejer.hipda.data.settings.SettingsRepository
 import net.jejer.hipda.data.settings.ThemeMode
+import net.jejer.hipda.data.threadlist.ThreadListBackfillStopReason
 import net.jejer.hipda.data.threadlist.ThreadListBatchResult
 import net.jejer.hipda.data.threadlist.ThreadListError
 import net.jejer.hipda.data.threadlist.ThreadListItem
@@ -817,6 +819,8 @@ class ForumListBehaviorTest {
         composeRule.waitForIdle()
 
         assertEquals("滚至底部应自动触发 1 次 loadMore", 1, harness.loadMoreCalls.get())
+        // 自动续载失败后，原本空白的页尾出现 48dp 的重试行。
+        composeRule.runOnIdle { lazyState.requestScrollToItem(harness.viewModel.uiState.value.items.size) }
         composeRule.onNodeWithText("加载失败，点击重试").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
 
@@ -825,6 +829,126 @@ class ForumListBehaviorTest {
         composeRule.runOnIdle { lazyState.requestScrollToItem(harness.viewModel.uiState.value.items.size) }
         composeRule.waitForIdle()
         composeRule.onNodeWithText("没有更多了").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun forumPane_autoLoadsShortFirstPageWithoutScrolling() {
+        val harness = UiHarness(initialItemCount = 1)
+        composeRule.setContent {
+            HiTheme(HiThemeMode.LIGHT, seed = HiColorPresets.Brand.toSeed()) {
+                ForumPane(
+                    source = ForumListSource.Forum(2),
+                    chromeSpec = ForumChromeSpec(showForumTabs = true, useGlassTopBar = true),
+                    selectedTid = null,
+                    onSelectSource = {},
+                    onOpenThread = {},
+                    onOpenLogin = {},
+                    viewModel = harness.viewModel,
+                )
+            }
+        }
+        composeRule.onNodeWithText("论坛列表测试帖 1").assertIsDisplayed()
+        composeRule.onNodeWithText("第二页续载帖子 1").assertIsDisplayed()
+        composeRule.onNodeWithText("没有更多了").assertIsDisplayed()
+        composeRule.onNodeWithText("加载更多").assertDoesNotExist()
+        assertEquals(1, harness.loadMoreCalls.get())
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun forumPane_safetyLimitReached_pausesShortListAutoLoad_resumesOnButtonAndClearsPauseWhileLoading() {
+        val harness = UiHarness(
+            initialItemCount = 2,
+            stopReason = ThreadListBackfillStopReason.SAFETY_LIMIT_REACHED,
+            totalBatches = 4,
+            itemsPerLoadMore = 2,
+        )
+        composeRule.setContent {
+            HiTheme(HiThemeMode.LIGHT, seed = HiColorPresets.Brand.toSeed()) {
+                ForumPane(
+                    source = ForumListSource.Forum(2),
+                    chromeSpec = ForumChromeSpec(showForumTabs = true, useGlassTopBar = true),
+                    selectedTid = null,
+                    onSelectSource = {},
+                    onOpenThread = {},
+                    onOpenLogin = {},
+                    viewModel = harness.viewModel,
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // 首屏仅 2 条（不足一屏）但命中 SAFETY_LIMIT_REACHED：必须暂停自动续载，仅发首屏 1 批，不连发第 2 批
+        composeRule.onNodeWithText("论坛列表测试帖 1").assertIsDisplayed()
+        composeRule.onNodeWithText("论坛列表测试帖 2").assertIsDisplayed()
+        assertEquals("首屏命中安全上限后仅允许 1 批初始请求", 1, harness.refreshQueries.size)
+        assertEquals("命中 SAFETY_LIMIT_REACHED 后不足一屏不得自动连发第 2 批", 0, harness.loadMoreCalls.get())
+        assertTrue("ForumUiState 应标记自动续载暂停", harness.viewModel.uiState.value.autoLoadMorePaused)
+        composeRule.onNodeWithText("加载更多").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+
+        // 点击页尾「加载更多」发起第 2 批：新批次进行中必须立即清除暂停态并显示加载中页尾
+        val batch2Gate = CompletableDeferred<Unit>()
+        harness.holdNextLoadMore = batch2Gate
+        composeRule.onNodeWithText("加载更多").performClick()
+        composeRule.waitForIdle()
+
+        assertEquals("点页尾按钮应发起第 2 批续载", 1, harness.loadMoreCalls.get())
+        assertFalse("新一批开始后必须清除自动续载暂停标记", harness.viewModel.uiState.value.autoLoadMorePaused)
+        composeRule.onNodeWithText("加载更多").assertDoesNotExist()
+        composeRule.onNodeWithText("正在加载…").assertIsDisplayed()
+
+        // 第 2 批结束后仍命中 SAFETY_LIMIT_REACHED 且仅 4 条（不足一屏）：再次暂停，不得自动连发第 3 批
+        batch2Gate.complete(Unit)
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("第 2 批可见帖 2").assertIsDisplayed()
+        assertEquals("第 2 批再次命中 SAFETY_LIMIT_REACHED 后不得自动连发第 3 批", 1, harness.loadMoreCalls.get())
+        assertTrue(harness.viewModel.uiState.value.autoLoadMorePaused)
+        composeRule.onNodeWithText("加载更多").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun forumPane_safetyLimitReached_manualScrollToBottomTriggersNextBatch_withoutLoopingAtBottom() {
+        val harness = UiHarness(
+            initialItemCount = 18,
+            stopReason = ThreadListBackfillStopReason.SAFETY_LIMIT_REACHED,
+            totalBatches = 4,
+            itemsPerLoadMore = 0,
+        )
+        lateinit var lazyState: LazyListState
+        composeRule.setContent {
+            lazyState = rememberLazyListState()
+            HiTheme(HiThemeMode.LIGHT, seed = HiColorPresets.Brand.toSeed()) {
+                ForumPane(
+                    source = ForumListSource.Forum(2),
+                    chromeSpec = ForumChromeSpec(showForumTabs = true, useGlassTopBar = true),
+                    selectedTid = null,
+                    onSelectSource = {},
+                    onOpenThread = {},
+                    onOpenLogin = {},
+                    listState = lazyState,
+                    viewModel = harness.viewModel,
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        assertEquals("首屏位于顶部且暂停时不得自动续载", 0, harness.loadMoreCalls.get())
+        assertTrue(harness.viewModel.uiState.value.autoLoadMorePaused)
+
+        // 用户手动往下滚到底部（非顶部且接近末尾）：必须触发第 2 批
+        composeRule.runOnIdle { lazyState.requestScrollToItem(harness.viewModel.uiState.value.items.size) }
+        composeRule.waitForIdle()
+
+        assertEquals("手动滚到底部必须触发第 2 批续载", 1, harness.loadMoreCalls.get())
+        // 第 2 批返回 0 条新可见帖且仍为 SAFETY_LIMIT_REACHED：停留在底部时不得继续连发第 3 批
+        assertTrue(harness.viewModel.uiState.value.autoLoadMorePaused)
+        composeRule.onNodeWithText("加载更多").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+
+        assertEquals("再次点页尾「加载更多」应触发第 3 批", 2, harness.loadMoreCalls.get())
     }
 
     /** 闭合 V-E1 F1：无外层 Surface 提供 LocalContentColor 时，浅色 / 深色 / OLED 纯黑三种主题下骨架块相对背景均有明显色差（delta >= 12 且可见像素 > 1000）。 */
@@ -908,15 +1032,20 @@ class ForumListBehaviorTest {
 
     private class UiHarness(
         private val holdInitialRefresh: CompletableDeferred<Unit>? = null,
+        initialItemCount: Int = 30,
+        private val stopReason: ThreadListBackfillStopReason = ThreadListBackfillStopReason.TARGET_REACHED,
+        private val totalBatches: Int = 2,
+        private val itemsPerLoadMore: Int = 1,
     ) {
         val settingsFlow = MutableStateFlow(AppSettings())
         val loadMoreCalls = AtomicInteger(0)
         val refreshQueries = java.util.concurrent.CopyOnWriteArrayList<ThreadListQuery>()
         @Volatile var lastRefreshQuery: ThreadListQuery? = null
         @Volatile var failNextLoadMore: Boolean = false
+        @Volatile var holdNextLoadMore: CompletableDeferred<Unit>? = null
         private var pendingNewThreads = 0
         private val states = LinkedHashMap<ThreadListQuery, MutableStateFlow<ThreadListLoadState>>()
-        private var currentRaw = (1..30).map { idx ->
+        private var currentRaw = (1..initialItemCount).map { idx ->
             sampleSummary((1000 + idx).toString(), "论坛列表测试帖 $idx")
         }
 
@@ -950,23 +1079,38 @@ class ForumListBehaviorTest {
                     currentRaw
                 }
                 val items = rawForQuery.map { ThreadListItem(it, false) }
-                stateFor(query).value = ThreadListLoadState(query, items, 1, 2, true, 1, emptyMeta(), false)
-                return ThreadListBatchResult(query, query.sortByPostTime == true, rawForQuery, items, 1, 2, true, 1, emptyMeta())
+                val hasMore = 1 < totalBatches
+                stateFor(query).value = ThreadListLoadState(query, items, 1, totalBatches, hasMore, 1, emptyMeta(), false, stopReason = stopReason)
+                return ThreadListBatchResult(query, query.sortByPostTime == true, rawForQuery, items, 1, totalBatches, hasMore, 1, emptyMeta(), stopReason = stopReason)
             }
 
             override suspend fun loadMore(query: ThreadListQuery, minVisibleItems: Int, maxAutoBackfillPages: Int, priority: AccessPriority): ThreadListLoadResult {
                 val seq = loadMoreCalls.incrementAndGet()
+                holdNextLoadMore?.let { gate ->
+                    holdNextLoadMore = null
+                    stateFor(query).update { it.copy(isLoadingMore = true, error = null) }
+                    gate.await()
+                }
                 if (failNextLoadMore) {
                     failNextLoadMore = false
                     val err = ThreadListError.NetworkError("boom")
                     stateFor(query).update { it.copy(isLoadingMore = false, error = err) }
                     return err
                 }
-                val extra = listOf(sampleSummary((2000 + seq).toString(), "第二页续载帖子 $seq"))
+                val batchNo = seq + 1
+                val extra = if (itemsPerLoadMore == 1 && totalBatches == 2) {
+                    listOf(sampleSummary((2000 + seq).toString(), "第二页续载帖子 $seq"))
+                } else {
+                    (1..itemsPerLoadMore).map { idx ->
+                        sampleSummary((2000 + seq * 10 + idx).toString(), "第 $batchNo 批可见帖 $idx")
+                    }
+                }
                 currentRaw = (currentRaw + extra).distinctBy(ThreadSummary::tid)
                 val items = currentRaw.map { ThreadListItem(it, false) }
-                stateFor(query).value = ThreadListLoadState(query, items, 2, 2, false, 1, emptyMeta(), false, false, null)
-                return ThreadListBatchResult(query, query.sortByPostTime == true, extra, items, 2, 2, false, 1, emptyMeta())
+                val hasMore = batchNo < totalBatches
+                val batchStop = if (hasMore) stopReason else ThreadListBackfillStopReason.REACHED_LAST_PAGE
+                stateFor(query).value = ThreadListLoadState(query, items, batchNo, totalBatches, hasMore, 1, emptyMeta(), false, false, null, stopReason = batchStop)
+                return ThreadListBatchResult(query, query.sortByPostTime == true, extra, items, batchNo, totalBatches, hasMore, 1, emptyMeta(), stopReason = batchStop)
             }
 
             override fun observeThreadList(query: ThreadListQuery): Flow<ThreadListLoadState> = stateFor(query)

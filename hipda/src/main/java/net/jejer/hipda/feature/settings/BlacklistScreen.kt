@@ -6,9 +6,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -208,22 +209,28 @@ fun BlacklistScreenContent(
             empty = { HiEmptyState(stringResource(R.string.settings_blacklist_empty)) },
             error = { err -> HiErrorState(err.message, action = uiState.error?.toStateAction(onRetry, onOpenLogin), details = err.details) },
         ) { ordered ->
+            val lastVisible = ordered.lastOrNull { it in uiState.activeBlockedSet }
             LazyColumn(state = listState, contentPadding = PaddingValues(top = 8.dp, bottom = contentPadding.calculateBottomPadding() + 24.dp), modifier = Modifier.fillMaxSize()) {
                 items(ordered, key = { it }) { username ->
                     HiExpandableSection(username in uiState.activeBlockedSet) {
                         val isRemoving = username in uiState.removingUsernames
                         val interaction = remember { MutableInteractionSource() }
-                        Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = 64.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Box(Modifier.size(40.dp).clip(HiShapeTokens.Full).background(cs.secondaryContainer), Alignment.Center) {
-                                Text(username.trim().firstOrNull()?.uppercase() ?: "?", style = MaterialTheme.typography.titleSmall, color = cs.onSecondaryContainer)
+                        Column {
+                            Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = 64.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Box(Modifier.size(40.dp).clip(HiShapeTokens.Full).background(cs.secondaryContainer), Alignment.Center) {
+                                    Text(username.trim().firstOrNull()?.uppercase() ?: "?", style = MaterialTheme.typography.titleSmall, color = cs.onSecondaryContainer)
+                                }
+                                Text(username, style = MaterialTheme.typography.titleMedium, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                TextButton(
+                                    { onRemoveUser(username) },
+                                    Modifier.defaultMinSize(48.dp, 48.dp).hiPressScale(interaction).then(if (isRemoving) Modifier.semantics { contentDescription = removingCd } else Modifier),
+                                    enabled = !isRemoving, shape = HiShapeTokens.Small, interactionSource = interaction,
+                                ) {
+                                    if (isRemoving) HiLoadingSpinner(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(stringResource(R.string.settings_blacklist_remove), maxLines = 1)
+                                }
                             }
-                            Text(username, style = MaterialTheme.typography.titleMedium, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                            OutlinedButton(
-                                { onRemoveUser(username) },
-                                Modifier.defaultMinSize(104.dp, 48.dp).hiPressScale(interaction).then(if (isRemoving) Modifier.semantics { contentDescription = removingCd } else Modifier),
-                                enabled = !isRemoving, shape = HiShapeTokens.Small, interactionSource = interaction,
-                            ) {
-                                if (isRemoving) HiLoadingSpinner(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(stringResource(R.string.settings_blacklist_remove), maxLines = 1)
+                            if (username != lastVisible) {
+                                HorizontalDivider(Modifier.padding(start = 68.dp, end = 16.dp), thickness = 0.5.dp, color = cs.outlineVariant.copy(alpha = 0.5f))
                             }
                         }
                     }

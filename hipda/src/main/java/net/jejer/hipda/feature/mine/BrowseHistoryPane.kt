@@ -13,6 +13,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.time.LocalDate
 import kotlinx.coroutines.flow.collectLatest
 import net.jejer.hipda.R
 import net.jejer.hipda.feature.common.*
@@ -35,8 +36,11 @@ fun BrowseHistoryPane(
     LaunchedEffect(viewModel, snackbar, resources) {
         viewModel.snackbarEvents.collectLatest { ev ->
             if (ev is BrowseHistorySnackbarEvent.Deleted) {
-                snackbar.show(resources.getString(R.string.search_snackbar_deleted), PaneSnackbarTarget.ContentArea, resources.getString(R.string.feedback_action_undo)) { viewModel.undoDelete(ev.token.id) }
-                viewModel.expireUndo(ev.token.id)
+                try {
+                    snackbar.show(resources.getString(R.string.search_snackbar_deleted), PaneSnackbarTarget.ContentArea, resources.getString(R.string.feedback_action_undo)) { viewModel.undoDelete(ev.token.id) }
+                } finally {
+                    viewModel.expireUndo(ev.token.id)
+                }
             }
         }
     }
@@ -48,6 +52,7 @@ internal fun BrowseHistoryScreenContent(
     uiState: BrowseHistoryUiState, modifier: Modifier = Modifier, showBack: Boolean = false, onBack: (() -> Unit)? = null,
     contentPadding: PaddingValues = PaddingValues(0.dp), listState: LazyListState = rememberLazyListState(),
     vm: BrowseHistoryViewModel? = null, onOpenThread: (ThreadNavArgs) -> Unit = {},
+    referenceDate: LocalDate = LocalDate.now(),
 ) {
     val cs = MaterialTheme.colorScheme
     val title = stringResource(R.string.shell_sidebar_history)
@@ -80,6 +85,7 @@ internal fun BrowseHistoryScreenContent(
                                 forumName = item.forumName,
                                 author = item.author,
                                 time = formattedTime,
+                                referenceDate = referenceDate,
                                 dismissDesc = deleteDesc,
                                 onDismiss = { vm?.deleteItem(item) },
                                 onLongClickLabel = openLastPageLabel,
@@ -87,7 +93,7 @@ internal fun BrowseHistoryScreenContent(
                             ) {
                                 onOpenThread(navArgs)
                             }
-                            HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.5f), thickness = 0.5.dp)
+                            MineThreadDivider()
                         }
                     }
                 }

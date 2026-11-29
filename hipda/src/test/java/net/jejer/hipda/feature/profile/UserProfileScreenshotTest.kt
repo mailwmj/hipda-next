@@ -21,8 +21,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * E12 用户资料页 Roborazzi 截图基线（共 5 张）：
- * - `profile_w411_light`（资料）、`profile_w411_dark`（TA 的帖子）、`profile_w411_empty_threads`（空态）
+ * E12 用户资料页 Roborazzi 截图基线（共 6 张）：
+ * - `profile_w411_light`（资料）、`profile_w411_threads_light` / `profile_w411_dark`（TA 的帖子）、`profile_w411_empty_threads`（空态）
  * - `profile_w749_light`（资料）、`profile_w749_dark`（TA 的帖子）
  */
 @OptIn(ExperimentalTestApi::class)
@@ -48,9 +48,9 @@ class UserProfileScreenshotTest {
     )
 
     private val sampleThreads = listOf(
-        SearchItem("20001", null, "折叠屏三栏阅读体验分享与排版细节记录", null, "HiUser", "10000", null, "2026-11-25", "Geek Talks"),
-        SearchItem("20002", null, "近期电子纸设备对比评测（墨水屏向）", null, "HiUser", "10000", null, "2026-11-18", "E-INK"),
-        SearchItem("20003", null, "自用 Mechanical Keyboard 出给坛友", null, "HiUser", "10000", null, "2026-11-09", "Buy & Sell"),
+        SearchItem("20001", null, "折叠屏三栏阅读体验分享与排版细节记录", null, "HiUser", "10000", null, "2025-11-25 09:05", "Geek Talks"),
+        SearchItem("20002", null, "近期电子纸设备对比评测（墨水屏向）", null, "HiUser", "10000", null, "昨天", "E-INK"),
+        SearchItem("20003", null, "自用 Mechanical Keyboard 出给坛友", null, "HiUser", "10000", null, "2025-11-09", "Buy & Sell"),
     )
 
     @Test
@@ -59,6 +59,14 @@ class UserProfileScreenshotTest {
         name = "profile_w411_light",
         themeMode = HiThemeMode.LIGHT,
         uiState = sampleState(UserProfileTab.Info, HiLoadState.Content(sampleThreads)),
+    )
+
+    @Test
+    @Config(qualifiers = FeatureScreenshotQualifiers.PHONE_411_891)
+    fun profile_w411_threads_light() = captureProfile(
+        name = "profile_w411_threads_light",
+        themeMode = HiThemeMode.LIGHT,
+        uiState = sampleState(UserProfileTab.Threads, HiLoadState.Content(sampleThreads)),
     )
 
     @Test

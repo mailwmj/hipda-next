@@ -47,6 +47,7 @@ import net.jejer.hipda.ui.designsystem.motion.*
 import net.jejer.hipda.ui.designsystem.state.HiErrorState
 import net.jejer.hipda.ui.designsystem.state.HiLoadingSpinner
 import net.jejer.hipda.ui.designsystem.state.HiStateAction
+import net.jejer.hipda.ui.designsystem.topbar.hiTopBarScrolledDivider
 import net.jejer.hipda.ui.shell.ForumMetadata
 import net.jejer.hipda.ui.shell.ForumMetadataRegistry
 
@@ -235,7 +236,7 @@ internal fun FullEditorScreenContent(
                     EditOriginalStatusArea(uiState.isLoadingEditOriginal, uiState.editLoadError, viewModel::retryEditLoad, onOpenLogin, Modifier.weight(1f).fillMaxWidth())
                     return@Column
                 }
-                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scrollState)) {
+                Column(Modifier.weight(1f).fillMaxWidth().background(cs.surface).verticalScroll(scrollState)) {
                     if (!uiState.isLoggedIn) EditorGuestBanner(onOpenLogin)
                     AnimatedVisibility(uiState.showDraftRestoredBanner, enter = hiExpandVertically(expandFrom = Alignment.Top) + hiFadeIn(), exit = hiShrinkVertically(shrinkTowards = Alignment.Top) + hiFadeOut()) {
                         EditorDraftRestoredBanner(viewModel::clearRestoredDraft)
@@ -245,9 +246,9 @@ internal fun FullEditorScreenContent(
                     val pendingFocusRestore = focusTracker.pendingRestore
                     val fieldKeyboardOptions = if (suppressKeyboardOnFocus || emojiController.isEmojiModeActive) EmojiModeKeyboardOptions else KeyboardOptions.Default
                     if (uiState.isNewThread) {
-                        NewThreadMetaSection(uiState.selectedFid, uiState.availableForums, uiState.typeOptions, uiState.hasSelectableCategories, uiState.selectedTypeId, uiState.subject, uiState.bodySyncVersion, uiState.focusRequestVersion, consumedFocusVersionState, uiState.isLoggedIn, shouldFocusSubject, uiState.validationError, viewModel::selectForum, viewModel::selectCategory, viewModel::onSubjectChanged, onInputPress, showAutoFocusKeyboard, focusTracker, pendingFocusRestore, fieldKeyboardOptions)
+                        NewThreadMetaSection(uiState.selectedFid, uiState.availableForums, uiState.typeOptions, uiState.hasSelectableCategories, uiState.selectedTypeId, uiState.subject, uiState.bodySyncVersion, uiState.focusRequestVersion, consumedFocusVersionState, uiState.isLoggedIn, shouldFocusSubject, uiState.validationError, viewModel::selectForum, viewModel::selectCategory, viewModel::onSubjectChanged, onInputPress, showAutoFocusKeyboard, focusTracker, pendingFocusRestore, fieldKeyboardOptions, isModalCard)
                     } else if (uiState.isEditPost && uiState.showsEditSubjectField) {
-                        EditPostMetaSection(uiState.typeOptions, uiState.hasSelectableCategories, uiState.selectedTypeId, uiState.subject, uiState.bodySyncVersion, uiState.validationError, viewModel::selectCategory, viewModel::onSubjectChanged, onInputPress, focusTracker, pendingFocusRestore, fieldKeyboardOptions)
+                        EditPostMetaSection(uiState.typeOptions, uiState.hasSelectableCategories, uiState.selectedTypeId, uiState.subject, uiState.bodySyncVersion, uiState.validationError, viewModel::selectCategory, viewModel::onSubjectChanged, onInputPress, focusTracker, pendingFocusRestore, fieldKeyboardOptions, isModalCard)
                     }
                     ImageUploadStrip(uiState.uploads, uiState.insertedImageIds, uiState.uploadSummaryProgress, viewModel::onInsertUploadedImage, viewModel::retryUpload, viewModel::removeUpload)
                     EditorRichBodySection(uiState.body, uiState.bodySyncVersion, uiState.focusRequestVersion, consumedFocusVersionState, uiState.isLoggedIn, shouldFocusSubject, previewUriByImageId, visualBodyPlaceholder, bodyContentDescription, viewModel::onTextBlockChanged, viewModel::onTextBlockSelectionChanged, viewModel::onRemoveInlineImageBlock, viewModel::onBackspace, { activeBodyFocusRequester = it }, onInputPress, showAutoFocusKeyboard, focusTracker, pendingFocusRestore, fieldKeyboardOptions)
@@ -260,7 +261,7 @@ internal fun FullEditorScreenContent(
                 }
                 HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.6f), thickness = 0.5.dp)
                 FullEditorBottomToolbar(
-                    hasEmojiSlot, isEmojiPanelOpen,
+                    hasEmojiSlot, isEmojiPanelOpen, isModalCard,
                     if (isModalCard || bottomSlotHeightDp > 0.dp || isEmojiPanelOpen) 0.dp else navBarBottomDp,
                     launchImagePicker,
                 ) { if (hasEmojiSlot) emojiController.toggle() }
@@ -279,9 +280,8 @@ internal fun FullEditorScreenContent(
                 ) {
                     Surface(
                         modifier = Modifier.fillMaxWidth().fillMaxHeight().heightIn(max = 720.dp),
-                        shape = cardShape, color = cs.surface, contentColor = cs.onSurface, tonalElevation = 2.dp,
-                        border = BorderStroke(0.5.dp, cs.outlineVariant.copy(alpha = 0.5f)),
-                    ) { editorInterior(Modifier.fillMaxSize().background(cs.surface)) }
+                        shape = cardShape, color = cs.surfaceContainerHigh, shadowElevation = 6.dp,
+                    ) { editorInterior(Modifier.fillMaxSize()) }
                 }
             } else {
                 editorInterior(Modifier.weight(1f).fillMaxWidth().background(cs.surface))
@@ -358,10 +358,18 @@ private fun FullEditorTopBar(
     onBackClick: () -> Unit, onRestoreOriginalClick: () -> Unit, onSendClick: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
-    val barBg by animateColorAsState(if (isScrolled) cs.surfaceContainer else cs.surface, HiMotion.effectsDefault(), label = "FullEditorTopBarColor")
+    val barBg by animateColorAsState(
+        when {
+            isModalCard -> cs.surfaceContainerHigh
+            isScrolled -> cs.surfaceContainer
+            else -> cs.surface
+        },
+        HiMotion.effectsDefault(),
+        label = "FullEditorTopBarColor",
+    )
     val navIcon = if (isModalCard) Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack
     val navCd = stringResource(if (isModalCard) R.string.compose_action_close else R.string.common_action_back)
-    Column(Modifier.fillMaxWidth().background(barBg)) {
+    Column(Modifier.fillMaxWidth().background(barBg).hiTopBarScrolledDivider(isScrolled)) {
         if (!isModalCard) Spacer(Modifier.windowInsetsTopHeight(WindowInsets.hiTopSafeBar))
         HiCappedFontScale {
             Row(Modifier.fillMaxWidth().height(48.dp).padding(start = 4.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -387,7 +395,6 @@ private fun FullEditorTopBar(
                 EditorSendButton(isSubmitting, cooldownSeconds, canTapSend, hasSendableContent, onSendClick)
             }
         }
-        HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.6f), thickness = 0.5.dp)
     }
 }
 
@@ -397,68 +404,73 @@ private fun EditorSendButton(isSubmitting: Boolean, cooldownSeconds: Int, enable
 }
 
 @Composable
-private fun <K> EditorDropdownField(label: String, selectedLabel: String?, isError: Boolean, options: List<Pair<K, String>>, selectedKey: K?, onSelect: (K) -> Unit, modifier: Modifier = Modifier) {
+private fun <K> EditorDropdownField(label: String, selectedLabel: String?, errorText: String?, options: List<Pair<K, String>>, selectedKey: K?, onSelect: (K) -> Unit, inModal: Boolean, modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
     var expanded by remember { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
-    Box(modifier) {
-        Row(
-            Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).clip(HiShapeTokens.Small).background(cs.surfaceContainerLow)
-                .border(1.dp, if (isError) cs.error else cs.outlineVariant, HiShapeTokens.Small).hiPressScale(interaction)
-                .clickable(interaction, null, role = Role.DropdownList) { expanded = true }.padding(horizontal = 12.dp, vertical = 10.dp)
-                .semantics { contentDescription = if (selectedLabel != null) "$label: $selectedLabel" else label },
-            Arrangement.SpaceBetween, Alignment.CenterVertically,
-        ) {
-            Text(selectedLabel ?: label, style = MaterialTheme.typography.bodyMedium, color = if (selectedLabel != null) cs.onSurface else cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            Icon(Icons.Rounded.ArrowDropDown, null, tint = cs.onSurfaceVariant)
-        }
-        DropdownMenu(expanded, { expanded = false }, Modifier.background(cs.surfaceContainerHigh).heightIn(max = 320.dp)) {
-            options.forEach { (key, text) ->
-                DropdownMenuItem({ Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis) }, { expanded = false; onSelect(key) }, trailingIcon = if (key == selectedKey) ({ Icon(Icons.Rounded.Check, null, tint = cs.primary, modifier = Modifier.size(18.dp)) }) else null)
+    val accessibleDesc = selectedLabel?.trim()?.takeIf(String::isNotEmpty)?.let { "$label $it" } ?: label
+    Column(modifier) {
+        Box {
+            Row(
+                Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).clip(HiShapeTokens.Medium)
+                    .background(cs.hiFilledFieldColor(inModal, isError = errorText != null))
+                    .hiPressScale(interaction)
+                    .clickable(interaction, null, role = Role.DropdownList) { expanded = true }
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .semantics {
+                        contentDescription = accessibleDesc
+                        if (errorText != null) error(errorText)
+                    },
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(label, Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, softWrap = false)
+                Text(selectedLabel.orEmpty(), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, tint = cs.onSurfaceVariant)
+            }
+            DropdownMenu(expanded, { expanded = false }, Modifier.background(cs.surfaceContainerHigh).heightIn(max = 320.dp)) {
+                options.forEach { (key, text) ->
+                    DropdownMenuItem({ Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis) }, { expanded = false; onSelect(key) }, trailingIcon = if (key == selectedKey) ({ Icon(Icons.Rounded.Check, null, tint = cs.primary, modifier = Modifier.size(18.dp)) }) else null)
+                }
             }
         }
+        if (errorText != null) HiFilledFieldError(errorText, Modifier.padding(start = 12.dp, top = 4.dp, end = 12.dp))
     }
 }
 
 @Composable
-private fun NewThreadMetaSection(selectedFid: Int?, availableForums: List<ForumMetadata>, typeOptions: Map<String, String>, hasSelectableCategories: Boolean, selectedTypeId: String, subject: String, syncVersion: Long, focusRequestVersion: Long, consumedFocusVersionState: MutableLongState, isLoggedIn: Boolean, shouldFocusSubject: Boolean, validationError: FullEditorValidationError?, onSelectForum: (Int) -> Unit, onSelectCategory: (String) -> Unit, onSubjectChanged: (String) -> Unit, onInputPress: () -> Unit = {}, onShowKeyboard: () -> Unit = {}, focusTracker: EditorFocusTracker? = null, pendingFocusRestore: PendingFocusRestore? = null, keyboardOptions: KeyboardOptions = KeyboardOptions.Default) {
+private fun NewThreadMetaSection(selectedFid: Int?, availableForums: List<ForumMetadata>, typeOptions: Map<String, String>, hasSelectableCategories: Boolean, selectedTypeId: String, subject: String, syncVersion: Long, focusRequestVersion: Long, consumedFocusVersionState: MutableLongState, isLoggedIn: Boolean, shouldFocusSubject: Boolean, validationError: FullEditorValidationError?, onSelectForum: (Int) -> Unit, onSelectCategory: (String) -> Unit, onSubjectChanged: (String) -> Unit, onInputPress: () -> Unit = {}, onShowKeyboard: () -> Unit = {}, focusTracker: EditorFocusTracker? = null, pendingFocusRestore: PendingFocusRestore? = null, keyboardOptions: KeyboardOptions = KeyboardOptions.Default, inModal: Boolean = false) {
     val cs = MaterialTheme.colorScheme
     val forumOptions = remember(availableForums) { availableForums.map { it.fid to it.fullName } }
     val selectedForumName = selectedFid?.takeIf { it > 0 }?.let { ForumMetadataRegistry.resolve(it).fullName }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-            EditorDropdownField(stringResource(R.string.compose_field_forum), selectedForumName, validationError == FullEditorValidationError.SelectForum, forumOptions, selectedFid, onSelectForum, Modifier.weight(1f))
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.Top) {
+            EditorDropdownField(stringResource(R.string.compose_field_forum), selectedForumName, validationError?.takeIf { it == FullEditorValidationError.SelectForum }?.let { stringResource(it.messageRes) }, forumOptions, selectedFid, onSelectForum, inModal, Modifier.weight(1f))
             if (hasSelectableCategories) {
                 val catOptions = remember(typeOptions) { typeOptions.entries.filter { it.key.isNotBlank() && it.key != "0" }.map { it.key to it.value } }
-                EditorDropdownField(stringResource(R.string.compose_field_category), catOptions.firstOrNull { it.first == selectedTypeId }?.second, validationError == FullEditorValidationError.SelectCategory, catOptions, selectedTypeId, onSelectCategory, Modifier.weight(0.75f))
+                EditorDropdownField(stringResource(R.string.compose_field_category), catOptions.firstOrNull { it.first == selectedTypeId }?.second, validationError?.takeIf { it == FullEditorValidationError.SelectCategory }?.let { stringResource(it.messageRes) }, catOptions, selectedTypeId, onSelectCategory, inModal, Modifier.weight(1f))
             }
         }
-        if (validationError == FullEditorValidationError.SelectForum || validationError == FullEditorValidationError.SelectCategory) {
-            Text(stringResource(validationError.messageRes), style = MaterialTheme.typography.bodySmall, color = cs.error)
-        }
-        EditorSubjectField(subject, syncVersion, validationError, onSubjectChanged, onInputPress, focusRequestVersion, consumedFocusVersionState, isLoggedIn, shouldFocusSubject, onShowKeyboard, focusTracker, pendingFocusRestore, keyboardOptions)
+        EditorSubjectField(subject, syncVersion, validationError, onSubjectChanged, onInputPress, focusRequestVersion, consumedFocusVersionState, isLoggedIn, shouldFocusSubject, onShowKeyboard, focusTracker, pendingFocusRestore, keyboardOptions, inModal)
     }
     HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.5f), thickness = 0.5.dp)
 }
 
 @Composable
-private fun EditPostMetaSection(typeOptions: Map<String, String>, hasSelectableCategories: Boolean, selectedTypeId: String, subject: String, syncVersion: Long, validationError: FullEditorValidationError?, onSelectCategory: (String) -> Unit, onSubjectChanged: (String) -> Unit, onInputPress: () -> Unit = {}, focusTracker: EditorFocusTracker? = null, pendingFocusRestore: PendingFocusRestore? = null, keyboardOptions: KeyboardOptions = KeyboardOptions.Default) {
+private fun EditPostMetaSection(typeOptions: Map<String, String>, hasSelectableCategories: Boolean, selectedTypeId: String, subject: String, syncVersion: Long, validationError: FullEditorValidationError?, onSelectCategory: (String) -> Unit, onSubjectChanged: (String) -> Unit, onInputPress: () -> Unit = {}, focusTracker: EditorFocusTracker? = null, pendingFocusRestore: PendingFocusRestore? = null, keyboardOptions: KeyboardOptions = KeyboardOptions.Default, inModal: Boolean = false) {
     val cs = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (hasSelectableCategories) {
             val catOptions = remember(typeOptions) { typeOptions.entries.filter { it.key.isNotBlank() && it.key != "0" }.map { it.key to it.value } }
-            EditorDropdownField(stringResource(R.string.compose_field_category), catOptions.firstOrNull { it.first == selectedTypeId }?.second, validationError == FullEditorValidationError.SelectCategory, catOptions, selectedTypeId, onSelectCategory, Modifier.fillMaxWidth())
-            if (validationError == FullEditorValidationError.SelectCategory) {
-                Text(stringResource(validationError.messageRes), style = MaterialTheme.typography.bodySmall, color = cs.error)
-            }
+            EditorDropdownField(stringResource(R.string.compose_field_category), catOptions.firstOrNull { it.first == selectedTypeId }?.second, validationError?.takeIf { it == FullEditorValidationError.SelectCategory }?.let { stringResource(it.messageRes) }, catOptions, selectedTypeId, onSelectCategory, inModal, Modifier.fillMaxWidth())
         }
-        EditorSubjectField(subject, syncVersion, validationError, onSubjectChanged, onInputPress, focusTracker = focusTracker, pendingFocusRestore = pendingFocusRestore, keyboardOptions = keyboardOptions)
+        EditorSubjectField(subject, syncVersion, validationError, onSubjectChanged, onInputPress, focusTracker = focusTracker, pendingFocusRestore = pendingFocusRestore, keyboardOptions = keyboardOptions, inModal = inModal)
     }
     HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.5f), thickness = 0.5.dp)
 }
 
 @Composable
-private fun EditorSubjectField(subject: String, syncVersion: Long, validationError: FullEditorValidationError?, onSubjectChanged: (String) -> Unit, onInputPress: () -> Unit = {}, focusRequestVersion: Long = 0L, consumedFocusVersionState: MutableLongState? = null, isLoggedIn: Boolean = false, shouldFocus: Boolean = false, onShowKeyboard: () -> Unit = {}, focusTracker: EditorFocusTracker? = null, pendingFocusRestore: PendingFocusRestore? = null, keyboardOptions: KeyboardOptions = KeyboardOptions.Default) {
+private fun EditorSubjectField(subject: String, syncVersion: Long, validationError: FullEditorValidationError?, onSubjectChanged: (String) -> Unit, onInputPress: () -> Unit = {}, focusRequestVersion: Long = 0L, consumedFocusVersionState: MutableLongState? = null, isLoggedIn: Boolean = false, shouldFocus: Boolean = false, onShowKeyboard: () -> Unit = {}, focusTracker: EditorFocusTracker? = null, pendingFocusRestore: PendingFocusRestore? = null, keyboardOptions: KeyboardOptions = KeyboardOptions.Default, inModal: Boolean = false) {
     val cs = MaterialTheme.colorScheme
     val subjectHint = stringResource(R.string.compose_field_subject_hint)
     val subjectStyle = MaterialTheme.typography.titleMedium.copy(color = cs.onSurface)
@@ -493,15 +505,18 @@ private fun EditorSubjectField(subject: String, syncVersion: Long, validationErr
             runCatching { focusRequester.requestFocus() }
         }
     }
-    val titleErr = validationError == FullEditorValidationError.EnterTitle || validationError == FullEditorValidationError.TitleTooShort
-    Box(Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).clip(HiShapeTokens.Small).background(cs.surfaceContainerLow).border(1.dp, if (titleErr) cs.error else cs.outlineVariant, HiShapeTokens.Small).padding(horizontal = 12.dp, vertical = 12.dp), Alignment.CenterStart) {
-        BasicTextField(
-            subjectFieldState, Modifier.fillMaxWidth().focusRequester(focusRequester).onFocusChanged { st -> focused = st.isFocused; focusTracker?.onSubjectFocusChanged(st.isFocused, subjectFieldState.selection) }.semantics { contentDescription = subjectHint }, textStyle = subjectStyle, keyboardOptions = keyboardOptions, cursorBrush = SolidColor(cs.primary),
-            interactionSource = subjectInteraction, lineLimits = TextFieldLineLimits.MultiLine(1, 2),
-            decorator = { inner -> Box(Modifier.fillMaxWidth()) { if (subjectFieldState.text.isEmpty()) Text(subjectHint, style = subjectStyle, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis); inner() } },
-        )
-    }
-    if (titleErr) Text(stringResource(validationError.messageRes), style = MaterialTheme.typography.bodySmall, color = cs.error)
+    val titleError = validationError?.takeIf { it == FullEditorValidationError.EnterTitle || it == FullEditorValidationError.TitleTooShort }
+    HiFilledTextField(
+        state = subjectFieldState,
+        modifier = Modifier.fillMaxWidth().focusRequester(focusRequester)
+            .onFocusChanged { st -> focused = st.isFocused; focusTracker?.onSubjectFocusChanged(st.isFocused, subjectFieldState.selection) }
+            .semantics { contentDescription = subjectHint },
+        textStyle = subjectStyle,
+        placeholder = { Text(subjectHint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        errorText = titleError?.let { stringResource(it.messageRes) }, inModal = inModal,
+        keyboardOptions = keyboardOptions, interactionSource = subjectInteraction,
+        lineLimits = TextFieldLineLimits.MultiLine(1, 2),
+    )
 }
 
 @Composable
@@ -599,9 +614,10 @@ private fun EditorInlineErrorRow(error: FullEditorInlineError, onRetry: () -> Un
 }
 
 @Composable
-private fun FullEditorBottomToolbar(hasEmojiSlot: Boolean, isEmojiPanelOpen: Boolean, bottomInset: Dp, onInsertImageClick: () -> Unit, onToggleEmojiClick: () -> Unit) = HiCappedFontScale {
+private fun FullEditorBottomToolbar(hasEmojiSlot: Boolean, isEmojiPanelOpen: Boolean, isModalCard: Boolean, bottomInset: Dp, onInsertImageClick: () -> Unit, onToggleEmojiClick: () -> Unit) = HiCappedFontScale {
     val cs = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().background(cs.surfaceContainerLow).padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = bottomInset + 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    val barBg = if (isModalCard) cs.surfaceContainerHigh else cs.surfaceContainerLow
+    Row(Modifier.fillMaxWidth().background(barBg).padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = bottomInset + 4.dp), verticalAlignment = Alignment.CenterVertically) {
         val imgInt = remember { MutableInteractionSource() }
         IconButton(onInsertImageClick, Modifier.defaultMinSize(48.dp, 48.dp).hiPressScale(imgInt), interactionSource = imgInt) {
             Icon(ComposeVectorIcons.InsertImage, stringResource(R.string.compose_action_insert_image), tint = cs.onSurface, modifier = Modifier.size(22.dp))

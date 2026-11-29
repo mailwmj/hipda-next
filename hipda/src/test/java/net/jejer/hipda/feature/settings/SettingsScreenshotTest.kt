@@ -2,15 +2,23 @@ package net.jejer.hipda.feature.settings
 
 import android.Manifest
 import android.app.Application
+import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
@@ -36,10 +44,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * E12 设置、黑名单与账号管理 Roborazzi 截图基线（共 9 张）：
- * - `settings_w411/w749/w1280` 浅/深（6 张）
- * - `settings_blacklist_w411_light`（1 张）
- * - `account_w411` 浅/深（2 张）
+ * 设置目录与详情、黑名单及账号浮层的截图基线。
  */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -73,10 +78,57 @@ class SettingsScreenshotTest {
 
     @Test
     @Config(qualifiers = FeatureScreenshotQualifiers.PHONE_411_891)
-    fun settings_w411_dark() = captureScreen("settings_w411_dark", HiThemeMode.DARK) {
-        val vm = remember { previewVm(AppSettings(themeMode = ThemeMode.DARK, pureBlack = false, themeSeed = HiColorPresets.Brand.id)) }
+    fun settings_w411_dark() = captureAppearance("settings_w411_dark", HiThemeMode.DARK, seed = HiColorPresets.Brand.id)
+
+    @Test
+    @Config(qualifiers = FeatureScreenshotQualifiers.PHONE_411_891)
+    fun settings_appearance_w411_light() = captureAppearance("settings_appearance_w411_light", HiThemeMode.LIGHT)
+
+    @Test
+    @Config(qualifiers = FeatureScreenshotQualifiers.PHONE_411_891)
+    fun settings_appearance_w411_oled_pure_black() =
+        captureAppearance("settings_appearance_w411_oled_pure_black", HiThemeMode.DARK, pureBlack = true)
+
+    @Test
+    @Config(qualifiers = FeatureScreenshotQualifiers.PHONE_411_891)
+    fun settings_permission_denied_w411_light() = withAnimatorDurationScale(0f) {
+        shadowOf(ApplicationProvider.getApplicationContext<Application>()).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        val permissionOwner = NotificationPermissionMatrixTest.ControlledPermissionRegistryOwner(nextGrantResult = false)
+        setContent {
+            HiTheme(themeMode = HiThemeMode.LIGHT, seed = HiColorPresets.Brand.toSeed()) {
+                CompositionLocalProvider(LocalActivityResultRegistryOwner provides permissionOwner) {
+                    PreviewSettingsDetail(SettingsGroup.Notification, AppSettings(notificationsEnabled = false))
+                }
+            }
+        }
+        onNodeWithText("接收提醒通知").performClick()
+        onNodeWithText("未开启通知权限").assertIsDisplayed()
+        assertGlassSurfaceCountAtMost(0)
+        onRoot().captureHiSnapshot("settings_permission_denied_w411_light")
+    }
+
+    private fun captureAppearance(
+        name: String,
+        themeMode: HiThemeMode,
+        pureBlack: Boolean = false,
+        seed: String = AppSettings.THEME_SEED_WALLPAPER,
+    ) =
+        captureScreen(name, themeMode, pureBlack) {
+            PreviewSettingsDetail(
+                SettingsGroup.Appearance,
+                AppSettings(
+                    themeMode = if (themeMode == HiThemeMode.DARK) ThemeMode.DARK else ThemeMode.LIGHT,
+                    pureBlack = pureBlack,
+                    themeSeed = seed,
+                ),
+            )
+        }
+
+    @Composable
+    private fun PreviewSettingsDetail(group: SettingsGroup, settings: AppSettings) {
+        val vm = remember { previewVm(settings) }
         SettingsDetailPane(
-            group = SettingsGroup.Appearance,
+            group = group,
             viewModel = vm,
             onOpenSystemNotificationSettings = { false },
             showBack = true,
@@ -85,6 +137,32 @@ class SettingsScreenshotTest {
             blacklistContent = { _, _ -> },
             contentPadding = PaddingValues(0.dp),
         )
+    }
+
+    @Test
+    @Config(qualifiers = FeatureScreenshotQualifiers.PHONE_411_891)
+    fun settings_server_input_w411_light() = withAnimatorDurationScale(0f) {
+        setContent {
+            HiTheme(themeMode = HiThemeMode.LIGHT, seed = HiColorPresets.Brand.toSeed()) {
+                val vm = remember { previewVm(AppSettings()) }
+                SettingsDetailPane(
+                    group = SettingsGroup.NetworkAndCache, viewModel = vm,
+                    onOpenSystemNotificationSettings = { false }, showBack = true, onBack = {},
+                    onOpenThread = {}, blacklistContent = { _, _ -> }, contentPadding = PaddingValues(0.dp),
+                )
+            }
+        }
+        onNodeWithText("论坛服务器").performClick()
+        val field = onNode(hasSetTextAction())
+        field.performTextReplacement("example.invalid")
+        onNodeWithText("确定").performClick()
+        waitForIdle()
+        val error = onNodeWithText("请输入以 http:// 或 https:// 开头的有效网址")
+        error.assertIsDisplayed()
+        onNode(isDialog()).captureHiSnapshot("settings_server_input_w411_light")
+        field.performTextReplacement("https://example.invalid")
+        waitForIdle()
+        error.assertDoesNotExist()
     }
 
     @Test
@@ -162,6 +240,10 @@ class SettingsScreenshotTest {
     @Config(qualifiers = FeatureScreenshotQualifiers.PHONE_411_891)
     fun account_w411_dark() = captureAccount("account_w411_dark", HiThemeMode.DARK)
 
+    @Test
+    @Config(qualifiers = FeatureScreenshotQualifiers.FOLD8_LANDSCAPE_749_559)
+    fun account_w749_light_modal() = captureAccount("account_w749_light_modal", HiThemeMode.LIGHT)
+
     private fun captureAbout(name: String, themeMode: HiThemeMode) = captureScreen(name, themeMode) {
         val vm = remember { previewVm(AppSettings()) }
         SettingsDetailPane(
@@ -223,9 +305,9 @@ class SettingsScreenshotTest {
         }
     }
 
-    private fun captureScreen(name: String, themeMode: HiThemeMode, content: @Composable () -> Unit) =
+    private fun captureScreen(name: String, themeMode: HiThemeMode, pureBlack: Boolean = false, content: @Composable () -> Unit) =
         withAnimatorDurationScale(0f) {
-            setContent { HiTheme(themeMode = themeMode, seed = HiColorPresets.Brand.toSeed()) { content() } }
+            setContent { HiTheme(themeMode = themeMode, pureBlack = pureBlack, seed = HiColorPresets.Brand.toSeed()) { content() } }
             waitForIdle()
             assertGlassSurfaceCountAtMost(0)
             onRoot().captureHiSnapshot(name)

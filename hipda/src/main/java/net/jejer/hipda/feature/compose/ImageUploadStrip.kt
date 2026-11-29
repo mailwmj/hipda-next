@@ -66,7 +66,7 @@ private fun UploadThumbnailTile(item: UploadAttachmentItem, isInserted: Boolean,
         else -> Modifier
     }
     Box(Modifier.size(86.dp)) {
-        Box(Modifier.align(Alignment.BottomStart).size(72.dp).clip(HiShapeTokens.Medium).background(cs.surfaceContainerHighest).border(0.75.dp, cs.outlineVariant, HiShapeTokens.Medium).then(tileClickModifier), Alignment.Center) {
+        Box(Modifier.align(Alignment.BottomStart).size(72.dp).clip(HiShapeTokens.Medium).background(cs.surfaceContainerHighest).then(tileClickModifier), Alignment.Center) {
             ThumbnailPreviewImage(item.contentUri, 72, Modifier.fillMaxSize())
             when (val st = item.status) {
                 UploadAttachmentStatus.Compressing -> Box(Modifier.fillMaxSize().background(cs.scrim.copy(alpha = 0.45f)), Alignment.Center) {
@@ -79,7 +79,7 @@ private fun UploadThumbnailTile(item: UploadAttachmentItem, isInserted: Boolean,
                     Icon(Icons.Rounded.Refresh, null, tint = cs.onErrorContainer, modifier = Modifier.size(26.dp))
                 }
                 is UploadAttachmentStatus.Uploaded -> if (!isInserted) HiCappedFontScale {
-                    Box(Modifier.align(Alignment.BottomEnd).padding(4.dp).clip(HiShapeTokens.Small).background(cs.primaryContainer.copy(alpha = 0.94f)).padding(horizontal = 5.dp, vertical = 1.dp)) {
+                    Box(Modifier.align(Alignment.BottomEnd).padding(4.dp).background(cs.primaryContainer.copy(alpha = 0.94f), HiShapeTokens.Small).padding(horizontal = 5.dp, vertical = 1.dp)) {
                         Text(stringResource(R.string.compose_upload_uninserted_badge), style = MaterialTheme.typography.labelSmall, color = cs.onPrimaryContainer, maxLines = 1, softWrap = false)
                     }
                 }
@@ -94,7 +94,7 @@ private fun UploadThumbnailTile(item: UploadAttachmentItem, isInserted: Boolean,
 fun EditorInlineImageBlock(imageId: String, previewUri: Uri?, onRemove: () -> Unit, modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
     val imageCd = stringResource(R.string.compose_upload_inline_image_cd)
-    Box(modifier.fillMaxWidth().padding(vertical = 6.dp).height(136.dp).clip(HiShapeTokens.Medium).background(cs.surfaceContainerHigh).border(0.75.dp, cs.outlineVariant, HiShapeTokens.Medium).semantics { contentDescription = imageCd }, Alignment.Center) {
+    Box(modifier.fillMaxWidth().padding(vertical = 6.dp).height(136.dp).clip(HiShapeTokens.Medium).background(cs.surfaceContainerHigh).semantics { contentDescription = imageCd }, Alignment.Center) {
         ThumbnailPreviewImage(previewUri, 240, Modifier.fillMaxSize())
         RemoveCornerButton(26.dp, 16.dp, onRemove, Modifier.align(Alignment.TopEnd))
     }

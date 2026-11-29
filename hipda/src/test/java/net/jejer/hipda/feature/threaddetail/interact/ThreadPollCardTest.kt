@@ -150,9 +150,9 @@ class ThreadPollCardTest {
         }
         composeRule.waitForIdle()
 
-        // 零 HTML 标签直接渲染纯文本 titleText / timerText
-        composeRule.onNodeWithText("单选投票 , 共有 10 人参与投票").assertIsDisplayed()
-        composeRule.onNodeWithText("距结束还有: 2 天 4 小时").assertIsDisplayed()
+        // 零 HTML 标签直接渲染纯文本 titleText / timerText（全角标点规整）
+        composeRule.onNodeWithText("单选投票，共有 10 人参与投票").assertIsDisplayed()
+        composeRule.onNodeWithText("距结束还有：2 天 4 小时").assertIsDisplayed()
         assertEquals(0, composeRule.onAllNodesWithText("<strong>", substring = true).fetchSemanticsNodes().size)
         composeRule.onNodeWithText("投票").assertIsDisplayed().assertIsNotEnabled()
 
@@ -565,8 +565,9 @@ class ThreadPollCardTest {
             }
             composeRule.waitForIdle()
 
-            composeRule.onNodeWithText("多选投票: ( 最多可选 2 项 ) , 共有 2 人参与投票").assertIsDisplayed()
+            composeRule.onNodeWithText("多选投票：共有 2 人参与投票").assertIsDisplayed()
             composeRule.onNodeWithText("最多选 2 项").assertIsDisplayed()
+            composeRule.onNodeWithText("最多可选", substring = true).assertDoesNotExist()
             composeRule.onNodeWithText("Compose 原生").performClick()
             composeRule.onNodeWithText("三栏自适应").performClick()
             composeRule.onNodeWithText("投票").performClick()
