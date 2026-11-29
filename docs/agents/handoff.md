@@ -10,7 +10,7 @@
 - U16 已合入 `main`（`5cc2514`，R-U16 APPROVE）；0.5.1 更新说明已补（`0e66398`）。
 - U17 已合入（`f652997`，R-U17 APPROVE）；0.5.1 更新说明已同步（`ad1e704`）。
 - CI-fast 已合入（`da12e99`）；README 配图已按 U16 重做并合入（`7e3b1e9`，脚本 `docs/screenshots/make_readme_shots.py`）。
-- `v0.5.1` tag 尚未推：用户决定等 U17 合入、README 配图重做（D-readme-shots）合入、main CI 全绿后一起发；推 tag 前手动跑一次 `emulator=true` 冒烟（R8 只在 release 包生效）。CI-fast 不影响安装包，不等它。
+- 已发布 `v0.5.1`（tag 指向 `12a314f`，模拟器冒烟 CI `46288611578` 全绿，Release run `46289680689`；APK 签名证书 SHA-256 `c2f81599…186b` 与 v0.5 一致，可覆盖安装）。
 
 ## 待真机确认
 - Fold8 物理半开（自然展开方向、竖向铰链）没有切到铰链双栏；`calculateShellPaneLayout` 正确，疑似 `hingeList` 没拿到竖向分隔铰链。debug 包「HiPDA 预览」里有铰链读数页（G3），半折时看读数即可区分是系统没上报还是读取有误。
