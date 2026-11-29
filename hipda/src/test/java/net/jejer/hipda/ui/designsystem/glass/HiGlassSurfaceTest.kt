@@ -1,24 +1,36 @@
 package net.jejer.hipda.ui.designsystem.glass
 
 import android.app.Application
+import android.graphics.Color as AndroidColor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import net.jejer.hipda.ui.designsystem.HiColorPresets
 import net.jejer.hipda.ui.designsystem.HiShapeTokens
 import net.jejer.hipda.ui.designsystem.HiTheme
@@ -37,6 +49,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, sdk = [34])
@@ -637,6 +650,69 @@ class HiGlassSurfaceTest {
                     }
                 }
             }
+        }
+    }
+
+    @Test
+    @Config(sdk = [35])
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun transparentSource_recordsOpaqueThemeBackgroundWhenThemeChanges() {
+        var themeMode by mutableStateOf(HiThemeMode.LIGHT)
+        var pureBlack by mutableStateOf(false)
+        lateinit var glassState: HiGlassState
+        lateinit var captureScope: CoroutineScope
+        var expectedBackground = Color.Unspecified
+        val screenBackground = Color.Magenta
+
+        composeRule.setContent {
+            HiTheme(themeMode = themeMode, pureBlack = pureBlack, seed = HiColorPresets.Brand.toSeed()) {
+                val state = rememberHiGlassState()
+                val scope = rememberCoroutineScope()
+                val background = MaterialTheme.colorScheme.background
+                SideEffect {
+                    glassState = state
+                    captureScope = scope
+                    expectedBackground = background
+                }
+                Box(Modifier.size(120.dp, 80.dp).background(screenBackground)) {
+                    Box(Modifier.fillMaxSize().hiGlassSource(state))
+                    HiGlassSurface(
+                        state = state,
+                        modifier = Modifier.align(Alignment.Center).size(40.dp),
+                        environment = GlassEnvironmentState.BlurOnly,
+                    ) {}
+                }
+            }
+        }
+
+        val samples = listOf(
+            Triple("light", HiThemeMode.LIGHT, false),
+            Triple("dark", HiThemeMode.DARK, false),
+            Triple("pure black", HiThemeMode.DARK, true),
+        ).map { (name, mode, black) ->
+            composeRule.runOnIdle {
+                themeMode = mode
+                pureBlack = black
+            }
+            val screen = composeRule.onRoot().captureToImage().toPixelMap()
+            assertEquals("The visible source remains transparent", screenBackground, screen[2, 2])
+
+            var recording: ImageBitmap? by mutableStateOf(null)
+            composeRule.runOnIdle {
+                val layer = requireNotNull(glassState.layerBackdrop).graphicsLayer
+                captureScope.launch { recording = layer.toImageBitmap() }
+            }
+            composeRule.waitUntil { recording != null }
+            val pixels = requireNotNull(recording).toPixelMap()
+            Triple(name, expectedBackground.toArgb(), pixels[pixels.width / 2, pixels.height / 2].toArgb())
+        }
+
+        samples.forEach { (name, expected, actual) ->
+            assertEquals(
+                "$name recorded ARGB (alpha ${AndroidColor.alpha(actual)})",
+                "%08X".format(expected),
+                "%08X".format(actual),
+            )
         }
     }
 

@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
@@ -270,7 +271,15 @@ class HiGlassState internal constructor(
 
 @Composable
 fun rememberHiGlassState(): HiGlassState {
-    val layerBackdrop = rememberLayerBackdrop()
+    val background = MaterialTheme.colorScheme.background
+    // Kyant 单独录制采样图层，只有该图层需要补齐透明区域的底色。
+    val onDraw: ContentDrawScope.() -> Unit = remember(background) {
+        {
+            drawRect(background)
+            drawContent()
+        }
+    }
+    val layerBackdrop = rememberLayerBackdrop(onDraw = onDraw)
     return remember(layerBackdrop) { HiGlassState(layerBackdrop) }
 }
 

@@ -109,6 +109,7 @@ internal fun PreviewRootContent() {
     var state by remember { mutableStateOf(ThemeSpecimenState()) }
     var glassStyle by remember { mutableStateOf(HiGlassStyle.Navigation) }
     var showShellDemo by rememberSaveable { mutableStateOf(false) }
+    var showHingeReadout by rememberSaveable { mutableStateOf(false) }
     HiTheme(
         themeMode = state.themeMode,
         pureBlack = state.pureBlack,
@@ -117,7 +118,9 @@ internal fun PreviewRootContent() {
         lineHeightPreset = state.lineHeightPreset,
         glassStyle = glassStyle,
     ) {
-        if (showShellDemo) {
+        if (showHingeReadout) {
+            HingeReadoutScreen(onBack = { showHingeReadout = false })
+        } else if (showShellDemo) {
             ShellPreviewScreen(
                 onBack = { showShellDemo = false },
                 themeMode = state.themeMode,
@@ -131,6 +134,7 @@ internal fun PreviewRootContent() {
                 state = state,
                 onStateChange = { state = it },
                 onOpenShellDemo = { showShellDemo = true },
+                onOpenHingeReadout = { showHingeReadout = true },
                 modifier = Modifier.safeDrawingPadding(),
             )
         }
@@ -161,6 +165,7 @@ fun ThemeSpecimenScreen(
     onStateChange: (ThemeSpecimenState) -> Unit,
     modifier: Modifier = Modifier,
     onOpenShellDemo: (() -> Unit)? = null,
+    onOpenHingeReadout: (() -> Unit)? = null,
 ) {
     Surface(
         modifier = modifier.fillMaxSize(),
@@ -175,6 +180,11 @@ fun ThemeSpecimenScreen(
             val isWide = maxWidth >= 600.dp
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 SpecimenHeader(state = state, onOpenShellDemo = onOpenShellDemo)
+                if (onOpenHingeReadout != null) {
+                    TextButton(onClick = onOpenHingeReadout) {
+                        Text(stringResource(R.string.preview_hinge_readout))
+                    }
+                }
                 if (isWide) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
