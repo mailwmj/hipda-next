@@ -34,7 +34,11 @@ class SearchMinePaneRendererImpl @Inject constructor(
 
     @Composable
     override fun MineMenuContent(account: SavedAccount?, onAccountClick: () -> Unit, onSelectSubEntry: (ShellSidebarEntry) -> Unit, contentPadding: PaddingValues) =
-        MineMenuScreen(account, onAccountClick, onSelectSubEntry, contentPadding = contentPadding)
+        MineMenuContent(account, onAccountClick, onSelectSubEntry, contentPadding, accountAvatarUrl = null)
+
+    @Composable
+    override fun MineMenuContent(account: SavedAccount?, onAccountClick: () -> Unit, onSelectSubEntry: (ShellSidebarEntry) -> Unit, contentPadding: PaddingValues, accountAvatarUrl: String?) =
+        MineMenuScreen(account, onAccountClick, onSelectSubEntry, contentPadding = contentPadding, accountAvatarUrl = accountAvatarUrl)
 
     @Composable
     override fun MineSubPageContent(entry: ShellSidebarEntry, isSidebar: Boolean, showBack: Boolean, onBack: (() -> Unit)?, onSelectMineEntry: (ShellSidebarEntry) -> Unit, onOpenThread: (ThreadNavArgs) -> Unit, onOpenLogin: () -> Unit, contentPadding: PaddingValues, listState: LazyListState) = when (entry) {

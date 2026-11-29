@@ -68,6 +68,12 @@ interface SearchMinePaneRenderer {
     )
 
     @Composable
+    fun MineMenuContent(
+        account: SavedAccount?, onAccountClick: () -> Unit, onSelectSubEntry: (ShellSidebarEntry) -> Unit,
+        contentPadding: PaddingValues, accountAvatarUrl: String?,
+    ) = MineMenuContent(account, onAccountClick, onSelectSubEntry, contentPadding)
+
+    @Composable
     fun MineSubPageContent(
         entry: ShellSidebarEntry,
         isSidebar: Boolean,
@@ -109,6 +115,13 @@ interface SettingsProfilePaneRenderer {
     ) {
         SettingsGroupsContent(selectedGroup, isSidebar, showBack, onBack, onSelectGroup, contentPadding, listState)
     }
+
+    @Composable
+    fun SettingsGroupsContent(
+        selectedGroup: SettingsGroup, isSidebar: Boolean, showBack: Boolean, onBack: (() -> Unit)?,
+        onSelectGroup: (SettingsGroup) -> Unit, contentPadding: PaddingValues, listState: LazyListState,
+        account: SavedAccount?, onAccountClick: () -> Unit, accountAvatarUrl: String?,
+    ) = SettingsGroupsContent(selectedGroup, isSidebar, showBack, onBack, onSelectGroup, contentPadding, listState, account, onAccountClick)
 
     @Composable
     fun SettingsDetailContent(

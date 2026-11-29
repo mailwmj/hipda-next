@@ -47,26 +47,17 @@ class SettingsProfilePaneRendererImpl @Inject constructor(
 
     @Composable
     override fun SettingsGroupsContent(
-        selectedGroup: SettingsGroup,
-        isSidebar: Boolean,
-        showBack: Boolean,
-        onBack: (() -> Unit)?,
-        onSelectGroup: (SettingsGroup) -> Unit,
-        contentPadding: PaddingValues,
-        listState: LazyListState,
-        account: SavedAccount?,
-        onAccountClick: () -> Unit,
-    ) = SettingsGroupsPane(
-        selectedGroup = selectedGroup,
-        isSidebar = isSidebar,
-        showBack = showBack,
-        onBack = onBack,
-        onSelectGroup = onSelectGroup,
-        contentPadding = contentPadding,
-        listState = listState,
-        account = account,
-        onAccountClick = onAccountClick,
-    )
+        selectedGroup: SettingsGroup, isSidebar: Boolean, showBack: Boolean, onBack: (() -> Unit)?,
+        onSelectGroup: (SettingsGroup) -> Unit, contentPadding: PaddingValues, listState: LazyListState,
+        account: SavedAccount?, onAccountClick: () -> Unit,
+    ) = SettingsGroupsContent(selectedGroup, isSidebar, showBack, onBack, onSelectGroup, contentPadding, listState, account, onAccountClick, accountAvatarUrl = null)
+
+    @Composable
+    override fun SettingsGroupsContent(
+        selectedGroup: SettingsGroup, isSidebar: Boolean, showBack: Boolean, onBack: (() -> Unit)?,
+        onSelectGroup: (SettingsGroup) -> Unit, contentPadding: PaddingValues, listState: LazyListState,
+        account: SavedAccount?, onAccountClick: () -> Unit, accountAvatarUrl: String?,
+    ) = SettingsGroupsPane(selectedGroup, isSidebar, showBack, onBack, onSelectGroup, contentPadding, listState, account = account, accountAvatarUrl = accountAvatarUrl, onAccountClick = onAccountClick)
 
     @Composable
     override fun SettingsDetailContent(

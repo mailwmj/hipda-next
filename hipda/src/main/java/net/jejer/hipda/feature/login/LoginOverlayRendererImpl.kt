@@ -30,7 +30,11 @@ class LoginOverlayRendererImpl @Inject constructor(
 ) : LoginOverlayRenderer {
 
     @Composable
-    override fun Content(mode: LoginOverlayMode, onDismiss: () -> Unit, onLoginSuccess: () -> Unit) {
+    override fun Content(mode: LoginOverlayMode, onDismiss: () -> Unit, onLoginSuccess: () -> Unit) =
+        Content(mode, onDismiss, onLoginSuccess, resolveAvatarUrl = { null })
+
+    @Composable
+    override fun Content(mode: LoginOverlayMode, onDismiss: () -> Unit, onLoginSuccess: () -> Unit, resolveAvatarUrl: (String) -> String?) {
         var activeMode by rememberSaveable(mode) { mutableStateOf(mode) }
         val loginFactory = remember(authRepository, siteAccessGateway) {
             viewModelFactory { initializer { LoginViewModel(authRepository, siteAccessGateway) } }
@@ -64,6 +68,7 @@ class LoginOverlayRendererImpl @Inject constructor(
                     viewModel = accountViewModel,
                     onAddAccount = { activeMode = LoginOverlayMode.Login },
                     onDismiss = onDismiss,
+                    resolveAvatarUrl = resolveAvatarUrl,
                 )
             }
         }
