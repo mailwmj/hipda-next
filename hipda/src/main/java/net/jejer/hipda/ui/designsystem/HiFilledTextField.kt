@@ -4,6 +4,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -44,10 +45,11 @@ internal fun HiFilledTextField(
     visualTransformation: VisualTransformation = VisualTransformation.None,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
+    fieldModifier: Modifier = Modifier,
 ) {
-    val field: @Composable () -> Unit = {
+    val field: @Composable (Modifier) -> Unit = { inputModifier ->
         TextField(
-            value, onValueChange, modifier.hiFilledFieldSemantics(label, errorText), enabled = enabled,
+            value, onValueChange, inputModifier.hiFilledFieldSemantics(label, errorText), enabled = enabled,
             readOnly = readOnly, placeholder = placeholder, leadingIcon = leadingIcon,
             trailingIcon = trailingIcon, isError = errorText != null, supportingText = errorText?.let { { HiFilledFieldError(it) } },
             visualTransformation = visualTransformation, keyboardOptions = keyboardOptions,
@@ -55,12 +57,16 @@ internal fun HiFilledTextField(
             shape = HiShapeTokens.Medium, colors = filledFieldColors(inModal),
         )
     }
-    if (label == null) field() else Column {
-        Text(
-            label, Modifier.padding(start = 4.dp, bottom = 4.dp).clearAndSetSemantics {},
-            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        field()
+    if (label == null) {
+        field(modifier.then(fieldModifier))
+    } else {
+        Column(modifier) {
+            Text(
+                label, Modifier.padding(start = 4.dp, bottom = 4.dp).clearAndSetSemantics {},
+                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            field(Modifier.fillMaxWidth().then(fieldModifier))
+        }
     }
 }
 

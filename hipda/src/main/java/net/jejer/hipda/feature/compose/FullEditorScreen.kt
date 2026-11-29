@@ -47,6 +47,7 @@ import net.jejer.hipda.ui.designsystem.motion.*
 import net.jejer.hipda.ui.designsystem.state.HiErrorState
 import net.jejer.hipda.ui.designsystem.state.HiLoadingSpinner
 import net.jejer.hipda.ui.designsystem.state.HiStateAction
+import net.jejer.hipda.ui.designsystem.topbar.hiTopBarScrolledDivider
 import net.jejer.hipda.ui.shell.ForumMetadata
 import net.jejer.hipda.ui.shell.ForumMetadataRegistry
 
@@ -368,7 +369,7 @@ private fun FullEditorTopBar(
     )
     val navIcon = if (isModalCard) Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack
     val navCd = stringResource(if (isModalCard) R.string.compose_action_close else R.string.common_action_back)
-    Column(Modifier.fillMaxWidth().background(barBg)) {
+    Column(Modifier.fillMaxWidth().background(barBg).hiTopBarScrolledDivider(isScrolled)) {
         if (!isModalCard) Spacer(Modifier.windowInsetsTopHeight(WindowInsets.hiTopSafeBar))
         HiCappedFontScale {
             Row(Modifier.fillMaxWidth().height(48.dp).padding(start = 4.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -394,7 +395,6 @@ private fun FullEditorTopBar(
                 EditorSendButton(isSubmitting, cooldownSeconds, canTapSend, hasSendableContent, onSendClick)
             }
         }
-        HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.6f), thickness = 0.5.dp)
     }
 }
 
@@ -408,6 +408,7 @@ private fun <K> EditorDropdownField(label: String, selectedLabel: String?, error
     val cs = MaterialTheme.colorScheme
     var expanded by remember { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
+    val accessibleDesc = selectedLabel?.trim()?.takeIf(String::isNotEmpty)?.let { "$label $it" } ?: label
     Column(modifier) {
         Box {
             Row(
@@ -417,7 +418,7 @@ private fun <K> EditorDropdownField(label: String, selectedLabel: String?, error
                     .clickable(interaction, null, role = Role.DropdownList) { expanded = true }
                     .padding(horizontal = 12.dp, vertical = 10.dp)
                     .semantics {
-                        contentDescription = label
+                        contentDescription = accessibleDesc
                         if (errorText != null) error(errorText)
                     },
                 horizontalArrangement = Arrangement.spacedBy(6.dp),

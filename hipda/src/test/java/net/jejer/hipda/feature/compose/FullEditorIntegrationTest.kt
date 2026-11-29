@@ -294,9 +294,12 @@ class FullEditorIntegrationTest {
         composeRule.waitForIdle()
 
         for (prefix in listOf("版块", "分类")) {
-            val dropdown = composeRule.onNodeWithContentDescription(prefix)
+            val expectedDesc = "$prefix Discovery"
+            val dropdown = composeRule.onNodeWithContentDescription(expectedDesc)
             dropdown.assertIsDisplayed().assertTextContains("Discovery")
-            val touchHeight = with(composeRule.density) { dropdown.fetchSemanticsNode().touchBoundsInRoot.height.toDp() }
+            val node = dropdown.fetchSemanticsNode()
+            assertEquals(listOf(expectedDesc), node.config[SemanticsProperties.ContentDescription])
+            val touchHeight = with(composeRule.density) { node.touchBoundsInRoot.height.toDp() }
             assertTrue("$prefix 下拉触控高度应至少为 48dp", touchHeight >= 48.dp)
         }
 

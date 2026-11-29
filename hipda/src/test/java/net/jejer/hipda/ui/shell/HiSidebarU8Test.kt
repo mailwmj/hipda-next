@@ -30,9 +30,9 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * U8 验收 1 & 2（展开侧栏与 240dp 浮层侧栏去掉顶部账号行）：
- * - ≥ 840dp 常驻展开侧栏与 240dp 浮层侧栏中不存在 `HiShellTestTags.SidebarAccountRow`，只留靠右「收起侧栏」按钮，48dp 顶栏高度不变；
- * - 64dp 收起图标轨底部仍保留 `HiShellTestTags.SidebarAccountRow`；
+ * U8 / U15a 验收（展开侧栏、240dp 浮层侧栏与 64dp 收起轨均不含账号行）：
+ * - ≥ 840dp 常驻展开侧栏、240dp 浮层侧栏与 64dp 收起轨均不存在 `HiShellTestTags.SidebarAccountRow`，展开态顶部只留靠右「收起侧栏」按钮，48dp 顶栏高度不变；
+ * - 64dp 收起图标轨底部固定区改放「设置」（与展开态一致）且点击进入设置；
  * - 展开侧栏与 240dp 浮层侧栏顶部各两张（已登录、未登录）Roborazzi 截图。
  */
 @RunWith(RobolectricTestRunner::class)
@@ -47,7 +47,7 @@ class HiSidebarU8Test {
     @Config(qualifiers = "w933dp-h696dp-xhdpi")
     fun u8_expandedSidebar_hasNoAccountRowAndKeepsRightAligned48dpCollapseButton_collapsedRailRetainsAccountRow() {
         var account by mutableStateOf(HiSidebarAccount(username = "HiPDA"))
-        var accountClicks = 0
+        var selectedEntry by mutableStateOf<ShellSidebarEntry>(ShellSidebarEntry.Forum(2))
 
         composeRule.setContent {
             HiTheme(themeMode = HiThemeMode.LIGHT, seed = HiColorPresets.Brand.toSeed()) {
@@ -55,10 +55,10 @@ class HiSidebarU8Test {
                     selected = ShellDestination.Forum,
                     onSelect = {},
                     sidebarState = HiSidebarState(
-                        selectedEntry = ShellSidebarEntry.Forum(2),
+                        selectedEntry = selectedEntry,
                         account = account,
                     ),
-                    onAccountClick = { accountClicks++ },
+                    onSelectSidebarEntry = { selectedEntry = it },
                 ) { _, _ ->
                     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface))
                 }
@@ -83,11 +83,13 @@ class HiSidebarU8Test {
         composeRule.onNodeWithTag(HiShellTestTags.SidebarAccountRow).assertDoesNotExist()
         composeRule.onNodeWithText("登录").assertDoesNotExist()
 
-        // 3. 切到 64dp 收起轨：底部头像槽位仍保留 SidebarAccountRow 且可点击
+        // 3. 切到 64dp 收起轨：底部固定区不再含 SidebarAccountRow，改为「设置」且点击进入设置
         composeRule.onNodeWithTag(HiShellTestTags.SidebarToggleButton).performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag(HiShellTestTags.SidebarAccountRow).assertIsDisplayed().performClick()
-        assertEquals(1, accountClicks)
+        composeRule.onNodeWithTag(HiShellTestTags.SidebarAccountRow).assertDoesNotExist()
+        composeRule.onNodeWithTag(HiShellTestTags.sidebarEntry(ShellSidebarEntry.Settings)).assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertEquals(ShellSidebarEntry.Settings, selectedEntry)
     }
 
     @Test
@@ -111,8 +113,9 @@ class HiSidebarU8Test {
         }
         composeRule.waitForIdle()
 
-        // 64dp 收起轨存在 SidebarAccountRow
-        composeRule.onNodeWithTag(HiShellTestTags.SidebarAccountRow).assertIsDisplayed()
+        // 64dp 收起轨不含 SidebarAccountRow，底部固定区展示「设置」
+        composeRule.onNodeWithTag(HiShellTestTags.SidebarAccountRow).assertDoesNotExist()
+        composeRule.onNodeWithTag(HiShellTestTags.sidebarEntry(ShellSidebarEntry.Settings)).assertIsDisplayed()
 
         // 打开 240dp 浮层侧栏（已登录）：顶部不含账号行
         composeRule.onNodeWithTag(HiShellTestTags.SidebarToggleButton).performClick()

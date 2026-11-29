@@ -1,6 +1,7 @@
 package net.jejer.hipda.ui.designsystem.topbar
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -18,12 +19,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -35,6 +34,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -116,7 +119,35 @@ fun rememberHiScrollToTopAction(
 }
 
 /**
- * 设计系统统一纯色顶栏（零毛玻璃，`surface → surfaceContainer` 随滚动渐变）：
+ * 顶栏底部 0.5dp 分隔线修饰符：静止态透明（alpha = 0），内容滚动后按 [HiMotion.effectsDefault] 淡入。
+ */
+@Composable
+fun Modifier.hiTopBarScrolledDivider(
+    isScrolled: Boolean,
+    color: Color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+    thickness: Dp = 0.5.dp,
+): Modifier {
+    val alphaState = animateFloatAsState(
+        targetValue = if (isScrolled) 1f else 0f,
+        animationSpec = HiMotion.effectsDefault(),
+        label = "HiTopBarScrolledDividerAlpha",
+    )
+    return drawWithContent {
+        drawContent()
+        val currentAlpha = alphaState.value.coerceIn(0f, 1f)
+        if (currentAlpha > 0.001f) {
+            val strokePx = thickness.toPx()
+            drawRect(
+                color = color.copy(alpha = color.alpha * currentAlpha),
+                topLeft = Offset(0f, size.height - strokePx),
+                size = Size(size.width, strokePx),
+            )
+        }
+    }
+}
+
+/**
+ * 设计系统统一纯色顶栏（零毛玻璃，`surface → surfaceContainer` 随滚动渐变，静止无底线、滚动后 0.5dp 底线淡入）：
  * - 点按标题与空白区域触发 [onScrollToTop]，返回箭头、右侧动作按钮与底部插槽各自独立消费事件不误触发滚顶。
  */
 @Composable
@@ -140,7 +171,12 @@ fun HiSolidTopBar(
     )
     val hasBack = showBack && onBack != null
 
-    Column(modifier.fillMaxWidth().background(barColor)) {
+    Column(
+        modifier
+            .fillMaxWidth()
+            .background(barColor)
+            .hiTopBarScrolledDivider(isScrolled),
+    ) {
         Spacer(Modifier.windowInsetsTopHeight(WindowInsets.hiTopSafeBar))
         HiCappedFontScale {
             Row(
@@ -184,6 +220,5 @@ fun HiSolidTopBar(
             }
         }
         bottomSlot?.invoke(this)
-        HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.6f), thickness = 0.5.dp)
     }
 }

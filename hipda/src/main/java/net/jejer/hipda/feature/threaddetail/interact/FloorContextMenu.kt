@@ -135,7 +135,7 @@ fun FloorContextMenuOverlay(
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
                     )
-                    HorizontalDivider(color = cs.outlineVariant)
+                    HorizontalDivider(thickness = 0.5.dp, color = cs.outlineVariant.copy(alpha = 0.5f))
 
                     FloorMenuActionRow(stringResource(R.string.thread_detail_menu_quote_reply)) {
                         if (isLoggedIn) { onDismiss(); onQuoteReply(activeFloor) } else showLoginPrompt = true
@@ -150,7 +150,7 @@ fun FloorContextMenuOverlay(
                     FloorMenuActionRow(stringResource(R.string.thread_detail_menu_select_text)) { onDismiss(); onSelectText(activeFloor) }
                     FloorMenuActionRow(stringResource(R.string.thread_detail_menu_share)) { onDismiss(); onShare(activeFloor) }
                     if (isOwnFloor) {
-                        HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.6f))
+                        HorizontalDivider(thickness = 0.5.dp, color = cs.outlineVariant.copy(alpha = 0.5f))
                         FloorMenuActionRow(stringResource(R.string.thread_detail_menu_edit)) { onDismiss(); onEdit(activeFloor) }
                         FloorMenuActionRow(stringResource(R.string.thread_detail_menu_delete), isDestructive = true) { onDismiss(); onDelete(activeFloor) }
                     }
