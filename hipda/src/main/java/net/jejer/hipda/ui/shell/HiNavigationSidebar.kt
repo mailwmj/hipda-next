@@ -107,8 +107,6 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -124,11 +122,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil3.compose.AsyncImage
-import coil3.request.ImageRequest
 import kotlinx.coroutines.launch
 import net.jejer.hipda.R
-import net.jejer.hipda.feature.common.currentHiImageLoader
+import net.jejer.hipda.feature.common.AccountAvatarImage
 import net.jejer.hipda.ui.designsystem.HiCappedFontScale
 import net.jejer.hipda.ui.designsystem.HiShapeTokens
 import net.jejer.hipda.ui.designsystem.feedback.HiCountBadge
@@ -621,19 +617,11 @@ private fun SidebarExpandedTopBar(
 ) {
     val cs = MaterialTheme.colorScheme
     val density = LocalDensity.current
-    val context = LocalContext.current
-    val imageLoader = currentHiImageLoader()
     val accountInteraction = remember { MutableInteractionSource() }
     val collapseInteraction = remember { MutableInteractionSource() }
     val username = account.username?.trim()?.takeIf { it.isNotEmpty() }
     val displayName = username ?: stringResource(R.string.shell_sidebar_login)
     val initial = username?.take(1)?.uppercase()
-    val avatarUrl = account.avatarUrl?.takeIf { url ->
-        username != null &&
-            url.none { it.isISOControl() || it.isWhitespace() } &&
-            (url.startsWith("https://", ignoreCase = true) || url.startsWith("http://", ignoreCase = true))
-    }
-    val avatarSizePx = with(density) { SidebarAccountAvatarSize.roundToPx() }
     val initialFontSize = with(density) { (SidebarAccountAvatarSize * SidebarAccountAvatarFontRatio).toSp() }
     val initialStyle = MaterialTheme.typography.labelMedium.copy(fontSize = initialFontSize, lineHeight = initialFontSize)
     val accountActionLabel = stringResource(R.string.shell_sidebar_account)
@@ -676,21 +664,7 @@ private fun SidebarExpandedTopBar(
                 } else {
                     Icon(Icons.Rounded.Person, contentDescription = null, tint = cs.onSurfaceVariant, modifier = Modifier.size(14.dp))
                 }
-                if (avatarUrl != null) {
-                    val request = remember(context, avatarUrl, avatarSizePx) {
-                        ImageRequest.Builder(context)
-                            .data(avatarUrl)
-                            .size(avatarSizePx)
-                            .build()
-                    }
-                    AsyncImage(
-                        model = request,
-                        contentDescription = null,
-                        imageLoader = imageLoader,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
+                AccountAvatarImage(if (username != null) account.avatarUrl else null, SidebarAccountAvatarSize)
             }
             Text(
                 text = displayName,

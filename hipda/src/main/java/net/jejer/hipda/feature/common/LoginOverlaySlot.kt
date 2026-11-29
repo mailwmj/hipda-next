@@ -11,4 +11,8 @@ enum class LoginOverlayMode { Login, AccountMenu }
 interface LoginOverlayRenderer {
     @Composable
     fun Content(mode: LoginOverlayMode, onDismiss: () -> Unit, onLoginSuccess: () -> Unit)
+
+    @Composable
+    fun Content(mode: LoginOverlayMode, onDismiss: () -> Unit, onLoginSuccess: () -> Unit, resolveAvatarUrl: (String) -> String?) =
+        Content(mode, onDismiss, onLoginSuccess)
 }

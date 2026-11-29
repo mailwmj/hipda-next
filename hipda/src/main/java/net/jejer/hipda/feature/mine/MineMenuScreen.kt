@@ -18,6 +18,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import net.jejer.hipda.R
 import net.jejer.hipda.data.account.SavedAccount
+import net.jejer.hipda.feature.common.AccountAvatarImage
 import net.jejer.hipda.ui.designsystem.HiShapeTokens
 import net.jejer.hipda.ui.designsystem.feedback.*
 import net.jejer.hipda.ui.designsystem.topbar.rememberHiScrollToTopAction
@@ -36,6 +37,7 @@ private val MINE_MENU_ITEMS = listOf(
 fun MineMenuScreen(
     account: SavedAccount?, onAccountClick: () -> Unit, onSelectSubEntry: (ShellSidebarEntry) -> Unit,
     modifier: Modifier = Modifier, contentPadding: PaddingValues = PaddingValues(0.dp),
+    accountAvatarUrl: String? = null,
 ) {
     val cs = MaterialTheme.colorScheme; val title = stringResource(R.string.shell_nav_mine)
     val scrollState = rememberScrollState(); val isScrolled by remember(scrollState) { derivedStateOf { scrollState.value > 0 } }
@@ -54,6 +56,7 @@ fun MineMenuScreen(
                     Box(Modifier.size(48.dp).clip(HiShapeTokens.Full).background(if (displayName != null) cs.primaryContainer else cs.surfaceContainerHigh), Alignment.Center) {
                         if (displayName != null) Text(displayName.first().uppercaseChar().toString(), style = MaterialTheme.typography.titleMedium, color = cs.onPrimaryContainer)
                         else Icon(Icons.Rounded.Person, null, tint = cs.onSurfaceVariant, modifier = Modifier.size(24.dp))
+                        AccountAvatarImage(avatarUrl = if (displayName != null) accountAvatarUrl else null, size = 48.dp)
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(displayName ?: stringResource(R.string.shell_sidebar_login), style = MaterialTheme.typography.titleMedium, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)

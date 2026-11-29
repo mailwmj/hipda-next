@@ -129,7 +129,7 @@ class AccountManagementViewModel(private val authRepository: AuthRepository) : V
 
 /** 正式账号管理浮层（接管 `LoginOverlayMode.AccountMenu`，收口 `R-E15 S2`；零毛玻璃）。 */
 @Composable
-fun AccountManagementOverlay(viewModel: AccountManagementViewModel, onAddAccount: () -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
+fun AccountManagementOverlay(viewModel: AccountManagementViewModel, onAddAccount: () -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier, resolveAvatarUrl: (String) -> String? = { null }) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbar = LocalPaneSnackbarController.current
     val switchedFmt = stringResource(R.string.settings_account_switched)
@@ -143,6 +143,7 @@ fun AccountManagementOverlay(viewModel: AccountManagementViewModel, onAddAccount
         onClearCredentials = { viewModel.clearCredentialsAndLogout(it, snackbar, loggedOutMsg, onDismiss) },
         onDismiss = onDismiss,
         onRemoveSavedAccount = { viewModel.removeSavedAccount(it, snackbar, removedFmt) },
+        resolveAvatarUrl = resolveAvatarUrl,
         modifier = modifier,
     )
 }
@@ -156,6 +157,7 @@ fun AccountManagementContent(
     onClearCredentials: (String) -> Unit,
     onDismiss: () -> Unit,
     onRemoveSavedAccount: (SavedAccount) -> Unit = {},
+    resolveAvatarUrl: (String) -> String? = { null },
     modifier: Modifier = Modifier,
 ) {
     val cs = MaterialTheme.colorScheme
@@ -199,6 +201,7 @@ fun AccountManagementContent(
                                 Alignment.Center,
                             ) {
                                 Text(account.username.trim().firstOrNull()?.uppercase() ?: "?", style = MaterialTheme.typography.titleMedium, color = if (isCurrent) cs.onPrimaryContainer else cs.onSurface)
+                                AccountAvatarImage(resolveAvatarUrl(account.uid), 40.dp)
                             }
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(account.username, style = MaterialTheme.typography.titleMedium, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)

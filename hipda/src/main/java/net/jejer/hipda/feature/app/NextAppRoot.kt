@@ -53,9 +53,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import net.jejer.hipda.R
 import net.jejer.hipda.data.account.SavedAccount
-import net.jejer.hipda.data.message.deriveAvatarBaseUrl
 import net.jejer.hipda.data.settings.AppSettings
-import net.jejer.hipda.parser.common.DiscuzUrlHelper
 import net.jejer.hipda.feature.common.AttachmentDownloadHandler
 import net.jejer.hipda.feature.common.ForumListSource
 import net.jejer.hipda.feature.common.HiThemeSettingsAdapter
@@ -75,6 +73,7 @@ import net.jejer.hipda.feature.common.SafeLinkPolicy
 import net.jejer.hipda.feature.common.SearchMinePaneRenderer
 import net.jejer.hipda.feature.common.SettingsGroup
 import net.jejer.hipda.feature.common.SettingsProfilePaneRenderer
+import net.jejer.hipda.feature.common.accountAvatarUrl
 import net.jejer.hipda.feature.compose.FullEditorPlacement
 import net.jejer.hipda.feature.compose.FullEditorRequest
 import net.jejer.hipda.feature.compose.FullEditorRequestBus
@@ -293,6 +292,9 @@ fun NextAppRoot(
         if (loginOverlayRenderer != null) hostViewModel.openLoginOverlay(mode) else onFallbackLoginClick?.invoke()
     }
     val openLogin = { openLoginOrAccount(LoginOverlayMode.Login) }
+    val accountAvatarResolver: (String) -> String? = remember(settings.forumServer) {
+        { uid -> accountAvatarUrl(uid, settings.forumServer) }
+    }
     val sidebarState = remember(
         appState.selectedSidebarEntry,
         settings.followedForums,
@@ -488,6 +490,7 @@ fun NextAppRoot(
                                         padding, listState,
                                         account = account,
                                         onAccountClick = { openLoginOrAccount(if (account != null) LoginOverlayMode.AccountMenu else LoginOverlayMode.Login) },
+                                        accountAvatarUrl = sidebarState.account.avatarUrl,
                                     )
                                 else -> UnbuiltEntryPlaceholder(entryPlaceholderText(entry), showBack, onBack, padding)
                             }
@@ -495,7 +498,9 @@ fun NextAppRoot(
                         mineMenuContent = { padding ->
                             val onAccountAction = { openLoginOrAccount(if (account != null) LoginOverlayMode.AccountMenu else LoginOverlayMode.Login) }
                             if (searchMinePaneRenderer != null) {
-                                searchMinePaneRenderer.MineMenuContent(account, onAccountAction, hostViewModel::selectSidebarEntry, padding)
+                                searchMinePaneRenderer.MineMenuContent(
+                                    account, onAccountAction, hostViewModel::selectSidebarEntry, padding, sidebarState.account.avatarUrl,
+                                )
                             } else {
                                 UnbuiltEntryPlaceholder(
                                     message = account?.username ?: stringResource(R.string.shell_sidebar_mine),
@@ -548,7 +553,9 @@ fun NextAppRoot(
                 // 看图全屏覆盖期间暂缓挂起登录浮层（保留 loginOverlayMode 待退出看图后恢复），确保任何触发顺序下均严格满足「看图 > 登录」
                 val overlayMode = appState.loginOverlayMode
                 if (overlayMode != null && loginOverlayRenderer != null && !isImageViewerOpen) {
-                    loginOverlayRenderer.Content(overlayMode, hostViewModel::dismissLoginOverlay, hostViewModel::dismissLoginOverlay)
+                    loginOverlayRenderer.Content(
+                        overlayMode, hostViewModel::dismissLoginOverlay, hostViewModel::dismissLoginOverlay, accountAvatarResolver,
+                    )
                 }
 
                 // 兜底拦截：位于登录浮层之后确保 LIFO 返回优先级严格满足「看图 > 登录 > 完整编辑器(全屏/模态) > 抽屉 > 表情 > 快速回复 > 位置栈 > 多栏返回栈」；
@@ -643,6 +650,5 @@ private fun UnbuiltEntryPlaceholder(
 
 internal fun resolveSidebarAccount(account: SavedAccount?, forumServer: String): HiSidebarAccount {
     val username = account?.username?.trim()?.takeIf { it.isNotEmpty() } ?: return HiSidebarAccount()
-    val avatarUrl = SafeLinkPolicy.sanitizeHttpUrl(DiscuzUrlHelper.avatarUrlForUid(account.uid, deriveAvatarBaseUrl(forumServer)))
-    return HiSidebarAccount(username = username, avatarUrl = avatarUrl)
+    return HiSidebarAccount(username = username, avatarUrl = accountAvatarUrl(account.uid, forumServer))
 }

@@ -96,6 +96,7 @@ fun SettingsGroupsPane(
     listState: LazyListState = rememberLazyListState(),
     highlightSelected: Boolean = isSidebar,
     account: SavedAccount? = null,
+    accountAvatarUrl: String? = null,
     onAccountClick: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -109,6 +110,7 @@ fun SettingsGroupsPane(
             item(key = "settings_account_entry") {
                 SettingsAccountEntryRow(
                     account = account,
+                    avatarUrl = accountAvatarUrl,
                     highlightSelected = highlightSelected,
                     onClick = onAccountClick,
                 )
@@ -144,6 +146,7 @@ fun SettingsGroupsPane(
 @Composable
 private fun SettingsAccountEntryRow(
     account: SavedAccount?,
+    avatarUrl: String?,
     highlightSelected: Boolean,
     onClick: () -> Unit,
 ) {
@@ -166,7 +169,8 @@ private fun SettingsAccountEntryRow(
             modifier = Modifier
                 .size(32.dp)
                 .clip(HiShapeTokens.Full)
-                .background(if (username != null) cs.primaryContainer else cs.surfaceContainerHigh),
+                .background(if (username != null) cs.primaryContainer else cs.surfaceContainerHigh)
+                .clearAndSetSemantics {},
             contentAlignment = Alignment.Center,
         ) {
             if (!initial.isNullOrEmpty()) {
@@ -176,11 +180,11 @@ private fun SettingsAccountEntryRow(
                     color = cs.onPrimaryContainer,
                     maxLines = 1,
                     softWrap = false,
-                    modifier = Modifier.clearAndSetSemantics {},
                 )
             } else {
                 Icon(Icons.Rounded.Person, contentDescription = null, tint = cs.onSurfaceVariant, modifier = Modifier.size(19.dp))
             }
+            AccountAvatarImage(avatarUrl = if (username != null) avatarUrl else null, size = 32.dp)
         }
         Text(
             text = displayName,
