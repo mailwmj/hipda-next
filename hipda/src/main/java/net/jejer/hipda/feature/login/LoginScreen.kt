@@ -39,6 +39,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import net.jejer.hipda.R
 import net.jejer.hipda.feature.common.asString
 import net.jejer.hipda.ui.challenge.ChallengeStatusView
+import net.jejer.hipda.ui.designsystem.HiCappedFontScale
 import net.jejer.hipda.ui.designsystem.HiFilledTextField
 import net.jejer.hipda.ui.designsystem.HiShapeTokens
 import net.jejer.hipda.ui.designsystem.hiFullscreenOverlaySafePadding
@@ -131,7 +132,7 @@ fun LoginScreenContent(
             ) {
                 Column(Modifier.fillMaxWidth()) {
                     LoginTopBar(title, isModalCard = true, onDismiss = onDismiss)
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                     formBody(Modifier.background(MaterialTheme.colorScheme.surface))
                 }
             }
@@ -143,7 +144,7 @@ fun LoginScreenContent(
         ) {
             Column(Modifier.fillMaxSize().hiFullscreenOverlaySafePadding(includeTop = true, includeBottomNav = true, includeIme = true)) {
                 LoginTopBar(title, isModalCard = false, onDismiss = onDismiss)
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                     formBody(Modifier.widthIn(max = LOGIN_MAX_WIDTH))
                 }
@@ -156,26 +157,34 @@ fun LoginScreenContent(
 private fun LoginTopBar(title: String, isModalCard: Boolean, onDismiss: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val btnMod = Modifier.defaultMinSize(48.dp, 48.dp).hiPressScale(interaction)
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = if (isModalCard) 20.dp else 8.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (!isModalCard) {
-            IconButton(onClick = onDismiss, interactionSource = interaction, modifier = btnMod) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.common_action_back))
+    HiCappedFontScale {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .padding(start = if (isModalCard) 16.dp else 4.dp, end = if (isModalCard) 4.dp else 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (!isModalCard) {
+                IconButton(onClick = onDismiss, interactionSource = interaction, modifier = btnMod) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.common_action_back))
+                }
             }
-        }
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f).padding(horizontal = if (isModalCard) 0.dp else 8.dp).semantics { heading() },
-        )
-        if (isModalCard) {
-            IconButton(onClick = onDismiss, interactionSource = interaction, modifier = btnMod) {
-                Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.login_action_close))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = if (isModalCard) 0.dp else 4.dp, end = if (isModalCard) 4.dp else 0.dp)
+                    .semantics { heading() },
+            )
+            if (isModalCard) {
+                IconButton(onClick = onDismiss, interactionSource = interaction, modifier = btnMod) {
+                    Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.login_action_close))
+                }
             }
         }
     }
@@ -228,7 +237,8 @@ private fun LoginFormBody(
             errorText = usernameErr?.let { stringResource(it.messageRes) },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next, autoCorrectEnabled = false),
             keyboardActions = KeyboardActions(onNext = { passwordFocus.requestFocus() }),
-            modifier = Modifier.fillMaxWidth().focusRequester(usernameFocus),
+            modifier = Modifier.fillMaxWidth(),
+            fieldModifier = Modifier.focusRequester(usernameFocus),
         )
 
         val passwordErr = uiState.fieldError?.takeIf { it.field == LoginField.Password }
@@ -265,7 +275,8 @@ private fun LoginFormBody(
                 onNext = { if (uiState.showSecurityAnswer) answerFocus.requestFocus() },
                 onDone = { onSubmit() },
             ),
-            modifier = Modifier.fillMaxWidth().focusRequester(passwordFocus),
+            modifier = Modifier.fillMaxWidth(),
+            fieldModifier = Modifier.focusRequester(passwordFocus),
         )
 
         val answerErr = uiState.fieldError?.takeIf { it.field == LoginField.SecurityAnswer }
@@ -293,7 +304,8 @@ private fun LoginFormBody(
                 errorText = answerErr?.let { stringResource(it.messageRes) },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done, autoCorrectEnabled = false),
                 keyboardActions = KeyboardActions(onDone = { onSubmit() }),
-                modifier = Modifier.fillMaxWidth().focusRequester(answerFocus),
+                modifier = Modifier.fillMaxWidth(),
+                fieldModifier = Modifier.focusRequester(answerFocus),
             )
         }
 
@@ -353,7 +365,8 @@ private fun SecurityQuestionDropdown(
             inModal = inModal,
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded && enabled) },
             errorText = collapsedErrorRes?.let { stringResource(it) },
-            modifier = Modifier.fillMaxWidth().focusRequester(focusRequester).menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = enabled),
+            modifier = Modifier.fillMaxWidth(),
+            fieldModifier = Modifier.focusRequester(focusRequester).menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = enabled),
         )
         ExposedDropdownMenu(expanded = expanded && enabled, onDismissRequest = { expanded = false }) {
             DISCUZ_SECURITY_QUESTIONS.forEach { option ->

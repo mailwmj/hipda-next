@@ -61,13 +61,13 @@ internal fun FloorModalDialogScaffold(
                     maxLines = titleMaxLines, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp).semantics { heading() },
                 )
-                HorizontalDivider(color = cs.outlineVariant)
+                HorizontalDivider(thickness = 0.5.dp, color = cs.outlineVariant.copy(alpha = 0.5f))
                 Box(
                     modifier = Modifier.fillMaxWidth().weight(1f, fill = false)
                         .verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
                     content = content,
                 )
-                HorizontalDivider(color = cs.outlineVariant)
+                HorizontalDivider(thickness = 0.5.dp, color = cs.outlineVariant.copy(alpha = 0.5f))
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = onDismiss, shape = HiShapeTokens.Small, modifier = Modifier.defaultMinSize(48.dp, 48.dp)) {
                         Text(stringResource(R.string.thread_detail_action_close))

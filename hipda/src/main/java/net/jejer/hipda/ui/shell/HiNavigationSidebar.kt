@@ -141,6 +141,7 @@ import net.jejer.hipda.ui.designsystem.motion.hiScaleOut
 import net.jejer.hipda.ui.designsystem.motion.hiShrinkVertically
 import net.jejer.hipda.ui.designsystem.motion.hiSlideInHorizontally
 import net.jejer.hipda.ui.designsystem.motion.hiSlideOutHorizontally
+import net.jejer.hipda.ui.designsystem.topbar.hiTopBarScrolledDivider
 
 private val SidebarFixedBarHeight: Dp = 48.dp
 private val SidebarBottomFixedBarHeight: Dp = 48.dp
@@ -210,7 +211,7 @@ fun HiNavigationSidebar(
     onToggleMineGroup: () -> Unit,
     onCollapsedMineClick: () -> Unit,
     onSelectEntry: (ShellSidebarEntry) -> Unit,
-    onAccountClick: () -> Unit,
+    @Suppress("UNUSED_PARAMETER") onAccountClick: () -> Unit = {},
     onManageForumsClick: () -> Unit,
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
@@ -271,7 +272,6 @@ fun HiNavigationSidebar(
                     onToggleMineGroup = onToggleMineGroup,
                     onCollapsedMineClick = onCollapsedMineClick,
                     onSelectEntry = onSelectEntry,
-                    onAccountClick = onAccountClick,
                     onManageForumsClick = onManageForumsClick,
                 )
             }
@@ -293,7 +293,7 @@ internal fun HiNavigationSidebarModalOverlay(
     onDismiss: () -> Unit,
     onToggleMineGroup: () -> Unit,
     onSelectEntry: (ShellSidebarEntry) -> Unit,
-    onAccountClick: () -> Unit,
+    @Suppress("UNUSED_PARAMETER") onAccountClick: () -> Unit = {},
     onManageForumsClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -403,7 +403,6 @@ internal fun HiNavigationSidebarModalOverlay(
                         onToggleMineGroup = onToggleMineGroup,
                         onCollapsedMineClick = {},
                         onSelectEntry = { entry -> onDismiss(); onSelectEntry(entry) },
-                        onAccountClick = { onDismiss(); onAccountClick() },
                         onManageForumsClick = { onDismiss(); onManageForumsClick() },
                         modifier = Modifier.windowInsetsPadding(WindowInsets.hiHorizontalSafeInsets.only(WindowInsetsSides.Start)),
                     )
@@ -432,7 +431,6 @@ private fun SidebarColumnBody(
     onToggleMineGroup: () -> Unit,
     onCollapsedMineClick: () -> Unit,
     onSelectEntry: (ShellSidebarEntry) -> Unit,
-    onAccountClick: () -> Unit,
     onManageForumsClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -440,23 +438,10 @@ private fun SidebarColumnBody(
     val isScrolled by remember(listState) {
         derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0 }
     }
-    val canScrollDown by remember(listState) {
-        derivedStateOf { listState.canScrollForward }
-    }
     val topBarBg by animateColorAsState(
         targetValue = if (isScrolled) cs.surfaceContainer else cs.surfaceContainerLow,
         animationSpec = HiMotion.effectsDefault(),
         label = "SidebarTopBarBg",
-    )
-    val topBarDividerAlpha by animateFloatAsState(
-        targetValue = if (isScrolled) 1f else 0f,
-        animationSpec = HiMotion.effectsDefault(),
-        label = "SidebarTopBarDividerAlpha",
-    )
-    val collapsedBottomDividerAlpha by animateFloatAsState(
-        targetValue = if (canScrollDown) 1f else 0f,
-        animationSpec = HiMotion.effectsDefault(),
-        label = "SidebarBottomDividerAlpha",
     )
     val forums = remember(state.followedForumIds, state.forumNames) {
         ForumMetadataRegistry.resolveAll(state.followedForumIds, state.forumNames)
@@ -470,6 +455,7 @@ private fun SidebarColumnBody(
                 .testTag(HiShellTestTags.SidebarTopBar)
                 .fillMaxWidth()
                 .background(topBarBg)
+                .hiTopBarScrolledDivider(isScrolled)
                 .windowInsetsPadding(WindowInsets.hiTopSafeBar),
         ) {
             if (expanded) {
@@ -486,13 +472,6 @@ private fun SidebarColumnBody(
                     Icon(Icons.Rounded.Menu, contentDescription = null, tint = cs.onSurfaceVariant, modifier = Modifier.size(22.dp))
                 }
             }
-            HorizontalDivider(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .graphicsLayer { alpha = topBarDividerAlpha },
-                thickness = 0.5.dp,
-                color = cs.outlineVariant.copy(alpha = 0.6f),
-            )
         }
 
         // 中间可滚动区：上方 5 行功能入口 + 9dp 分隔线 + 关注版块列表
@@ -565,8 +544,8 @@ private fun SidebarColumnBody(
                 Box(Modifier.fillMaxWidth().height(SidebarDividerSectionHeight), Alignment.Center) {
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = if (expanded) 12.dp else 10.dp),
-                        thickness = 1.dp,
-                        color = cs.outlineVariant,
+                        thickness = 0.5.dp,
+                        color = cs.outlineVariant.copy(alpha = 0.5f),
                     )
                 }
             }
@@ -604,59 +583,27 @@ private fun SidebarColumnBody(
                         Icon(Icons.Rounded.Add, contentDescription = null, tint = cs.onSurfaceVariant, modifier = Modifier.size(22.dp))
                     }
                 }
-                item(key = "collapsed_settings") {
-                    SidebarNavigationRow(
-                        label = stringResource(R.string.shell_sidebar_settings),
-                        selectedIcon = Icons.Rounded.Settings,
-                        unselectedIcon = Icons.Outlined.Settings,
-                        selected = state.selectedEntry == ShellSidebarEntry.Settings,
-                        expanded = false,
-                        unreadCount = 0,
-                        tag = HiShellTestTags.sidebarEntry(ShellSidebarEntry.Settings),
-                        onClick = { onSelectEntry(ShellSidebarEntry.Settings) },
-                    )
-                }
             }
         }
 
-        // 底部固定区（48dp，展开态固定“设置”+ 1dp 顶线；收起态固定圆形账号头像）
+        // 底部固定区（48dp，展开/收起态统一固定“设置”+ 0.5dp 顶线）
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)),
         ) {
-            if (expanded) {
-                HorizontalDivider(thickness = 1.dp, color = cs.outlineVariant)
-                Box(Modifier.fillMaxWidth().heightIn(min = SidebarBottomFixedBarHeight), contentAlignment = Alignment.Center) {
-                    SidebarNavigationRow(
-                        label = stringResource(R.string.shell_sidebar_settings),
-                        selectedIcon = Icons.Rounded.Settings,
-                        unselectedIcon = Icons.Outlined.Settings,
-                        selected = state.selectedEntry == ShellSidebarEntry.Settings,
-                        expanded = true,
-                        unreadCount = 0,
-                        tag = HiShellTestTags.sidebarEntry(ShellSidebarEntry.Settings),
-                        onClick = { onSelectEntry(ShellSidebarEntry.Settings) },
-                    )
-                }
-            } else {
-                HorizontalDivider(
-                    modifier = Modifier.graphicsLayer { alpha = collapsedBottomDividerAlpha },
-                    thickness = 1.dp,
-                    color = cs.outlineVariant,
+            HorizontalDivider(thickness = 0.5.dp, color = cs.outlineVariant.copy(alpha = 0.5f))
+            Box(Modifier.fillMaxWidth().heightIn(min = SidebarBottomFixedBarHeight), contentAlignment = Alignment.Center) {
+                SidebarNavigationRow(
+                    label = stringResource(R.string.shell_sidebar_settings),
+                    selectedIcon = Icons.Rounded.Settings,
+                    unselectedIcon = Icons.Outlined.Settings,
+                    selected = state.selectedEntry == ShellSidebarEntry.Settings,
+                    expanded = expanded,
+                    unreadCount = 0,
+                    tag = HiShellTestTags.sidebarEntry(ShellSidebarEntry.Settings),
+                    onClick = { onSelectEntry(ShellSidebarEntry.Settings) },
                 )
-                val accountLabel = state.account.username?.takeIf { it.isNotBlank() }
-                    ?: stringResource(R.string.shell_sidebar_login)
-                SidebarCollapsedSlot(
-                    tag = HiShellTestTags.SidebarAccountRow,
-                    tooltip = accountLabel,
-                    selected = false,
-                    isTab = false,
-                    onClick = onAccountClick,
-                    slotHeight = SidebarBottomFixedBarHeight,
-                ) {
-                    SidebarAvatarCircle(account = state.account, size = 32.dp)
-                }
             }
         }
     }
@@ -1115,32 +1062,6 @@ private fun SidebarCollapsedSlot(
                     content = content,
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun SidebarAvatarCircle(account: HiSidebarAccount, size: Dp) {
-    val cs = MaterialTheme.colorScheme
-    Box(
-        modifier = Modifier
-            .size(size)
-            .clip(HiShapeTokens.Full)
-            .background(if (account.isLoggedIn) cs.primaryContainer else cs.surfaceContainerHigh),
-        contentAlignment = Alignment.Center,
-    ) {
-        val initial = (account.avatarLabel ?: account.username)?.trim()?.take(1)?.uppercase()
-        if (!initial.isNullOrEmpty()) {
-            Text(
-                text = initial,
-                style = MaterialTheme.typography.labelMedium,
-                color = cs.onPrimaryContainer,
-                maxLines = 1,
-                softWrap = false,
-                modifier = Modifier.clearAndSetSemantics {},
-            )
-        } else {
-            Icon(Icons.Rounded.Person, contentDescription = null, tint = cs.onSurfaceVariant, modifier = Modifier.size(size * 0.6f))
         }
     }
 }

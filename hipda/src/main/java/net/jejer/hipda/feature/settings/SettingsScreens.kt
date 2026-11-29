@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.List
 import androidx.compose.material.icons.rounded.*
@@ -51,13 +50,14 @@ import net.jejer.hipda.ui.designsystem.feedback.hiListItemPressIndication
 import net.jejer.hipda.ui.designsystem.feedback.hiPressScale
 import net.jejer.hipda.ui.designsystem.motion.*
 import net.jejer.hipda.ui.designsystem.state.HiLoadingSpinner
+import net.jejer.hipda.ui.designsystem.topbar.HiSolidTopBar
 import net.jejer.hipda.ui.shell.ForumMetadata
 import net.jejer.hipda.ui.shell.ForumMetadataRegistry
 
 private enum class SettingsSubPage { ManageForums, Blacklist }
 private enum class SettingsDialogKind { TailText, TailUrl, ForumServer, CacheLimit, QuietBegin, QuietEnd, ErrorLogs }
 
-/** 纯色设置顶栏（零毛玻璃，`surface -> surfaceContainer` 随滚渐变）。 */
+/** 纯色设置顶栏（委托设计系统统一 [HiSolidTopBar]，零毛玻璃，静止无底线、滚动后 0.5dp 底线淡入）。 */
 @Composable
 internal fun SettingsSolidTopBar(
     title: String,
@@ -65,23 +65,15 @@ internal fun SettingsSolidTopBar(
     showBack: Boolean,
     onBack: (() -> Unit)?,
     modifier: Modifier = Modifier,
-) {
-    val cs = MaterialTheme.colorScheme
-    val bgColor by animateColorAsState(if (scrolled) cs.surfaceContainer else cs.surface, HiMotion.effectsDefault(), label = "SettingsTopBarColor")
-    Column(modifier.fillMaxWidth().background(bgColor)) {
-        Spacer(Modifier.windowInsetsTopHeight(WindowInsets.hiTopSafeBar))
-        Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = if (showBack) 4.dp else 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (showBack && onBack != null) {
-                val interaction = remember { MutableInteractionSource() }
-                IconButton(onBack, Modifier.defaultMinSize(48.dp, 48.dp).hiPressScale(interaction), interactionSource = interaction) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.common_action_back), tint = cs.onSurface)
-                }
-            }
-            Text(title, style = MaterialTheme.typography.titleLarge, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(horizontal = if (showBack) 4.dp else 0.dp).semantics { heading() })
-        }
-        HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.6f), thickness = 0.5.dp)
-    }
-}
+) = HiSolidTopBar(
+    title = title,
+    isScrolled = scrolled,
+    modifier = modifier,
+    showBack = showBack,
+    onBack = onBack,
+    titleHorizontalPadding = if (showBack && onBack != null) 4.dp else 0.dp,
+    endPadding = if (showBack && onBack != null) 4.dp else 16.dp,
+)
 
 @Composable
 internal fun HiExpandableSection(visible: Boolean, content: @Composable () -> Unit) {

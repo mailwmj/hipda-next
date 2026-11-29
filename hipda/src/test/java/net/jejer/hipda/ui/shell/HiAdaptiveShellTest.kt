@@ -848,10 +848,13 @@ class HiAdaptiveShellTest {
         val sidebarBounds = onNodeWithTag(HiShellTestTags.NavigationSidebar).fetchSemanticsNode().boundsInRoot
         val topBarBounds = onNodeWithTag(HiShellTestTags.SidebarTopBar).fetchSemanticsNode().boundsInRoot
         val listBounds = onNodeWithTag(HiShellTestTags.SidebarList).fetchSemanticsNode().boundsInRoot
-        val bottomAccountBounds = onNodeWithTag(HiShellTestTags.SidebarAccountRow).fetchSemanticsNode().boundsInRoot
+        onNodeWithTag(HiShellTestTags.SidebarAccountRow).assertDoesNotExist()
+        val bottomSettingsBounds = onNodeWithTag(HiShellTestTags.sidebarEntry(ShellSidebarEntry.Settings)).fetchSemanticsNode().boundsInRoot
         assertEquals("749dp 下左侧栏应贴左", 0f, sidebarBounds.left, 1f)
         assertEquals("749dp 下左侧栏宽应为 64dp", 64f, with(density) { sidebarBounds.width.toDp().value }, 1f)
         assertEquals("64dp 图标轨顶部栏（含 24dp 状态栏）应精确为 72dp（顶栏净高 48dp）", 72f, with(density) { topBarBounds.height.toDp().value }, 1f)
+        assertTrue("底部设置入口应完整在窗口可视区内：settings=$bottomSettingsBounds, root=$rootBounds", bottomSettingsBounds.top >= rootBounds.top && bottomSettingsBounds.bottom <= rootBounds.bottom)
+        assertTrue("底部设置入口必须固定于列表下方：settings.top=${bottomSettingsBounds.top}, list.bottom=${listBounds.bottom}", bottomSettingsBounds.top >= listBounds.bottom - 1f)
 
         // 断言默认 3 个关注版块（Discovery=2, Buy & Sell=6, Geek Talks=7）全部完整位于可视区、列表区内且严格位于底栏之上
         listOf(2, 6, 7).forEach { fid ->
@@ -859,7 +862,7 @@ class HiAdaptiveShellTest {
             val b = node.boundsInRoot
             assertTrue("版块 $fid 应完整在窗口内：top=${b.top}, bottom=${b.bottom}, root=$rootBounds", b.top >= rootBounds.top && b.bottom <= rootBounds.bottom)
             assertTrue("版块 $fid 应完整在列表可视区内：top=${b.top}, bottom=${b.bottom}, list=$listBounds", b.top >= listBounds.top - 1f && b.bottom <= listBounds.bottom + 1f)
-            assertTrue("版块 $fid 必须严格位于底部固定栏上方：bottom=${b.bottom}, bottomBar.top=${bottomAccountBounds.top}", b.bottom <= bottomAccountBounds.top + 1f)
+            assertTrue("版块 $fid 必须严格位于底部固定栏上方：bottom=${b.bottom}, bottomBar.top=${bottomSettingsBounds.top}", b.bottom <= bottomSettingsBounds.top + 1f)
             assertTrue("版块 $fid 触摸宽应 ≥ 48dp", with(density) { b.width.toDp() } >= 47.5.dp)
             assertTrue("版块 $fid 触摸高应 ≥ 48dp", with(density) { b.height.toDp() } >= 47.5.dp)
         }
@@ -880,7 +883,7 @@ class HiAdaptiveShellTest {
     fun sidebarModalDrawer_noLeftEdgeSwipe_locksFocus_closesOnBackEscapeAndModalAction() = withAnimatorDurationScale(1f) {
         var underlyingClicks by mutableIntStateOf(0)
         var manageForumsClicks by mutableIntStateOf(0)
-        var accountClicks by mutableIntStateOf(0)
+        var lastSelectedEntry by mutableStateOf<ShellSidebarEntry?>(null)
         var hostBackDispatcher: OnBackPressedDispatcher? = null
         setContent {
             hostBackDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
@@ -888,8 +891,8 @@ class HiAdaptiveShellTest {
                 HiAdaptiveShell(
                     selected = ShellDestination.Forum,
                     onSelect = {},
+                    onSelectSidebarEntry = { lastSelectedEntry = it },
                     onManageForumsClick = { manageForumsClicks++ },
-                    onAccountClick = { accountClicks++ },
                 ) { _, _ ->
                     Box(Modifier.fillMaxSize()) {
                         Box(
@@ -958,7 +961,7 @@ class HiAdaptiveShellTest {
         onNodeWithTag(HiShellTestTags.sidebarEntry(ShellSidebarEntry.MyReplies)).assertIsDisplayed()
         onNodeWithTag(HiShellTestTags.sidebarEntry(ShellSidebarEntry.History)).assertIsDisplayed()
 
-        // 7. 从浮层内点“管理版块”同步先关闭浮层再触发居中模态回调；浮层顶部不含账号行，收起 64dp 轨底部仍保留账号头像入口
+        // 7. 从浮层内点“管理版块”同步先关闭浮层再触发居中模态回调；浮层与 64dp 收起轨均不含账号行，收起轨底部固定「设置」可点击
         onNodeWithTag(HiShellTestTags.SidebarManageForumsButton).performClick()
         waitForIdle()
         assertEquals(1, manageForumsClicks)
@@ -971,9 +974,10 @@ class HiAdaptiveShellTest {
         onNodeWithTag(HiShellTestTags.SidebarToggleButton).performClick()
         waitForIdle()
         onNodeWithTag(HiShellTestTags.SidebarModalDrawer).assertDoesNotExist()
-        onNodeWithTag(HiShellTestTags.SidebarAccountRow).assertIsDisplayed().performClick()
+        onNodeWithTag(HiShellTestTags.SidebarAccountRow).assertDoesNotExist()
+        onNodeWithTag(HiShellTestTags.sidebarEntry(ShellSidebarEntry.Settings)).assertIsDisplayed().performClick()
         waitForIdle()
-        assertEquals(1, accountClicks)
+        assertEquals(ShellSidebarEntry.Settings, lastSelectedEntry)
     }
 
     @Test

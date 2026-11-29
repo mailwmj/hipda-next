@@ -3,8 +3,11 @@ package net.jejer.hipda.ui.designsystem
 import android.app.Application
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
@@ -20,12 +23,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -175,5 +181,57 @@ class HiFilledTextFieldTest {
         assertEquals("第一行\n第二行", latestSms)
         onNodeWithText("标题至少 6 个字").assertIsDisplayed()
         onNode(SemanticsMatcher.expectValue(SemanticsProperties.Error, "标题至少 6 个字")).assertExists()
+    }
+
+    @Test
+    fun labeledField_appliesCallerWidthPaddingAndRowWeightToOuterContainer_andFocusRequesterWorks() = withAnimatorDurationScale(0f) {
+        val outerFocus = FocusRequester()
+        val innerFocus = FocusRequester()
+        setContent {
+            HiTheme(themeMode = HiThemeMode.LIGHT, seed = HiColorPresets.Brand.toSeed()) {
+                Column(Modifier.fillMaxWidth()) {
+                    HiFilledTextField(
+                        value = "",
+                        onValueChange = {},
+                        label = "宽度内距",
+                        modifier = Modifier.width(180.dp).padding(horizontal = 12.dp).focusRequester(outerFocus),
+                    )
+                    Row(Modifier.width(320.dp)) {
+                        HiFilledTextField(
+                            value = "",
+                            onValueChange = {},
+                            label = "左栏",
+                            modifier = Modifier.weight(1f),
+                            fieldModifier = Modifier.focusRequester(innerFocus),
+                        )
+                        HiFilledTextField(
+                            value = "",
+                            onValueChange = {},
+                            label = "右栏",
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+        }
+        waitForIdle()
+
+        val sizedBounds = onNode(hasSetTextAction() and hasText("宽度内距")).fetchSemanticsNode().boundsInRoot
+        assertEquals(156f, with(density) { sizedBounds.width.toDp().value }, 1.5f)
+        assertEquals(12f, with(density) { sizedBounds.left.toDp().value }, 1.5f)
+
+        val leftBounds = onNode(hasSetTextAction() and hasText("左栏")).fetchSemanticsNode().boundsInRoot
+        val rightBounds = onNode(hasSetTextAction() and hasText("右栏")).fetchSemanticsNode().boundsInRoot
+        assertEquals(160f, with(density) { leftBounds.width.toDp().value }, 1.5f)
+        assertEquals(160f, with(density) { rightBounds.width.toDp().value }, 1.5f)
+        assertTrue("Row 内两个带 label 输入框应水平并排", leftBounds.right <= rightBounds.left + 1f)
+
+        runOnIdle { outerFocus.requestFocus() }
+        waitForIdle()
+        onNode(hasSetTextAction() and hasText("宽度内距")).assertIsFocused()
+
+        runOnIdle { innerFocus.requestFocus() }
+        waitForIdle()
+        onNode(hasSetTextAction() and hasText("左栏")).assertIsFocused()
     }
 }
