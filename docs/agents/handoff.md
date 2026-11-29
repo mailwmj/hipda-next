@@ -8,7 +8,7 @@
 
 ## 进行中
 - U16 已合入 `main`（`5cc2514`，R-U16 APPROVE）；0.5.1 更新说明已补（`0e66398`）。
-- U17（设置首行、「我的」账号卡、账号浮层改为加载真实头像，复用 U16 的地址派生与绘制层）实现中。
+- U17 已合入（`f652997`，R-U17 APPROVE）；0.5.1 更新说明已同步（`ad1e704`）。
 - CI-fast 已合入（`da12e99`）；README 配图已按 U16 重做并合入（`7e3b1e9`，脚本 `docs/screenshots/make_readme_shots.py`）。
 - `v0.5.1` tag 尚未推：用户决定等 U17 合入、README 配图重做（D-readme-shots）合入、main CI 全绿后一起发；推 tag 前手动跑一次 `emulator=true` 冒烟（R8 只在 release 包生效）。CI-fast 不影响安装包，不等它。
 
@@ -22,6 +22,7 @@
 - `MainActivity` 为 `singleTop`，外部应用不带 `NEW_TASK` 拉起时留在调用方任务栈，按使用习惯确认是否要改（R-M7-1 S2）。
 
 ## 审查遗留建议（未做，按需开卡）
+- 账号头像（R-U17）：测试桩改用默认参数以删去插槽过渡重载（约省 25 行）、折行超长定义；账号浮层循环补 `key(account.uid)`；`AccountAvatarEntriesU17Test` 补切号/删号后的地址断言。
 - `NextAppRootOfflineImageLoaderScanTest`（355 行源码扫描）在已有 Coil SPI 外网拦截下偏重，有误报/漏报风险，可收敛为检查拦截记录的轻量 TestRule（R-U16 R2-S1）。
 - 收藏页三栏没有选中高亮（U12 未做，需改外壳与槽位接线）。
 - 自动加载：断网下拉刷新可能多试探一次下一页（R-U12 R2-S1）；论坛暂停后的手动续载已有上限。
