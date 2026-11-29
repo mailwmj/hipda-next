@@ -1,10 +1,12 @@
 package net.jejer.hipda.feature.search
 
 import androidx.compose.animation.*
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.*
@@ -12,12 +14,18 @@ import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.collectLatest
@@ -66,6 +74,11 @@ fun SearchPane(
     }
 }
 
+private val SEARCH_WIDE_BREAKPOINT: Dp = 840.dp
+private val SEARCH_MAX_BODY_WIDTH: Dp = 680.dp
+private val SEARCH_CAPSULE_VISUAL_HEIGHT: Dp = 34.dp
+private val SEARCH_ROW_END_FADE_WIDTH: Dp = 32.dp
+
 @Composable
 internal fun SearchScreenContent(
     uiState: SearchUiState, modifier: Modifier = Modifier,
@@ -79,59 +92,67 @@ internal fun SearchScreenContent(
     val isScrolled by rememberListScrolled(listState)
     val scrollToTop = rememberHiScrollToTopAction(listState)
     val topBarColor by animateColorAsState(if (isScrolled) cs.surfaceContainer else cs.surface, HiMotion.effectsDefault(), label = "SearchTopBarColor")
+    val dividerAlpha = animateFloatAsState(if (isScrolled) 1f else 0f, HiMotion.effectsDefault(), label = "SearchTopBarDividerAlpha")
     val clearDesc = stringResource(R.string.search_action_clear_input)
     val openLastPageLabel = stringResource(R.string.common_action_open_last_page)
 
-    Column(modifier.fillMaxSize().background(cs.surface).semantics { paneTitle = searchPaneTitle; isTraversalGroup = true }) {
-        Column(Modifier.fillMaxWidth().background(topBarColor).hiTopBarTapToScrollTop(scrollToTop, enabled = isScrolled)) {
-            Spacer(Modifier.windowInsetsTopHeight(WindowInsets.hiTopSafeBar))
-            Row(Modifier.fillMaxWidth().padding(start = if (showBack && onBack != null) 4.dp else 16.dp, end = 16.dp, top = 8.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (showBack && onBack != null) MineIconButton(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.common_action_back), onBack, cs.onSurface, 24.dp)
-                TextField(
-                    value = uiState.query, onValueChange = { vm?.onQueryChange(it) }, singleLine = true,
-                    placeholder = { Text(stringResource(R.string.common_search_hint), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    leadingIcon = { Icon(Icons.Rounded.Search, null, tint = cs.onSurfaceVariant, modifier = Modifier.size(20.dp)) },
-                    trailingIcon = if (uiState.query.isNotEmpty()) { { MineIconButton(Icons.Rounded.Close, clearDesc, { vm?.clearQuery() }) } } else null,
-                    shape = HiShapeTokens.Full,
-                    colors = TextFieldDefaults.colors(focusedContainerColor = cs.surfaceContainerHigh, unfocusedContainerColor = cs.surfaceContainerHigh, focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, disabledIndicatorColor = Color.Transparent),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { vm?.submitSearch() }),
-                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
-                )
-            }
-            SearchFilterCapsulesAndPanel(uiState, clearDesc, vm)
-            HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.6f), thickness = 0.5.dp)
-        }
-        if (uiState.resolvedLink != null) {
-            val linkInt = remember { MutableInteractionSource() }
-            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).background(cs.primaryContainer.copy(alpha = 0.28f)).clickable(linkInt, hiListItemPressIndication(), onClick = onOpenResolvedLink).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, tint = cs.primary, modifier = Modifier.size(20.dp))
-                Text(stringResource(R.string.search_open_link), style = MaterialTheme.typography.titleSmall, color = cs.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.5f), thickness = 0.5.dp)
-        }
-        if (!uiState.hasSubmitted) {
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                SearchInitialContent(uiState.recentHistory, { vm?.submitHistoryQuery(it) }, { vm?.deleteHistory(it) }, rememberListBottomPadding(contentPadding), listState)
-            }
-        } else {
-            MinePaginatedList(
-                uiState.results, uiState.challengeState, stringResource(R.string.search_empty_results), listState, contentPadding,
-                { "${it.tid.orEmpty()}:${it.pid.orEmpty()}:${it.title}" }, { vm?.refresh() }, { vm?.loadMore() }, { vm?.retry(it) }, onOpenLogin,
-                Modifier.weight(1f), emptyAction = if (uiState.hasActiveFilters) HiStateAction(stringResource(R.string.search_action_clear_filters)) { vm?.clearFiltersAndRetry() } else null,
-            ) { item ->
-                val navArgs = item.tid?.takeIf(String::isNotBlank)?.let { tid ->
-                    ThreadNavArgs(tid, item.title, forumName = item.forumName, author = item.author, targetPid = item.pid?.takeIf(String::isNotBlank))
+    BoxWithConstraints(modifier.fillMaxSize().background(cs.surface).semantics { paneTitle = searchPaneTitle; isTraversalGroup = true }) {
+        val bodyWidthModifier = if (maxWidth >= SEARCH_WIDE_BREAKPOINT) Modifier.widthIn(max = SEARCH_MAX_BODY_WIDTH).fillMaxWidth() else Modifier.fillMaxWidth()
+        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.fillMaxWidth().background(topBarColor).hiTopBarTapToScrollTop(scrollToTop, enabled = isScrolled), horizontalAlignment = Alignment.CenterHorizontally) {
+                Spacer(Modifier.windowInsetsTopHeight(WindowInsets.hiTopSafeBar))
+                Column(bodyWidthModifier) {
+                    Row(Modifier.fillMaxWidth().padding(start = if (showBack && onBack != null) 4.dp else 16.dp, end = 16.dp, top = 8.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (showBack && onBack != null) MineIconButton(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.common_action_back), onBack, cs.onSurface, 24.dp)
+                        TextField(
+                            value = uiState.query, onValueChange = { vm?.onQueryChange(it) }, singleLine = true,
+                            placeholder = { Text(stringResource(R.string.common_search_hint), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            leadingIcon = { Icon(Icons.Rounded.Search, null, tint = cs.onSurfaceVariant, modifier = Modifier.size(20.dp)) },
+                            trailingIcon = if (uiState.query.isNotEmpty()) { { MineIconButton(Icons.Rounded.Close, clearDesc, { vm?.clearQuery() }) } } else null,
+                            shape = HiShapeTokens.Full,
+                            colors = TextFieldDefaults.colors(focusedContainerColor = cs.surfaceContainerHigh, unfocusedContainerColor = cs.surfaceContainerHigh, focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, disabledIndicatorColor = Color.Transparent),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { vm?.submitSearch() }),
+                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
+                        )
+                    }
+                    SearchFilterCapsulesAndPanel(uiState, clearDesc, vm)
                 }
-                MineThreadRow(
-                    title = item.title,
-                    preview = item.snippet,
-                    forumName = item.forumName,
-                    author = item.author,
-                    time = item.time,
-                    onLongClickLabel = openLastPageLabel,
-                    onLongClick = navArgs?.let { args -> { onOpenThread(args.copy(openLastPage = true)) } },
-                ) {
-                    navArgs?.let(onOpenThread)
+                HorizontalDivider(modifier = Modifier.graphicsLayer { alpha = dividerAlpha.value }, color = cs.outlineVariant.copy(alpha = 0.6f), thickness = 0.5.dp)
+            }
+            if (uiState.resolvedLink != null) {
+                Column(bodyWidthModifier) {
+                    val linkInt = remember { MutableInteractionSource() }
+                    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).background(cs.primaryContainer.copy(alpha = 0.28f)).clickable(linkInt, hiListItemPressIndication(), onClick = onOpenResolvedLink).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, tint = cs.primary, modifier = Modifier.size(20.dp))
+                        Text(stringResource(R.string.search_open_link), style = MaterialTheme.typography.titleSmall, color = cs.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.5f), thickness = 0.5.dp)
+                }
+            }
+            if (!uiState.hasSubmitted) {
+                Box(bodyWidthModifier.weight(1f)) {
+                    SearchInitialContent(uiState.recentHistory, { vm?.submitHistoryQuery(it) }, { vm?.deleteHistory(it) }, rememberListBottomPadding(contentPadding), listState)
+                }
+            } else {
+                MinePaginatedList(
+                    uiState.results, uiState.challengeState, stringResource(R.string.search_empty_results), listState, contentPadding,
+                    { "${it.tid.orEmpty()}:${it.pid.orEmpty()}:${it.title}" }, { vm?.refresh() }, { vm?.loadMore() }, { vm?.retry(it) }, onOpenLogin,
+                    bodyWidthModifier.weight(1f), emptyAction = if (uiState.hasActiveFilters) HiStateAction(stringResource(R.string.search_action_clear_filters)) { vm?.clearFiltersAndRetry() } else null,
+                ) { item ->
+                    val navArgs = item.tid?.takeIf(String::isNotBlank)?.let { tid ->
+                        ThreadNavArgs(tid, item.title, forumName = item.forumName, author = item.author, targetPid = item.pid?.takeIf(String::isNotBlank))
+                    }
+                    MineThreadRow(
+                        title = item.title,
+                        preview = item.snippet,
+                        forumName = item.forumName,
+                        author = item.author,
+                        time = item.time,
+                        onLongClickLabel = openLastPageLabel,
+                        onLongClick = navArgs?.let { args -> { onOpenThread(args.copy(openLastPage = true)) } },
+                    ) {
+                        navArgs?.let(onOpenThread)
+                    }
                 }
             }
         }
@@ -140,14 +161,60 @@ internal fun SearchScreenContent(
 
 @Composable
 private fun SearchFilterCapsule(label: String, selected: Boolean, onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
-    FilterChip(selected = selected, onClick = onClick, label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }, shape = HiShapeTokens.Full, interactionSource = interaction, modifier = Modifier.hiPressScale(interaction))
+    val bgColor by animateColorAsState(if (selected) cs.secondaryContainer else cs.surfaceContainerHigh, HiMotion.effectsFast(), label = "SearchFilterCapsuleBg")
+    val fgColor by animateColorAsState(if (selected) cs.onSecondaryContainer else cs.onSurfaceVariant, HiMotion.effectsFast(), label = "SearchFilterCapsuleFg")
+    Box(
+        modifier = Modifier
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .hiPressScale(interaction)
+            .selectable(selected = selected, interactionSource = interaction, indication = null, role = Role.Checkbox, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .heightIn(min = SEARCH_CAPSULE_VISUAL_HEIGHT)
+                .clip(HiShapeTokens.Full)
+                .background(bgColor)
+                .padding(horizontal = 14.dp, vertical = 6.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(label, style = MaterialTheme.typography.labelLarge, color = fgColor, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+        }
+    }
 }
+
+private fun Modifier.horizontalEndFade(fadeWidth: Dp = SEARCH_ROW_END_FADE_WIDTH, canScrollForward: () -> Boolean): Modifier =
+    graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen).drawWithContent {
+        drawContent()
+        if (!canScrollForward()) return@drawWithContent
+        val fadePx = fadeWidth.toPx().coerceAtMost(size.width)
+        if (fadePx <= 0f) return@drawWithContent
+        val isLtr = layoutDirection == LayoutDirection.Ltr
+        drawRect(
+            brush = Brush.horizontalGradient(
+                colors = listOf(Color.Black, Color.Transparent),
+                startX = if (isLtr) size.width - fadePx else fadePx,
+                endX = if (isLtr) size.width else 0f,
+            ),
+            topLeft = Offset(if (isLtr) size.width - fadePx else 0f, 0f),
+            size = Size(fadePx, size.height),
+            blendMode = BlendMode.DstIn,
+        )
+    }
 
 @Composable
 private fun SearchFilterCapsulesAndPanel(uiState: SearchUiState, clearDesc: String, vm: SearchViewModel?) {
     val forumBase = stringResource(R.string.shell_sidebar_forums_title); val authorBase = stringResource(R.string.search_filter_author)
-    LazyRow(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    val topRowState = rememberLazyListState()
+    LazyRow(
+        state = topRowState,
+        modifier = Modifier.fillMaxWidth().horizontalEndFade { topRowState.canScrollForward },
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         item("f") { SearchFilterCapsule(uiState.selectedForumId?.let { "$forumBase · ${ForumMetadataRegistry.resolve(it).fullName}" } ?: forumBase, uiState.selectedForumId != null || uiState.expandedFilterSection == SearchFilterSection.Forum) { vm?.toggleFilterSection(SearchFilterSection.Forum) } }
         item("s") { SearchFilterCapsule(stringResource(if (uiState.fullText) R.string.search_filter_fulltext else R.string.search_filter_title), uiState.fullText || uiState.expandedFilterSection == SearchFilterSection.Scope) { vm?.toggleFilterSection(SearchFilterSection.Scope) } }
         item("a") { SearchFilterCapsule(uiState.author.trim().takeIf(String::isNotEmpty)?.let { "$authorBase · $it" } ?: authorBase, uiState.author.isNotBlank() || uiState.expandedFilterSection == SearchFilterSection.Author) { vm?.toggleFilterSection(SearchFilterSection.Author) } }
@@ -156,19 +223,26 @@ private fun SearchFilterCapsulesAndPanel(uiState: SearchUiState, clearDesc: Stri
     uiState.expandedFilterSection?.let { displayed = it }
     AnimatedVisibility(uiState.expandedFilterSection != null, enter = hiExpandVertically(HiMotion.spatialDefault(), expandFrom = Alignment.Top) + hiFadeIn(), exit = hiShrinkVertically(HiMotion.exit(HiMotion.spatialDefault()), shrinkTowards = Alignment.Top) + hiFadeOut()) {
         val cs = MaterialTheme.colorScheme
-        Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), shape = HiShapeTokens.Medium, color = if (displayed == SearchFilterSection.Author) cs.surface else cs.surfaceContainerLow, border = BorderStroke(0.5.dp, cs.outlineVariant)) {
+        Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), shape = HiShapeTokens.Medium, color = if (displayed == SearchFilterSection.Author) cs.surface else cs.surfaceContainerLow) {
             when (displayed) {
                 SearchFilterSection.Forum -> {
                     val ordered = remember(uiState.followedForums) {
                         val set = uiState.followedForums.toSet()
                         ForumMetadataRegistry.resolveAll(uiState.followedForums) + ForumMetadataRegistry.BuiltInForums.filterNot { it.fid in set }
                     }
-                    LazyRow(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val forumRowState = rememberLazyListState()
+                    LazyRow(
+                        state = forumRowState,
+                        modifier = Modifier.fillMaxWidth().horizontalEndFade { forumRowState.canScrollForward },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         item("all") { SearchFilterCapsule(stringResource(R.string.search_filter_all_forums), uiState.selectedForumId == null) { vm?.selectForum(null) } }
                         items(ordered, key = { it.fid }) { f -> SearchFilterCapsule(f.fullName, uiState.selectedForumId == f.fid) { vm?.selectForum(f.fid) } }
                     }
                 }
-                SearchFilterSection.Scope -> Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SearchFilterSection.Scope -> Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     SearchFilterCapsule(stringResource(R.string.search_filter_title), !uiState.fullText) { vm?.selectFullText(false) }
                     SearchFilterCapsule(stringResource(R.string.search_filter_fulltext), uiState.fullText) { vm?.selectFullText(true) }
                 }
