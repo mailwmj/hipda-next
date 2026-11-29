@@ -1,6 +1,5 @@
 package net.jejer.hipda.feature.threaddetail.body
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
@@ -14,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.FontStyle
@@ -23,6 +23,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import net.jejer.hipda.R
 import net.jejer.hipda.feature.common.ImageViewerLaunchArgs
 import net.jejer.hipda.feature.common.LocalAttachmentDownloadHandler
 import net.jejer.hipda.feature.common.LocalPostLinkDispatcher
@@ -200,16 +201,19 @@ private fun PostGoToFloorBlockView(
     } else {
         Modifier
     }
-    Surface(shape = HiShapeTokens.Small, color = cs.secondaryContainer, contentColor = cs.onSecondaryContainer) {
-        Text(
-            goTo.label,
-            style = MaterialTheme.typography.labelMedium,
-            color = cs.onSecondaryContainer,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = clickModifier.padding(horizontal = 10.dp, vertical = 6.dp),
-        )
+    val displayText = if (goTo.floor > 0 && goTo.author.isNotBlank()) {
+        stringResource(R.string.thread_detail_floor_title, goTo.floor, goTo.author)
+    } else {
+        goTo.label
     }
+    Text(
+        displayText,
+        style = MaterialTheme.typography.labelMedium,
+        color = if (targetPid != null && onJumpToFloor != null) cs.primary else cs.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = clickModifier.padding(vertical = 6.dp),
+    )
 }
 
 @Composable
@@ -225,11 +229,10 @@ private fun PostAttachmentBlockView(attachment: ContentBlock.Attachment, onClick
         }
     }
     val mod = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
-    val border = BorderStroke(0.5.dp, cs.outlineVariant)
     if (safeUrl != null) {
-        Surface(onClick = { onClickAttachment(attachment) }, modifier = mod, shape = HiShapeTokens.Small, color = cs.surfaceContainerLow, border = border, content = content)
+        Surface(onClick = { onClickAttachment(attachment) }, modifier = mod, shape = HiShapeTokens.Small, color = cs.surfaceContainerLow, content = content)
     } else {
-        Surface(modifier = mod, shape = HiShapeTokens.Small, color = cs.surfaceContainerLow, border = border, content = content)
+        Surface(modifier = mod, shape = HiShapeTokens.Small, color = cs.surfaceContainerLow, content = content)
     }
 }
 

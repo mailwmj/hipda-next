@@ -18,6 +18,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import net.jejer.hipda.R
 import net.jejer.hipda.feature.common.UiErrorAction
@@ -72,18 +73,18 @@ fun FloorDeleteConfirmDialog(
                             Text(stringResource(R.string.thread_detail_delete_action_cancel), maxLines = 1, softWrap = false)
                         }
                         val confirmInt = remember { MutableInteractionSource() }
-                        Button(
+                        TextButton(
                             onClick = onConfirm, enabled = !state.isDeleting, shape = HiShapeTokens.Small, interactionSource = confirmInt,
-                            colors = ButtonDefaults.buttonColors(cs.error, cs.onError, cs.error.copy(alpha = 0.50f), cs.onError.copy(alpha = 0.90f)),
+                            colors = ButtonDefaults.textButtonColors(contentColor = cs.error),
                             modifier = Modifier.defaultMinSize(84.dp, 48.dp).hiPressScale(confirmInt),
                         ) {
                             if (state.isDeleting) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    HiLoadingSpinner(Modifier.size(16.dp), strokeWidth = 2.dp, color = cs.onError, trackColor = cs.onError.copy(alpha = 0.25f))
+                                    HiLoadingSpinner(Modifier.size(16.dp), strokeWidth = 2.dp, color = cs.error, trackColor = cs.error.copy(alpha = 0.25f))
                                     Text(stringResource(R.string.thread_detail_status_deleting), maxLines = 1, softWrap = false)
                                 }
                             } else {
-                                Text(stringResource(R.string.thread_detail_menu_delete), maxLines = 1, softWrap = false)
+                                Text(stringResource(R.string.thread_detail_menu_delete), fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                             }
                         }
                     }

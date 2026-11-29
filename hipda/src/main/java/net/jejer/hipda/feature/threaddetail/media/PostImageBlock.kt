@@ -310,7 +310,7 @@ fun PostImageBlock(
         modifier = containerModifier,
         shape = HiShapeTokens.Medium,
         color = cs.surfaceContainerLow,
-        border = BorderStroke(0.5.dp, cs.outlineVariant),
+        border = if (loaded == null) BorderStroke(0.5.dp, cs.outlineVariant.copy(alpha = 0.35f)) else null,
     ) {
         when (val current = loadState) {
             is PostImageLoadState.Loaded -> {

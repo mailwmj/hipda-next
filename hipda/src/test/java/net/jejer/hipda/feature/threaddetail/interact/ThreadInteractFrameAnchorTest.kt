@@ -222,7 +222,7 @@ class ThreadInteractFrameAnchorTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText("回复 35# 缺号目标作者").performClick()
+        composeRule.onNodeWithText("第 35 楼 · 缺号目标作者").performClick()
         composeRule.waitForIdle()
         assertTrue("跨页跳楼请求应在途", vm.uiState.value.isLoading)
 

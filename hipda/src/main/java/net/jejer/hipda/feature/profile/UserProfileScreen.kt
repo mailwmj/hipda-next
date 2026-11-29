@@ -144,7 +144,7 @@ fun UserProfileScreenContent(
     val scrollToTop = rememberHiScrollToTopAction(activeListState)
     val title = uiState.displayUsername.ifBlank { stringResource(R.string.profile_uid_format, uiState.uid) }
 
-    Column(modifier.fillMaxSize().background(cs.surface)) {
+    Column(modifier.fillMaxSize().background(cs.surface), horizontalAlignment = Alignment.CenterHorizontally) {
         HiSolidTopBar(
             title = title,
             isScrolled = scrolled,
@@ -159,7 +159,7 @@ fun UserProfileScreenContent(
             Tab(uiState.selectedTab == UserProfileTab.Info, { onSelectTab(UserProfileTab.Info) }, Modifier.defaultMinSize(minHeight = 48.dp), text = { Text(stringResource(R.string.profile_tab_info)) })
             Tab(uiState.selectedTab == UserProfileTab.Threads, { onSelectTab(UserProfileTab.Threads) }, Modifier.defaultMinSize(minHeight = 48.dp), text = { Text(stringResource(R.string.profile_tab_threads)) })
         }
-        AnimatedContent(uiState.selectedTab, Modifier.weight(1f).fillMaxWidth(), transitionSpec = { (hiFadeIn() togetherWith hiFadeOut()).using(null) }, label = "UserProfileTabContent") { tab ->
+        AnimatedContent(uiState.selectedTab, Modifier.weight(1f).widthIn(max = 680.dp).fillMaxWidth(), transitionSpec = { (hiFadeIn() togetherWith hiFadeOut()).using(null) }, label = "UserProfileTabContent") { tab ->
             when (tab) {
                 UserProfileTab.Info -> ProfileInfoTab(uiState, infoListState, contentPadding, onRetryProfile, onOpenLogin, safeLinkOpener)
                 UserProfileTab.Threads -> ProfileThreadsTab(uiState, threadsListState, contentPadding, onRetryThreads, onLoadMoreThreads, onOpenThread, onOpenLogin)
@@ -190,7 +190,7 @@ private fun ProfileFixedHeader(
     var lastAvatarPainter by remember(safeAvatar) { mutableStateOf<Painter?>(null) }
     val avatarInt = remember { MutableInteractionSource() }
 
-    Column(Modifier.fillMaxWidth().background(cs.surface).padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.widthIn(max = 680.dp).fillMaxWidth().background(cs.surface).padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier
@@ -259,7 +259,14 @@ private fun ProfileFixedHeader(
             val smsInt = remember { MutableInteractionSource() }
             FilledTonalButton(onOpenSms, Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).hiPressScale(smsInt), shape = HiShapeTokens.Small, interactionSource = smsInt) { Text(stringResource(R.string.profile_action_sms), maxLines = 1) }
             val blInt = remember { MutableInteractionSource() }
-            OutlinedButton(onToggleBlacklist, Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).hiPressScale(blInt), enabled = !uiState.isBlacklistMutating && uiState.displayUsername.isNotBlank(), shape = HiShapeTokens.Small, interactionSource = blInt) {
+            FilledTonalButton(
+                onToggleBlacklist,
+                Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).hiPressScale(blInt),
+                enabled = !uiState.isBlacklistMutating && uiState.displayUsername.isNotBlank(),
+                shape = HiShapeTokens.Full,
+                colors = ButtonDefaults.filledTonalButtonColors(containerColor = cs.surfaceContainerHigh, contentColor = cs.onSurface),
+                interactionSource = blInt,
+            ) {
                 if (uiState.isBlacklistMutating) HiLoadingSpinner(Modifier.size(18.dp), strokeWidth = 2.dp)
                 else Text(stringResource(if (uiState.isBlocked) R.string.profile_action_remove_blacklist else R.string.profile_action_add_blacklist), maxLines = 1)
             }
@@ -280,7 +287,7 @@ private fun ProfileInfoTab(uiState: UserProfileUiState, listState: LazyListState
         val imageLoader = currentHiImageLoader()
         LazyColumn(state = listState, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = contentPadding.calculateBottomPadding() + 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxSize()) {
             itemsIndexed(parsed.sections, key = { idx, it -> "${idx}:${it.title.orEmpty()}" }) { _, section ->
-                Surface(Modifier.fillMaxWidth(), shape = HiShapeTokens.Medium, color = cs.surfaceContainerLow, border = BorderStroke(0.5.dp, cs.outlineVariant)) {
+                Surface(Modifier.fillMaxWidth(), shape = HiShapeTokens.Medium, color = cs.surfaceContainerLow) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         section.title?.takeIf(String::isNotBlank)?.let { Text(it, style = MaterialTheme.typography.titleSmall, color = cs.primary, modifier = Modifier.semantics { heading() }) }
                         section.lines.forEach { line ->
