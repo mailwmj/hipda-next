@@ -334,6 +334,7 @@ fun PostImageBlock(
                                         sourceBoundsInWindow = layoutTracker.boundsInWindow,
                                         imageIndexInFloor = latestMatchedIndex,
                                         fallbackBoundsKey = latestBoundsKey,
+                                        clickedThumbnailUrl = displayUrl,
                                     ),
                                 )
                             },

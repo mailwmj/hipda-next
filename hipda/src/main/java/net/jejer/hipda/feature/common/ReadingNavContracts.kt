@@ -75,6 +75,7 @@ data class ImageViewerLaunchArgs(
     val floorNumber: Int? = null,
     val author: String? = null,
     val pageMeta: List<ImageViewerPageMeta> = emptyList(),
+    val thumbnailUrls: List<String?> = emptyList(),
 ) {
     fun floorNumberForPage(page: Int): Int? =
         if (page in pageMeta.indices) pageMeta[page].floorNumber else floorNumber
@@ -84,6 +85,9 @@ data class ImageViewerLaunchArgs(
 
     fun boundsKeyForPage(page: Int): String? =
         pageMeta.getOrNull(page)?.boundsKey
+
+    fun thumbnailUrlForPage(page: Int): String? =
+        thumbnailUrls.getOrNull(page)
 }
 
 @Immutable
