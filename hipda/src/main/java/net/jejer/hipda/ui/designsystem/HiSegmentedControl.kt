@@ -41,32 +41,38 @@ internal fun HiSegmentedControl(
     } else {
         animateFloatAsState(clampedIndex.toFloat(), HiMotion.spatialFast(), label = "Segment position")
     }
-    Row(
-        modifier.fillMaxWidth().selectableGroup()
-            .clip(HiShapeTokens.Full).background(colors.surfaceContainerHigh).padding(3.dp)
-            .drawBehind {
-                val width = size.width / labels.size
-                val position = selectedPosition?.value ?: clampedIndex.toFloat()
-                val index = if (layoutDirection == LayoutDirection.Ltr) position else labels.lastIndex - position
-                drawRoundRect(
-                    colors.secondaryContainer,
-                    topLeft = Offset(index * width, 0f),
-                    size = Size(width, size.height),
-                    cornerRadius = CornerRadius(size.height / 2f),
-                )
-            },
-    ) {
-        labels.forEachIndexed { index, label ->
-            val selected = index == clampedIndex
-            Box(
-                Modifier.weight(1f).heightIn(min = 48.dp).clip(HiShapeTokens.Full)
-                    .selectable(selected, role = Role.RadioButton) { onSelect(index) }
-                    .padding(horizontal = 4.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(label, style = MaterialTheme.typography.labelLarge,
-                    color = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+    HiCappedFontScale {
+        Row(
+            modifier.fillMaxWidth().selectableGroup()
+                .clip(HiShapeTokens.Full).background(colors.surfaceContainerHigh).padding(3.dp)
+                .drawBehind {
+                    val width = size.width / labels.size
+                    val position = selectedPosition?.value ?: clampedIndex.toFloat()
+                    val index = if (layoutDirection == LayoutDirection.Ltr) position else labels.lastIndex - position
+                    drawRoundRect(
+                        colors.secondaryContainer,
+                        topLeft = Offset(index * width, 0f),
+                        size = Size(width, size.height),
+                        cornerRadius = CornerRadius(size.height / 2f),
+                    )
+                },
+        ) {
+            labels.forEachIndexed { index, label ->
+                val selected = index == clampedIndex
+                Box(
+                    Modifier.weight(1f).heightIn(min = 48.dp).clip(HiShapeTokens.Full)
+                        .selectable(selected, role = Role.RadioButton) { onSelect(index) }
+                        .padding(horizontal = 4.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }

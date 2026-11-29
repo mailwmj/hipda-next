@@ -1,14 +1,18 @@
 package net.jejer.hipda.ui.designsystem
 
 import android.app.Application
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -21,9 +25,13 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import net.jejer.hipda.feature.common.FeatureScreenshotQualifiers
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -56,6 +64,44 @@ class HiSegmentedControlTest {
             onNodeWithText("浅色").assertIsSelected()
             onNodeWithText("深色").assertIsNotSelected()
         }
+    }
+
+    @Test
+    fun largeSystemFontScale160IsCappedTo125InsideSegmentedControl() {
+        composeRule.setContent {
+            val baseDensity = LocalDensity.current.density
+            HiTheme {
+                Column {
+                    CompositionLocalProvider(LocalDensity provides Density(density = baseDensity, fontScale = 1.6f)) {
+                        HiSegmentedControl(listOf("跟随系统", "浅色", "深色"), selectedIndex = 0) {}
+                        HiCappedFontScale {
+                            HiSegmentedControl(listOf("嵌套幂等", "二", "三"), selectedIndex = 0) {}
+                        }
+                    }
+                    CompositionLocalProvider(LocalDensity provides Density(density = baseDensity, fontScale = HI_CHROME_MAX_FONT_SCALE)) {
+                        HiSegmentedControl(listOf("对照基线", "浅色", "深色"), selectedIndex = 0) {}
+                    }
+                }
+            }
+        }
+        val layout160 = textLayoutFor("跟随系统")
+        val layoutNested = textLayoutFor("嵌套幂等")
+        val layout125 = textLayoutFor("对照基线")
+        assertEquals(HI_CHROME_MAX_FONT_SCALE, layout160.layoutInput.density.fontScale, 0.001f)
+        assertEquals(HI_CHROME_MAX_FONT_SCALE, layoutNested.layoutInput.density.fontScale, 0.001f)
+        assertEquals(layout125.size.height, layout160.size.height)
+        assertFalse(
+            "1.6x 封顶到 1.25x 后标签不得被省略号截断（wOverflow=${layout160.didOverflowWidth}, hOverflow=${layout160.didOverflowHeight}, size=${layout160.size}）",
+            layout160.isLineEllipsized(0),
+        )
+    }
+
+    private fun textLayoutFor(label: String): TextLayoutResult {
+        val results = mutableListOf<TextLayoutResult>()
+        val node = composeRule.onNodeWithText(label).fetchSemanticsNode()
+        val action = node.config[SemanticsActions.GetTextLayoutResult].action
+        assertTrue("分段标签 $label 应暴露文本布局结果", action?.invoke(results) == true && results.isNotEmpty())
+        return results.first()
     }
 
     private fun checkSelection(scale: Float) = with(composeRule) {
