@@ -155,10 +155,10 @@ class ImageViewerSaveSharePolishTest {
         }
         composeRule.waitForIdle()
 
-        val saveBtnBounds = composeRule.onNodeWithText("保存图片").assertIsDisplayed().fetchSemanticsNode().boundsInWindow
+        val saveBtnBounds = composeRule.onNodeWithContentDescription("保存图片").assertIsDisplayed().fetchSemanticsNode().boundsInWindow
 
         // 1. 返回 true -> 显示「已保存到相册」，使用 DetailPane 目标且底缘严格位于底栏按钮之上
-        composeRule.onNodeWithText("保存图片").performClick()
+        composeRule.onNodeWithContentDescription("保存图片").performClick()
         composeRule.waitForIdle()
         val okSnackBounds = composeRule.onNodeWithText("已保存到相册").assertIsDisplayed().fetchSemanticsNode().boundsInWindow
         assertTrue(
@@ -172,7 +172,7 @@ class ImageViewerSaveSharePolishTest {
 
         // 2. 返回 false -> 显示「保存失败」，同样位于底部工具栏之上
         mediaActions.saveResult = false
-        composeRule.onNodeWithText("保存图片").performClick()
+        composeRule.onNodeWithContentDescription("保存图片").performClick()
         composeRule.waitForIdle()
         val failSnackBounds = composeRule.onNodeWithText("保存失败").assertIsDisplayed().fetchSemanticsNode().boundsInWindow
         assertTrue(
@@ -228,9 +228,9 @@ class ImageViewerSaveSharePolishTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("1 / 1").assertIsDisplayed()
 
-        val saveBtnBounds = composeRule.onNodeWithText("保存图片").assertIsDisplayed().fetchSemanticsNode().boundsInWindow
+        val saveBtnBounds = composeRule.onNodeWithContentDescription("保存图片").assertIsDisplayed().fetchSemanticsNode().boundsInWindow
 
-        composeRule.onNodeWithText("保存图片").performClick()
+        composeRule.onNodeWithContentDescription("保存图片").performClick()
         composeRule.waitForIdle()
         val okSnackBounds = composeRule.onNodeWithText("已保存到相册").assertIsDisplayed().fetchSemanticsNode().boundsInWindow
         assertTrue(
@@ -242,7 +242,7 @@ class ImageViewerSaveSharePolishTest {
         composeRule.waitForIdle()
 
         mediaActions.saveResult = false
-        composeRule.onNodeWithText("保存图片").performClick()
+        composeRule.onNodeWithContentDescription("保存图片").performClick()
         composeRule.waitForIdle()
         val failSnackBounds = composeRule.onNodeWithText("保存失败").assertIsDisplayed().fetchSemanticsNode().boundsInWindow
         assertTrue(
@@ -361,22 +361,22 @@ class ImageViewerSaveSharePolishTest {
         composeRule.waitForIdle()
 
         // 1. 初始状态按钮可点
-        composeRule.onNodeWithText("分享").assertIsDisplayed().assertIsEnabled()
+        composeRule.onNodeWithContentDescription("分享").assertIsDisplayed().assertIsEnabled()
 
         // 2. 点击分享后立即进入进行中：按钮语义 disabled，期间重复点击无效
-        composeRule.onNodeWithText("分享").performClick()
+        composeRule.onNodeWithContentDescription("分享").performClick()
         composeRule.waitForIdle()
         assertEquals("首次点击应触发 1 次 shareImage", 1, shareCalls.get())
-        composeRule.onNodeWithText("分享").assertIsNotEnabled()
+        composeRule.onNodeWithContentDescription("分享").assertIsNotEnabled()
 
-        composeRule.onNodeWithText("分享").performClick()
+        composeRule.onNodeWithContentDescription("分享").performClick()
         composeRule.waitForIdle()
         assertEquals("进行中再次点击绝不能重复触发 shareImage", 1, shareCalls.get())
 
         // 3. 分享完成后按钮恢复可点
         firstShareGate.complete(true)
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("分享").assertIsEnabled()
+        composeRule.onNodeWithContentDescription("分享").assertIsEnabled()
     }
 
     @Test
@@ -415,7 +415,7 @@ class ImageViewerSaveSharePolishTest {
                 }
             }
         }
-        composeRule.onNodeWithText("分享").performClick()
+        composeRule.onNodeWithContentDescription("分享").performClick()
         composeRule.runOnIdle { assertEquals(listOf(url), downloader.requestedUrls) }
 
         composeRule.mainClock.autoAdvance = false

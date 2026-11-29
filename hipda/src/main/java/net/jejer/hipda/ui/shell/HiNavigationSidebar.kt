@@ -473,7 +473,7 @@ private fun SidebarColumnBody(
                 .windowInsetsPadding(WindowInsets.hiTopSafeBar),
         ) {
             if (expanded) {
-                SidebarExpandedTopBar(state.account, onAccountClick, onToggleSidebar)
+                SidebarExpandedTopBar(onToggleSidebar)
             } else {
                 SidebarCollapsedSlot(
                     tag = HiShellTestTags.SidebarToggleButton,
@@ -664,44 +664,18 @@ private fun SidebarColumnBody(
 
 @Composable
 private fun SidebarExpandedTopBar(
-    account: HiSidebarAccount,
-    onAccountClick: () -> Unit,
     onCollapseClick: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
-    val displayName = account.username?.takeIf { it.isNotBlank() }
-        ?: stringResource(R.string.shell_sidebar_login)
-    val accountInteraction = remember { MutableInteractionSource() }
     val collapseInteraction = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = SidebarFixedBarHeight)
             .padding(start = 8.dp, end = 4.dp),
+        horizontalArrangement = Arrangement.End,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .heightIn(min = SidebarSlotSize)
-                .hiPressScale(accountInteraction)
-                .testTag(HiShellTestTags.SidebarAccountRow)
-                .clip(HiShapeTokens.Medium)
-                .clickable(accountInteraction, LocalIndication.current, onClick = onAccountClick)
-                .padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            SidebarAvatarCircle(account = account, size = 28.dp)
-            Text(
-                text = displayName,
-                style = MaterialTheme.typography.labelLarge,
-                color = cs.onSurface,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
         Box(
             modifier = Modifier
                 .size(SidebarSlotSize)

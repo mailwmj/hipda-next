@@ -475,6 +475,8 @@ fun NextAppRoot(
                                         appState.selectedSettingsGroup, paneLayout.isSidebar, showBack, onBack,
                                         { group -> hostViewModel.selectSettingsGroup(group, openDetailInSinglePane = !paneLayout.hasDetailPane) },
                                         padding, listState,
+                                        account = account,
+                                        onAccountClick = { openLoginOrAccount(if (account != null) LoginOverlayMode.AccountMenu else LoginOverlayMode.Login) },
                                     )
                                 else -> UnbuiltEntryPlaceholder(entryPlaceholderText(entry), showBack, onBack, padding)
                             }
