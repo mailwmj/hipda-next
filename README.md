@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="hipda/src/main/res/mipmap-xxxhdpi/ic_launcher.png" width="92" height="92" alt="HiPDA Next 图标">
+<img src="hipda/src/main/res/mipmap-xxxhdpi/ic_launcher.png" width="92" height="92" alt="HiPDA 图标">
 
-<h1>HiPDA Next</h1>
+<h1>HiPDA</h1>
 
 <p>
   面向现代 Android 设备的 <strong>HiPDA（4d4y.com）</strong> 非官方客户端<br>
@@ -39,7 +39,7 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/hero-wide-3pane-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/hero-wide-3pane-light.png">
-  <img src="docs/screenshots/hero-wide-3pane-light.png" width="92%" alt="HiPDA Next 宽屏完整三栏界面预览">
+  <img src="docs/screenshots/hero-wide-3pane-light.png" width="92%" alt="HiPDA 宽屏完整三栏界面预览">
 </picture>
 
 <br>
