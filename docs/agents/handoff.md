@@ -188,3 +188,12 @@
 - 建议（未做）：R-U7 S2 精简——`ShellIndicatorLayout.kt` 删采样层无效语义与 `SamplingNavLabel`、合并 `PillLensOverlay` 重复计算与同参弹簧缓存（约省 45 行）。U7 生产代码累计净增 622 行（卡片估计 250–380），建议开小卡收掉。
 - 真机待看：Z Fold8 上按压/拖动手感、真机 AGSL 折射与色散、按压中旋转与多指。
 - OPS 归档：`_cards/U7.md`、`U7-fix1.md`、`R-U7.md`、`V-U7.md` 与 `_reports/U7.md`、`R-U7.md`、`V-U7.md` 同步到 `docs/agents/cards|reports/`。
+
+## 2026-11-29 发布 v0.5
+
+- 发版前收尾已合入：X1（`74946de`，透镜精简净减 31 行、V-U7 探针 17 例固化进 main、`ThreadDetailTopBar` 删 `authorName`、测试写法修正；R-X1 APPROVE）、X2（`e3fd8ca`，看图保存/分享 URL 委托 `SafeLinkPolicy.sanitizeHttpUrl`、退出看图取消分享；R-X2 APPROVE）、R0（`4b7327e`，版本 0.5/500、v0.5 更新说明、`release.yml`；R-R0 APPROVE）。main `26bc8f4` CI `46228182366`（含 API 36 模拟器冒烟）全绿。
+- **已发布** GitHub Release `v0.5`（tag 指向 `26bc8f4`，release run `46229515930`）：`hipda-next-v0.5.apk`，包名 `net.jejer.hipda.next`，`versionCode 500`，签名证书 SHA-256 `c2f81599…87186b`（已下载核对）。
+- 签名密钥：本机 `~/.hipda-release/`；`.jks`（不含密码）备份在私有仓库 `mailwmj/hipda-next-signing`；仓库 Secrets `HIPDA_RELEASE_KEYSTORE_B64`、`HIPDA_RELEASE_STORE_PASSWORD` 已填。**密码须由用户另存到密码管理器**（未确认）。
+- 用户决定跳过发布前真机冒烟直接发布：U1–U7 与 release 包 120Hz 帧率、全新安装回归仍未真机实测，发布后真机发现问题按 0.5.1（`versionCode 501`）补丁处理。
+- 建议（未做）：R-X1 S1 `ThreadDetailTopBar` 未用形参 `isAuthorOnly`/`onToggleAuthorOnly`；R-X2 `sanitizeImageUrl` 保持 `%20` 预编码、原位换 `args` 时 `DisposableEffect` 取消 `shareJob`；R-R0 提取更新说明前校验首行等于 tag、签名步加 `trap` 清理。
+- OPS 归档：`_cards/X1.md`、`X2.md` 与 `_reports/X1.md`、`X2.md`、`R-X1.md`、`R-X2.md`、`R-R0.md` 同步到 `docs/agents/cards|reports/`。
