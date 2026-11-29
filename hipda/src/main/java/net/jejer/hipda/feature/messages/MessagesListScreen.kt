@@ -1,6 +1,7 @@
 package net.jejer.hipda.feature.messages
 
 import androidx.compose.animation.*
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -9,13 +10,14 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.res.stringResource
@@ -26,12 +28,14 @@ import androidx.compose.ui.unit.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
+import java.time.LocalDate
 import kotlinx.coroutines.flow.collectLatest
 import net.jejer.hipda.R
 import net.jejer.hipda.data.message.NotifyEntry
 import net.jejer.hipda.data.network.access.*
 import net.jejer.hipda.feature.common.*
 import net.jejer.hipda.feature.forum.FORUM_COMPACT_ROW_WIDTH_THRESHOLD
+import net.jejer.hipda.feature.forum.formatThreadTime
 import net.jejer.hipda.feature.forum.resolveThreadRowBackground
 import net.jejer.hipda.feature.forum.resolveThreadTitleColor
 import net.jejer.hipda.parser.message.*
@@ -54,6 +58,7 @@ fun MessagesListScreen(
     onOpenUserProfile: (uid: String, username: String) -> Unit, onOpenLogin: () -> Unit,
     contentPadding: PaddingValues, listState: LazyListState, viewModel: MessagesListViewModel,
     modifier: Modifier = Modifier,
+    referenceDate: LocalDate = LocalDate.now(),
 ) {
     val activeEntry = normalizeMessageEntry(entry)
     LaunchedEffect(activeEntry) { viewModel.bindEntry(activeEntry) }
@@ -77,7 +82,10 @@ fun MessagesListScreen(
     val notifyOnlyListState = rememberLazyListState()
     val effectiveNotifyListState = if (isSidebar) listState else notifyOnlyListState
     val activeListState = if (activeEntry == ShellSidebarEntry.Notify) effectiveNotifyListState else listState
-    val isScrolled by remember(activeListState) { derivedStateOf { activeListState.firstVisibleItemIndex > 0 || activeListState.firstVisibleItemScrollOffset > 0 } }
+    val activeHasItems = if (activeEntry == ShellSidebarEntry.Notify) uiState.notify.entries.isNotEmpty() else uiState.sms.items.isNotEmpty()
+    val isScrolled by remember(activeListState, activeHasItems) {
+        derivedStateOf { activeHasItems && (activeListState.firstVisibleItemIndex > 0 || activeListState.firstVisibleItemScrollOffset > 0) }
+    }
     var clearDialogTarget by remember { mutableStateOf<SmsConversationItem?>(null) }
     val layoutDir = LocalLayoutDirection.current
     val listBottomPadding = remember(contentPadding, layoutDir) {
@@ -89,7 +97,9 @@ fun MessagesListScreen(
         activeEntry == ShellSidebarEntry.Notify -> stringResource(R.string.shell_sidebar_notify)
         else -> stringResource(R.string.shell_sidebar_sms)
     }
-    val canMarkAllRead = uiState.isLoggedIn && !uiState.notify.isMarkingAllRead && (uiState.notifyUnreadCount > 0 || uiState.notify.entries.any { !it.isRead })
+    val showMarkAllRead = uiState.isLoggedIn && uiState.notify.error == null && uiState.notify.challengeFailure == null &&
+        (uiState.notify.entries.isNotEmpty() || uiState.challengeState is ChallengeState.Idle)
+    val canMarkAllRead = showMarkAllRead && !uiState.notify.isMarkingAllRead && (uiState.notifyUnreadCount > 0 || uiState.notify.entries.any { !it.isRead })
 
     val renderTab: @Composable (ShellSidebarEntry) -> Unit = { target ->
         val isNotify = target == ShellSidebarEntry.Notify
@@ -105,6 +115,7 @@ fun MessagesListScreen(
 
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val compact = maxWidth < FORUM_COMPACT_ROW_WIDTH_THRESHOLD
+            val dividerStartIndent = if (compact) 16.dp else 68.dp
             MessagePaneStateBox(
                 isEmpty, isLoading, hasLoadedOnce, error, uiState.challengeState, chFailure, emptyMsg, listBottomPadding,
                 { viewModel.refresh(target, it, forceFullLoad = true) }, onOpenLogin, skeleton = { MessagesListSkeleton(compact, listBottomPadding) },
@@ -114,19 +125,25 @@ fun MessagesListScreen(
                         if (isNotify) {
                             items(uiState.notify.entries, key = { it.key }) { item ->
                                 Column(Modifier.animateItem(HiMotion.effectsDefault(), HiMotion.spatialDefault(), HiMotion.exit(HiMotion.effectsDefault()))) {
-                                    NotifyEntryRow(item, compact) { viewModel.onNotificationOpened(item); dispatchNotificationTarget(item, onOpenThread, onOpenUserProfile) }
-                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), thickness = 0.5.dp)
+                                    NotifyEntryRow(item, compact, referenceDate) { viewModel.onNotificationOpened(item); dispatchNotificationTarget(item, onOpenThread, onOpenUserProfile) }
+                                    HorizontalDivider(Modifier.padding(start = dividerStartIndent), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), thickness = 0.5.dp)
                                 }
                             }
                         } else {
-                            itemsIndexed(uiState.sms.items, key = { idx, item -> if (item.uid.isNotBlank() && uidCounts[item.uid] == 1) item.uid else "${item.uid}:${item.time}:$idx" }) { _, item ->
+                            itemsIndexed(uiState.sms.items, key = { idx, item -> if (item.uid.isNotBlank() && uidCounts[item.uid] == 1) item.uid else "${item.uid}:${item.time}:$idx" }) { index, item ->
+                                val isSelected = !selectedConversationUid.isNullOrBlank() && item.uid == selectedConversationUid
+                                val nextIsSelected = !selectedConversationUid.isNullOrBlank() && uiState.sms.items.getOrNull(index + 1)?.uid == selectedConversationUid
                                 Column(Modifier.animateItem(HiMotion.effectsDefault(), HiMotion.spatialDefault(), HiMotion.exit(HiMotion.effectsDefault()))) {
                                     SmsConversationRow(
-                                        item, !selectedConversationUid.isNullOrBlank() && item.uid == selectedConversationUid, compact, uiState.sms.clearingUid == item.uid,
+                                        item, isSelected, compact, uiState.sms.clearingUid == item.uid, referenceDate,
                                         { viewModel.markConversationLocallyRead(item.uid); onOpenConversation(SmsConversationArgs(item.uid, item.author)) },
                                         { clearDialogTarget = item },
                                     )
-                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), thickness = 0.5.dp)
+                                    if (!isSelected && !nextIsSelected) {
+                                        HorizontalDivider(Modifier.padding(start = dividerStartIndent), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), thickness = 0.5.dp)
+                                    } else {
+                                        Spacer(Modifier.height(0.5.dp))
+                                    }
                                 }
                             }
                         }
@@ -142,9 +159,11 @@ fun MessagesListScreen(
             title = topTitle, showBack = showBack, onBack = onBack, isScrolled = isScrolled,
             actions = {
                 if (activeEntry == ShellSidebarEntry.Notify) {
-                    val interaction = remember { MutableInteractionSource() }
-                    TextButton(onClick = viewModel::markAllNotificationsRead, enabled = canMarkAllRead, interactionSource = interaction, shape = HiShapeTokens.Small, modifier = Modifier.defaultMinSize(48.dp, 48.dp).hiPressScale(interaction)) {
-                        Text(stringResource(R.string.messages_action_mark_all_read), maxLines = 1, softWrap = false)
+                    if (showMarkAllRead) {
+                        val interaction = remember { MutableInteractionSource() }
+                        TextButton(onClick = viewModel::markAllNotificationsRead, enabled = canMarkAllRead, interactionSource = interaction, shape = HiShapeTokens.Small, modifier = Modifier.defaultMinSize(48.dp, 48.dp).hiPressScale(interaction)) {
+                            Text(stringResource(R.string.messages_action_mark_all_read), maxLines = 1, softWrap = false)
+                        }
                     }
                 } else {
                     val interaction = remember { MutableInteractionSource() }
@@ -208,6 +227,7 @@ internal fun MessagesSolidTopBarFrame(
 ) {
     val cs = MaterialTheme.colorScheme
     val bgColor by animateColorAsState(if (isScrolled) cs.surfaceContainer else cs.surface, HiMotion.effectsDefault(), label = "MessagesTopBarBg")
+    val dividerAlpha by animateFloatAsState(if (isScrolled) 1f else 0f, HiMotion.effectsDefault(), label = "MessagesTopBarDividerAlpha")
     Column(Modifier.fillMaxWidth().background(bgColor)) {
         Spacer(Modifier.windowInsetsTopHeight(WindowInsets.hiTopSafeBar))
         HiCappedFontScale {
@@ -226,7 +246,7 @@ internal fun MessagesSolidTopBarFrame(
             }
             belowRow()
         }
-        HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.6f), thickness = 0.5.dp)
+        HorizontalDivider(modifier = Modifier.graphicsLayer { alpha = dividerAlpha }, color = cs.outlineVariant.copy(alpha = 0.6f), thickness = 0.5.dp)
     }
 }
 
@@ -258,101 +278,126 @@ internal fun MessagePaneStateBox(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SmsConversationRow(item: SmsConversationItem, selected: Boolean, compact: Boolean, isClearing: Boolean, onClick: () -> Unit, onClearClick: () -> Unit) {
+private fun SmsConversationRow(
+    item: SmsConversationItem, selected: Boolean, compact: Boolean, isClearing: Boolean, referenceDate: LocalDate,
+    onClick: () -> Unit, onClearClick: () -> Unit,
+) {
     val cs = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
     var menuExpanded by remember { mutableStateOf(false) }
     val stateLabel = stringResource(if (item.isNew) R.string.messages_state_unread else R.string.messages_state_read)
-    val titleColor = resolveThreadTitleColor(cs, isVisited = !item.isNew, darkTheme = HiTheme.state.darkTheme)
-    val clearMenu: @Composable () -> Unit = {
-        DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }, modifier = Modifier.background(cs.surfaceContainerHigh)) {
-            DropdownMenuItem(text = { Text(stringResource(R.string.messages_action_clear), color = cs.error) }, onClick = { menuExpanded = false; onClearClick() })
-        }
-    }
+    val yesterdayLabel = stringResource(R.string.forum_time_yesterday)
+    val bodySmall = MaterialTheme.typography.bodySmall
+    val metaNumericStyle = remember(bodySmall) { bodySmall.copy(fontFeatureSettings = "tnum") }
+    val authorStyle = if (item.isNew) HiTheme.typography.threadTitle.copy(fontWeight = FontWeight.SemiBold) else HiTheme.typography.threadTitleRead
+    val timeText = remember(item.time, referenceDate, yesterdayLabel) { formatThreadTime(item.time, referenceDate, yesterdayLabel) }
+    val summaryText = remember(item.summary) { item.summary.trim() }
 
-    Box(Modifier.fillMaxWidth()) {
+    Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(resolveThreadRowBackground(cs, selected))
+                .heightIn(min = 48.dp)
+                .clip(HiShapeTokens.Medium)
+                .background(if (selected) resolveThreadRowBackground(cs, true) else Color.Transparent)
                 .semantics { stateDescription = stateLabel }
-                .combinedClickable(interaction, hiListItemPressIndication(), onClick = onClick, onLongClick = { if (!isClearing) menuExpanded = true })
-                .padding(start = if (compact) 12.dp else 16.dp, top = 12.dp, bottom = 12.dp, end = if (compact) 12.dp else 4.dp),
+                .combinedClickable(
+                    interactionSource = interaction, indication = hiListItemPressIndication(),
+                    hapticFeedbackEnabled = !isClearing, onClick = onClick,
+                    onLongClickLabel = if (!isClearing) stringResource(R.string.messages_action_clear) else null,
+                    onLongClick = if (!isClearing) ({ menuExpanded = true }) else null,
+                )
+                .padding(horizontal = 8.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
         ) {
-            MessageAvatar(item.avatarUrl, item.author, if (compact) 36.dp else 40.dp)
+            if (!compact) MessageAvatar(item.avatarUrl, item.author, 40.dp)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (item.isNew) Box(Modifier.size(8.dp).clip(HiShapeTokens.Full).background(cs.primary))
-                    Text(item.author, style = MaterialTheme.typography.titleMedium.copy(fontWeight = if (item.isNew) FontWeight.SemiBold else FontWeight.Normal), color = titleColor, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    if (item.time.isNotBlank()) Text(item.time, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, softWrap = false)
-                }
-                Text(item.summary, style = MaterialTheme.typography.bodyMedium, color = if (item.isNew) cs.onSurface else cs.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-            if (!compact) {
-                Box {
-                    val moreInteraction = remember { MutableInteractionSource() }
-                    IconButton(onClick = { menuExpanded = true }, enabled = !isClearing, interactionSource = moreInteraction, modifier = Modifier.defaultMinSize(48.dp, 48.dp).hiPressScale(moreInteraction)) {
-                        if (isClearing) HiLoadingSpinner(Modifier.size(18.dp), strokeWidth = 2.dp)
-                        else Icon(Icons.Rounded.MoreVert, stringResource(R.string.messages_action_more), tint = cs.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                    if (compact) MessageAvatar(item.avatarUrl, item.author, 20.dp)
+                    Text(item.author, style = authorStyle, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    if (isClearing) {
+                        HiLoadingSpinner(Modifier.size(16.dp), strokeWidth = 2.dp)
+                    } else {
+                        if (item.isNew) Box(Modifier.size(8.dp).clip(HiShapeTokens.Full).background(cs.primary))
+                        if (timeText.isNotEmpty()) Text(timeText, style = metaNumericStyle, color = cs.onSurfaceVariant, maxLines = 1, softWrap = false)
                     }
-                    clearMenu()
+                }
+                if (summaryText.isNotEmpty()) {
+                    Text(summaryText, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
-        if (compact) clearMenu()
+        DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }, modifier = Modifier.background(cs.surfaceContainerHigh)) {
+            DropdownMenuItem(text = { Text(stringResource(R.string.messages_action_clear), color = cs.error) }, onClick = { menuExpanded = false; onClearClick() })
+        }
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun NotifyEntryRow(entry: NotifyEntry, compact: Boolean, onClick: () -> Unit) {
+private fun NotifyEntryRow(entry: NotifyEntry, compact: Boolean, referenceDate: LocalDate, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val item = entry.item
     val unread = !entry.isRead
     val interaction = remember { MutableInteractionSource() }
     val stateLabel = stringResource(if (unread) R.string.messages_state_unread else R.string.messages_state_read)
+    val yesterdayLabel = stringResource(R.string.forum_time_yesterday)
     val titleColor = resolveThreadTitleColor(cs, isVisited = !unread, darkTheme = HiTheme.state.darkTheme)
+    val titleStyle = if (unread) HiTheme.typography.threadTitle.copy(fontWeight = FontWeight.SemiBold) else HiTheme.typography.threadTitleRead
+    val bodySmall = MaterialTheme.typography.bodySmall
+    val metaNumericStyle = remember(bodySmall) { bodySmall.copy(fontFeatureSettings = "tnum") }
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(cs.surface)
-            .semantics { stateDescription = stateLabel }
-            .combinedClickable(interaction, hiListItemPressIndication(), onClick = onClick)
-            .padding(horizontal = if (compact) 12.dp else 16.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top,
-    ) {
-        val avatarSize = if (compact) 36.dp else 40.dp
-        if (item.author != null || item.avatarUrl != null) MessageAvatar(item.avatarUrl, item.author.orEmpty(), avatarSize)
-        else Box(Modifier.size(avatarSize).clip(HiShapeTokens.Full).background(cs.secondaryContainer), Alignment.Center) {
-            Icon(Icons.Rounded.Notifications, null, tint = cs.onSecondaryContainer, modifier = Modifier.size(20.dp))
-        }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (unread) Box(Modifier.size(8.dp).clip(HiShapeTokens.Full).background(cs.primary))
-                Text(item.title.ifBlank { item.author.orEmpty() }, style = MaterialTheme.typography.titleMedium.copy(fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal), color = titleColor, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            }
-            if (!item.quoteOriginal.isNullOrBlank() || !item.quoteReply.isNullOrBlank()) {
-                item.quoteOriginal?.trim()?.takeIf { it.isNotEmpty() }?.let { orig ->
-                    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).clip(HiShapeTokens.Small).background(cs.surfaceContainerLow)) {
-                        Box(Modifier.width(3.dp).fillMaxHeight().background(cs.primary.copy(alpha = 0.65f)))
-                        Text(orig, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp))
+    Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(HiShapeTokens.Medium)
+                .semantics { stateDescription = stateLabel }
+                .combinedClickable(interaction, hiListItemPressIndication(), onClick = onClick)
+                .padding(horizontal = 8.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top,
+        ) {
+            if (!compact) NotifyAvatar(item, 40.dp)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(item.title.ifBlank { item.author.orEmpty() }, style = titleStyle, color = titleColor, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (!item.quoteOriginal.isNullOrBlank() || !item.quoteReply.isNullOrBlank()) {
+                    item.quoteOriginal?.trim()?.takeIf { it.isNotEmpty() }?.let { orig ->
+                        Box(Modifier.fillMaxWidth().clip(HiShapeTokens.Small).background(cs.surfaceContainerLow).padding(horizontal = 10.dp, vertical = 6.dp)) {
+                            Text(orig, style = bodySmall, color = cs.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    item.quoteReply?.trim()?.takeIf { it.isNotEmpty() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = if (unread) cs.onSurface else cs.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis) }
+                } else if (item.info.isNotBlank()) {
+                    Text(item.info.trim(), style = MaterialTheme.typography.bodyMedium, color = if (unread) cs.onSurface else cs.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                }
+                val authorText = item.author?.trim().orEmpty()
+                val timeText = remember(item.time, referenceDate, yesterdayLabel) { formatThreadTime(item.time.orEmpty(), referenceDate, yesterdayLabel) }
+                if (compact || authorText.isNotEmpty() || timeText.isNotEmpty() || unread) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (compact) NotifyAvatar(item, 20.dp)
+                        if (authorText.isNotEmpty()) Text(authorText, style = bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        else Spacer(Modifier.weight(1f))
+                        if (unread || timeText.isNotEmpty()) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                if (unread) Box(Modifier.size(8.dp).clip(HiShapeTokens.Full).background(cs.primary))
+                                if (timeText.isNotEmpty()) Text(timeText, style = metaNumericStyle, color = cs.onSurfaceVariant, maxLines = 1, softWrap = false)
+                            }
+                        }
                     }
                 }
-                item.quoteReply?.trim()?.takeIf { it.isNotEmpty() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = if (unread) cs.onSurface else cs.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis) }
-            } else if (item.info.isNotBlank()) {
-                Text(item.info.trim(), style = MaterialTheme.typography.bodyMedium, color = if (unread) cs.onSurface else cs.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
             }
-            val authorText = item.author?.trim().orEmpty()
-            val timeText = item.time?.trim().orEmpty()
-            if (authorText.isNotEmpty() || timeText.isNotEmpty()) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (authorText.isNotEmpty()) Text(authorText, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    else Spacer(Modifier.weight(1f))
-                    if (timeText.isNotEmpty()) Text(timeText, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, softWrap = false)
-                }
-            }
+        }
+    }
+}
+
+@Composable
+private fun NotifyAvatar(item: NotifyItem, size: Dp) {
+    if (item.author != null || item.avatarUrl != null) {
+        MessageAvatar(item.avatarUrl, item.author.orEmpty(), size)
+    } else {
+        val cs = MaterialTheme.colorScheme
+        Box(Modifier.size(size).clip(HiShapeTokens.Full).background(cs.secondaryContainer), Alignment.Center) {
+            Icon(Icons.Rounded.Notifications, null, tint = cs.onSecondaryContainer, modifier = Modifier.size(if (size >= 32.dp) 20.dp else 12.dp))
         }
     }
 }
@@ -384,11 +429,17 @@ internal fun MessageAvatar(avatarUrl: String?, name: String, size: Dp, modifier:
 
 @Composable
 internal fun MessagesListSkeleton(compact: Boolean, contentPadding: PaddingValues) {
-    Column(Modifier.fillMaxSize().padding(contentPadding).padding(horizontal = if (compact) 12.dp else 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+    Column(Modifier.fillMaxSize().padding(contentPadding).padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
         repeat(6) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                HiSkeletonBlock(if (compact) 36.dp else 40.dp, if (compact) 36.dp else 40.dp, HiShapeTokens.Full)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) { HiSkeletonBlock(120.dp, 16.dp); HiSkeletonBlock(Dp.Unspecified, 14.dp, modifier = Modifier.fillMaxWidth(0.88f)) }
+                if (!compact) HiSkeletonBlock(40.dp, 40.dp, HiShapeTokens.Full)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (compact) HiSkeletonBlock(20.dp, 20.dp, HiShapeTokens.Full)
+                        HiSkeletonBlock(120.dp, 16.dp)
+                    }
+                    HiSkeletonBlock(Dp.Unspecified, 14.dp, modifier = Modifier.fillMaxWidth(0.88f))
+                }
             }
         }
     }

@@ -19,6 +19,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
@@ -27,6 +30,7 @@ import androidx.window.layout.WindowInfoTracker
 import androidx.window.layout.WindowInfoTrackerDecorator
 import androidx.window.layout.WindowLayoutInfo
 import coil3.ImageLoader
+import java.time.LocalDate
 import java.util.Optional
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToInt
@@ -75,17 +79,33 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * E8 / U9 短消息与提醒 Roborazzi 截图基线（前缀 `messages_`，共 14 张）：
- * - 短消息列表 `411`（浅/深/纯黑含未读点）、`749 / 1280dp`（浅/深）与铰链双栏 `860×744dp` 左栏（8 张）
+ * E8 / U9 / U11 短消息与提醒 Roborazzi 截图基线（前缀 `messages_`，共 15 张）：
+ * - 短消息列表 `411`（浅/深/纯黑含摘要与空摘要行、未读行）、`749` 三栏紧凑中栏、`933 / 1280dp` 三栏选中态与铰链双栏 `860×744dp`（9 张）
  * - 短消息对话 `411dp` × 浅/深（2 张，含表情、安全链接、失败红感叹号与冷却倒计时）
- * - 提醒列表 `411dp` × 浅/深（2 张，含未读/已读区分、引用块与顶栏 `全部已读`）
- * - 空态 `411dp` 浅色与未登录/错态 `933dp` 三栏深色（2 张）
+ * - 提醒列表 `411dp` × 浅/深（2 张，含未读/已读区分、无竖条引用块与顶栏 `全部已读`）
+ * - 空态 `411dp` 浅色与未登录/错态 `933dp` 三栏深色（2 张，未登录隐藏 `全部已读`）
  */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(application = Application::class, sdk = [34])
 class MessagesScreenshotTest {
+
+    @Test
+    @Config(qualifiers = FeatureScreenshotQualifiers.PHONE_411_891)
+    fun messages_new_sms_w411_light() = withAnimatorDurationScale(0f) {
+        setContent {
+            HiTheme(themeMode = HiThemeMode.LIGHT, seed = HiColorPresets.Brand.toSeed()) {
+                NewSmsDialog(
+                    state = NewSmsComposeUiState(recipient = "linus_hi", body = "周末有空聊聊折叠屏吗？"),
+                    onRecipientChange = {}, onBodyChange = {}, onSend = {}, onDismiss = {}, onOpenLogin = {},
+                )
+            }
+        }
+        onNodeWithText("linus_hi").assertIsDisplayed()
+        onNodeWithText("周末有空聊聊折叠屏吗？").assertIsDisplayed()
+        onNode(isDialog()).captureHiSnapshot("messages_new_sms_w411_light")
+    }
 
     // ---- 短消息列表 411 / 749 / 1280dp × 浅/深（6 张） ----
 
@@ -141,6 +161,16 @@ class MessagesScreenshotTest {
         themeMode = HiThemeMode.DARK,
         entry = ShellSidebarEntry.Sms,
         inAdaptiveShell = true,
+    )
+
+    @Test
+    @Config(qualifiers = FeatureScreenshotQualifiers.EXPANDED_933_696)
+    fun messages_sms_list_w933_light() = captureMessagesList(
+        name = "messages_sms_list_w933_light",
+        themeMode = HiThemeMode.LIGHT,
+        entry = ShellSidebarEntry.Sms,
+        inAdaptiveShell = true,
+        selectedConversation = SmsConversationArgs(uid = "20001", username = "linus_cn"),
     )
 
     @Test
@@ -272,6 +302,7 @@ class MessagesScreenshotTest {
         )
         val authRepo = FakeAuthRepository(signedIn = signedIn)
         val gateway = SiteAccessGateway(OkHttpClient(), ChallengeDetector(), ChallengeSolver { SolveResult.Cancelled }, clock = System::currentTimeMillis, gatewayScope = scope)
+        val listVm = MessagesListViewModel(smsRepo, notifyRepo, authRepo, gateway)
         val renderer = MessagesPaneRendererImpl(smsRepo, notifyRepo, authRepo, gateway, Optional.of(EmojiPanelRendererImpl()))
         var latestLayoutMode: ShellPaneLayoutMode? = null
         var latestIsSidebar: Boolean? = null
@@ -300,7 +331,7 @@ class MessagesScreenshotTest {
                                     val hingeWidthDp = paneLayout.hingeBoundsDp?.let { (it.right - it.left).coerceAtLeast(0f).dp } ?: 0.dp
                                     Row(Modifier.fillMaxSize()) {
                                         Box(Modifier.width(paneLayout.middlePaneWidthDp.dp).fillMaxHeight()) {
-                                            renderer.ListContent(
+                                            MessagesListScreen(
                                                 entry = entry,
                                                 isSidebar = paneLayout.isSidebar,
                                                 showBack = false,
@@ -313,6 +344,8 @@ class MessagesScreenshotTest {
                                                 onOpenLogin = {},
                                                 contentPadding = padding,
                                                 listState = listState,
+                                                viewModel = listVm,
+                                                referenceDate = SCREENSHOT_REFERENCE_DATE,
                                             )
                                         }
                                         if (hingeWidthDp > 0.dp) {
@@ -341,7 +374,7 @@ class MessagesScreenshotTest {
                                         }
                                     }
                                 } else {
-                                    renderer.ListContent(
+                                    MessagesListScreen(
                                         entry = entry,
                                         isSidebar = paneLayout.isSidebar,
                                         showBack = false,
@@ -354,12 +387,14 @@ class MessagesScreenshotTest {
                                         onOpenLogin = {},
                                         contentPadding = padding,
                                         listState = listState,
+                                        viewModel = listVm,
+                                        referenceDate = SCREENSHOT_REFERENCE_DATE,
                                     )
                                 }
                             }
                         } else {
                             val listState = rememberLazyListState()
-                            renderer.ListContent(
+                            MessagesListScreen(
                                 entry = entry,
                                 isSidebar = false,
                                 showBack = false,
@@ -372,6 +407,8 @@ class MessagesScreenshotTest {
                                 onOpenLogin = {},
                                 contentPadding = PaddingValues(0.dp),
                                 listState = listState,
+                                viewModel = listVm,
+                                referenceDate = SCREENSHOT_REFERENCE_DATE,
                             )
                         }
                     }
@@ -441,11 +478,11 @@ class MessagesScreenshotTest {
     }
 
     private fun sampleConversations(): List<SmsConversationItem> = listOf(
-        SmsConversationItem("20001", "linus_cn", null, "刚刚", "折叠屏三栏排版已核对完毕，周末有空一起聊聊", isNew = true),
-        SmsConversationItem("20002", "coffee_note", null, "18分钟前", "耶加雪菲浅烘豆的参数表格发你了", isNew = true),
-        SmsConversationItem("20003", "shutter_bug", null, "昨天", "好的，镜头转接环下周寄给你", isNew = false),
-        SmsConversationItem("20004", "nas_builder", null, "前天", "静音风扇实测满载 28 分贝，很满意", isNew = false),
-        SmsConversationItem("20005", "eink_reader", null, "11-22", "书单收到了，多谢推荐", isNew = false),
+        SmsConversationItem("20002", "coffee_note", null, "2026-11-29 14:20", "耶加雪菲浅烘豆的参数表格发你了", isNew = true),
+        SmsConversationItem("20001", "linus_cn", null, "2026-11-29 10:05", "折叠屏三栏排版已核对完毕，周末有空一起聊聊", isNew = true),
+        SmsConversationItem("20003", "shutter_bug", null, "2026-11-28 21:30", "", isNew = false),
+        SmsConversationItem("20004", "nas_builder", null, "2026-11-22 18:10", "静音风扇实测满载 28 分贝，很满意", isNew = false),
+        SmsConversationItem("20005", "eink_reader", null, "2025-12-28 18:32", "   ", isNew = false),
     )
 
     private fun sampleMessages(): List<SmsMessageItem> = listOf(
@@ -458,25 +495,29 @@ class MessagesScreenshotTest {
     private fun sampleNotifications(): List<NotifyEntry> = listOf(
         NotifyEntry(
             key = "n1",
-            item = NotifyItem(NotifyKind.QUOTE, "Galaxy Z Fold8 展开态三栏阅读排版实测", "", "linus_cn", "20001", null, "2602293", "9001", "5分钟前", true, "紧凑三栏下右栏保底 360dp", "完全同意，实测 411dp 右栏非常从容"),
+            item = NotifyItem(NotifyKind.QUOTE, "Galaxy Z Fold8 展开态三栏阅读排版实测", "", "linus_cn", "20001", null, "2602293", "9001", "2026-11-29 14:12", true, "紧凑三栏下右栏保底 360dp", "完全同意，实测 411dp 右栏非常从容"),
             isRead = false,
         ),
         NotifyEntry(
             key = "n2",
-            item = NotifyItem(NotifyKind.THREAD, "秋日山脊徒步实拍：富士直出色彩分享", "shutter_bug 回复了您的帖子", "shutter_bug", "20003", null, "2602294", "9002", "25分钟前", true),
+            item = NotifyItem(NotifyKind.THREAD, "秋日山脊徒步实拍：富士直出色彩分享", "shutter_bug 回复了您的帖子", "shutter_bug", "20003", null, "2602294", "9002", "2026-11-28 22:05", true),
             isRead = false,
         ),
         NotifyEntry(
             key = "n3",
-            item = NotifyItem(NotifyKind.REPLY, "低功耗 HomeLab 静音机箱风道改造", "nas_builder 回复了您在楼层中的发言", "nas_builder", "20004", null, "2602295", "9003", "2小时前", false),
+            item = NotifyItem(NotifyKind.REPLY, "低功耗 HomeLab 静音机箱风道改造", "nas_builder 回复了您在楼层中的发言", "nas_builder", "20004", null, "2602295", "9003", "2026-11-15 09:40", false),
             isRead = true,
         ),
         NotifyEntry(
             key = "n4",
-            item = NotifyItem(NotifyKind.SYSTEM, "系统信息", "您发布的帖子已被版主加入精华", null, null, null, "2602293", null, "昨天", false),
+            item = NotifyItem(NotifyKind.SYSTEM, "系统信息", "您发布的帖子已被版主加入精华", null, null, null, "2602293", null, "2025-12-20 16:30", false),
             isRead = true,
         ),
     )
+
+    private companion object {
+        val SCREENSHOT_REFERENCE_DATE: LocalDate = LocalDate.of(2026, 11, 29)
+    }
 
     private class FakeFoldingFeature(
         override val bounds: AndroidRect,

@@ -548,12 +548,20 @@ class SearchPaneTest {
         composeRule.setContent { SearchTestHost(harness.viewModel) }
         composeRule.waitForIdle()
 
-        harness.viewModel.onAuthorChange("linus_cn")
-        harness.viewModel.submitSearch()
+        composeRule.onNodeWithText("作者").performClick()
+        val author = composeRule.onNode(hasSetTextAction() and hasContentDescription("作者"))
+        author.performTextInput("linus_cn")
+        val submit = composeRule.onNodeWithContentDescription("搜索")
+        val minTouchPx = with(composeRule.density) { 48.dp.toPx() } - 0.5f
+        assertTrue(author.fetchSemanticsNode().touchBoundsInRoot.height >= minTouchPx)
+        assertTrue(submit.fetchSemanticsNode().touchBoundsInRoot.height >= minTouchPx)
+        assertTrue(submit.fetchSemanticsNode().touchBoundsInRoot.width >= minTouchPx)
+        submit.performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("没有找到相关内容").assertIsDisplayed()
 
-        harness.viewModel.onAuthorChange("")
+        composeRule.onNodeWithText("作者 · linus_cn").performClick()
+        composeRule.onNodeWithContentDescription("清除").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("没有找到相关内容").assertDoesNotExist()
         composeRule.onNodeWithText("最近搜索").assertIsDisplayed()

@@ -572,11 +572,10 @@ private fun QuickReplyDraftRestoredBanner(rowHeight: Dp, onClear: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     HiCappedFontScale {
         Row(
-            Modifier.fillMaxWidth().height(rowHeight).padding(horizontal = 16.dp, vertical = 4.dp).clip(HiShapeTokens.Small)
-                .background(cs.secondaryContainer.copy(alpha = 0.78f)).padding(start = 12.dp, end = 4.dp),
+            Modifier.fillMaxWidth().height(rowHeight).padding(start = 16.dp, end = 16.dp, top = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(stringResource(R.string.compose_draft_restored_banner), style = MaterialTheme.typography.bodySmall, color = cs.onSecondaryContainer, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text(stringResource(R.string.compose_draft_restored_banner), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             TextButton(onClick = onClear, shape = HiShapeTokens.Small, modifier = Modifier.defaultMinSize(48.dp, 48.dp)) {
                 Text(stringResource(R.string.compose_action_clear_draft))
             }
@@ -685,14 +684,14 @@ internal fun ComposeSendCapsuleButton(
     filled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    label: String = stringResource(R.string.compose_action_send),
 ) {
     val cs = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
-    val sendLabel = stringResource(R.string.compose_action_send)
     val semanticDesc = when {
         isSubmitting -> stringResource(R.string.compose_status_sending)
         cooldownSeconds > 0 -> stringResource(R.string.compose_cooldown_send_cd, cooldownSeconds)
-        else -> sendLabel
+        else -> label
     }
     val targetContainer = when {
         !enabled -> cs.onSurface.copy(alpha = 0.12f)
@@ -742,7 +741,7 @@ internal fun ComposeSendCapsuleButton(
                         },
                     ) { cooling ->
                         if (cooling) HiRollingNumber(cooldownSeconds.coerceAtLeast(1), style = MaterialTheme.typography.labelLarge, color = cs.onSurface.copy(alpha = 0.78f))
-                        else Text(sendLabel, style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
+                        else Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
                     }
                 }
             }
