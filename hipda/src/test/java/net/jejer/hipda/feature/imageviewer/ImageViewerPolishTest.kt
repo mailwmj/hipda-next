@@ -292,8 +292,8 @@ class ImageViewerPolishTest {
 
             composeRule.onNodeWithText("查看原图").performClick()
             composeRule.waitUntil(10_000L) {
-                composeRule.onAllNodesWithText("已加载原图").fetchSemanticsNodes().isNotEmpty() &&
-                    recorded.any { it.data is File && it.decodedWidth > 0 }
+                recorded.any { it.data is File && it.decodedWidth > 0 } &&
+                    composeRule.onAllNodesWithText("查看原图").fetchSemanticsNodes().isEmpty()
             }
             composeRule.waitForIdle()
 
@@ -310,7 +310,8 @@ class ImageViewerPolishTest {
             composeRule.onRoot().performTouchInput { doubleClick(center) }
             composeRule.waitForIdle()
             composeRule.onRoot().captureToImage()
-            composeRule.onNodeWithText("已加载原图").assertIsDisplayed()
+            composeRule.onNodeWithText("查看原图").assertDoesNotExist()
+            composeRule.onNodeWithText("已加载原图").assertDoesNotExist()
         } finally {
             realCoil.shutdown()
             server.close()
