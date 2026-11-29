@@ -133,11 +133,13 @@ class TargetSdk36OverlaySafeInsetsTest {
 
         val closeLeft = composeRule.onNodeWithContentDescription("关闭").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val gifLeft = composeRule.onNodeWithText("GIF").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val shareLeft = composeRule.onNodeWithContentDescription("分享").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val originalLeft = composeRule.onNodeWithText("查看原图").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val rootAfter = composeRule.onRoot().fetchSemanticsNode().boundsInRoot
         assertTrue("看图背景容器仍须铺满全屏（left == 0）", rootAfter.left == 0f && rootAfter.right == rootBounds.right)
         assertTrue("左三键导航(48dp)下关闭按钮不得落入导航区，实际 left=${with(density) { closeLeft.left.toDp() }}", closeLeft.left >= navPx - 1f)
         assertTrue("左三键导航(48dp)下 GIF 角标不得落入导航区，实际 left=${with(density) { gifLeft.left.toDp() }}", gifLeft.left >= navPx - 1f)
+        assertTrue("左三键导航(48dp)下底栏分享钮不得落入导航区，实际 left=${with(density) { shareLeft.left.toDp() }}", shareLeft.left >= navPx - 1f)
         assertTrue("左三键导航(48dp)下底栏按钮不得落入导航区，实际 left=${with(density) { originalLeft.left.toDp() }}", originalLeft.left >= navPx - 1f)
 
         // 2. 90° 横屏：右侧 48dp 三键导航栏 + 左侧 40dp 挖孔
@@ -154,14 +156,14 @@ class TargetSdk36OverlaySafeInsetsTest {
         val closeWithCutout = composeRule.onNodeWithContentDescription("关闭").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val gifWithCutout = composeRule.onNodeWithText("GIF").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val pagePill = composeRule.onNodeWithText("1 / 3").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        val shareBtn = composeRule.onNodeWithText("分享").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val saveBtn = composeRule.onNodeWithContentDescription("保存图片").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             // AndroidX WindowInsetsCompat.BuilderImpl20（API 28）忽略 setDisplayCutout；API 29+（33/35/36）走 BuilderImpl29/30 完整验证挖孔
             assertTrue("左侧挖孔(40dp)下关闭按钮须避让挖孔，实际 left=${with(density) { closeWithCutout.left.toDp() }}", closeWithCutout.left >= cutoutPx - 1f)
             assertTrue("左侧挖孔(40dp)下 GIF 角标须避让挖孔，实际 left=${with(density) { gifWithCutout.left.toDp() }}", gifWithCutout.left >= cutoutPx - 1f)
         }
         assertTrue("右侧三键导航(48dp)下页码胶囊 1 / 3 不得被导航栏遮挡，实际 right=${with(density) { pagePill.right.toDp() }}", pagePill.right <= rootBounds.right - navPx + 1f)
-        assertTrue("右侧三键导航(48dp)下底栏分享钮不得被导航栏遮挡，实际 right=${with(density) { shareBtn.right.toDp() }}", shareBtn.right <= rootBounds.right - navPx + 1f)
+        assertTrue("右侧三键导航(48dp)下底栏保存钮不得被导航栏遮挡，实际 right=${with(density) { saveBtn.right.toDp() }}", saveBtn.right <= rootBounds.right - navPx + 1f)
     }
 
     @Test
@@ -207,7 +209,7 @@ class TargetSdk36OverlaySafeInsetsTest {
         val closeBounds = composeRule.onNodeWithContentDescription("关闭").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val pageBounds = composeRule.onNodeWithText("1 / 2").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val gifBounds = composeRule.onNodeWithText("GIF").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        val saveBounds = composeRule.onNodeWithText("保存图片").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val saveBounds = composeRule.onNodeWithContentDescription("保存图片").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val expectedTopPx = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) cutoutTopPx else statusPx
         assertTrue("竖屏深挖孔/状态栏下关闭按钮须避让顶部安全区，实际 top=${with(density) { closeBounds.top.toDp() }}", closeBounds.top >= expectedTopPx - 1f)
         assertTrue("竖屏深挖孔/状态栏下页码胶囊须避让顶部安全区，实际 top=${with(density) { pageBounds.top.toDp() }}", pageBounds.top >= expectedTopPx - 1f)

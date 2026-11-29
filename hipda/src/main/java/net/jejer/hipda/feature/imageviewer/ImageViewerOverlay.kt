@@ -87,7 +87,7 @@ fun ImageViewerOverlay(
     mediaActions: ImageViewerMediaActions,
     modifier: Modifier = Modifier,
     resolveBoundsForIndex: (index: Int) -> Rect? = { if (it == args.initialIndex) args.sourceBoundsInWindow else null },
-    thumbnailUrls: List<String?> = emptyList(),
+    thumbnailUrls: List<String?> = args.thumbnailUrls,
 ) {
     val totalPages = args.urls.size.coerceAtLeast(1)
     val initialPage = args.initialIndex.coerceIn(0, totalPages - 1)

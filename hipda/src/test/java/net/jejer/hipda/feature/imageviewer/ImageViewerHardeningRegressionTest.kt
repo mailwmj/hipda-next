@@ -178,7 +178,8 @@ class ImageViewerHardeningRegressionTest {
         composeRule.waitForIdle()
         stream.tryEmit(OriginalDownloadState.Completed(file = hugeFile, mimeType = "image/png"))
         composeRule.waitUntil(timeoutMillis = 5_000L) {
-            composeRule.onAllNodesWithText("已加载原图").fetchSemanticsNodes().isNotEmpty()
+            loader.requests.any { it.data == hugeFile } &&
+                composeRule.onAllNodesWithText("查看原图").fetchSemanticsNodes().isEmpty()
         }
 
         val fileRequest = loader.requests.firstOrNull { it.data == hugeFile }
@@ -443,7 +444,7 @@ class ImageViewerHardeningRegressionTest {
         composeRule.waitForIdle()
 
         // 1. 首次拒绝权限：必须申请 WRITE_EXTERNAL_STORAGE，不得调用 saveImage，并提示“保存失败”
-        composeRule.onNodeWithText("保存图片").performClick()
+        composeRule.onNodeWithContentDescription("保存图片").performClick()
         composeRule.waitForIdle()
         assertEquals(listOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), permOwner.requestedPermissions)
         assertTrue("权限被拒时绝不得调用 saveImage", mediaActions.savedUrls.isEmpty())
@@ -451,7 +452,7 @@ class ImageViewerHardeningRegressionTest {
 
         // 2. 再次点击并授予权限：正常调用 saveImage 并提示“已保存到相册”
         permOwner.nextGrantResult = true
-        composeRule.onNodeWithText("保存图片").performClick()
+        composeRule.onNodeWithContentDescription("保存图片").performClick()
         composeRule.waitForIdle()
         assertEquals(2, permOwner.requestedPermissions.size)
         assertEquals(listOf(url), mediaActions.savedUrls)
@@ -484,7 +485,7 @@ class ImageViewerHardeningRegressionTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText("保存图片").performClick()
+        composeRule.onNodeWithContentDescription("保存图片").performClick()
         composeRule.waitForIdle()
         assertTrue("API 29+ 走 MediaStore 不得申请 WRITE_EXTERNAL_STORAGE", permOwner.requestedPermissions.isEmpty())
         assertEquals(listOf(url), mediaActions.savedUrls)
@@ -522,12 +523,12 @@ class ImageViewerHardeningRegressionTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("1 / 5").assertIsDisplayed()
 
-        // 1. 第 0 页下载并解码原图完成 -> 仅弹出 1 次「已加载原图」
+        // 1. 第 0 页下载并解码原图完成 -> 仅弹出 1 次「已加载原图」，且「查看原图」胶囊淡出消失
         composeRule.onNodeWithText("查看原图").performClick()
         composeRule.waitForIdle()
         stream.tryEmit(OriginalDownloadState.Completed(file = origFile, mimeType = "image/png"))
         composeRule.waitUntil(timeoutMillis = 5_000L) {
-            composeRule.onAllNodesWithText("已加载原图").fetchSemanticsNodes().isNotEmpty() &&
+            composeRule.onAllNodesWithText("查看原图").fetchSemanticsNodes().isEmpty() &&
                 snackbars.messages.count { it == "已加载原图" } == 1
         }
         composeRule.waitForIdle()
@@ -554,7 +555,7 @@ class ImageViewerHardeningRegressionTest {
         }
         composeRule.onNodeWithText("5 / 5").assertIsDisplayed()
 
-        // 3. 滑回第 0 页（1 / 5）：第 0 页重新进入组合并重解缓存原图文件，底栏保持「已加载原图」，但绝不重复弹 Snackbar
+        // 3. 滑回第 0 页（1 / 5）：第 0 页重新进入组合并重解缓存原图文件，底栏保持无「查看原图」胶囊，且绝不重复弹 Snackbar
         for (targetPage in 3 downTo 0) {
             swipePage(forward = false, expectedLabel = "${targetPage + 1} / 5")
         }
@@ -564,7 +565,8 @@ class ImageViewerHardeningRegressionTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithText("1 / 5").assertIsDisplayed()
-        composeRule.onNodeWithText("已加载原图").assertIsDisplayed()
+        composeRule.onNodeWithText("查看原图").assertDoesNotExist()
+        composeRule.onNodeWithText("已加载原图").assertDoesNotExist()
         assertEquals(
             "远滑回收后重返已加载原图页不得重复弹出「已加载原图」提示，实际=${snackbars.messages}",
             1,
