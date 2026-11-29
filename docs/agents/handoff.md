@@ -180,3 +180,11 @@
 
 - 已合入：T1（`18cf8d1`，只改测试）：`EditPostMockWebServerAndDraftTest` 改为等 `PostEdited` 事件本身再断言（根因：VM 先 `resetSession(isOpen=false)` 再 `tryEmit`，测试跨线程读早了；事件不会丢）；新增 `ConcurrentEventWaitScanTest` 源码扫描门禁（662 行，含自测与变异自证）。实现方自验：插入延迟仍绿、去掉 `tryEmit` 15s 超时变红；分支 CI `46216353582`。同类排查 14 组，0 需改。
 - 关注：扫描门禁是启发式正则，后续卡若被误报，按其失败信息改等待方式；确属误报时在该测试里补豁免并说明，不要删门禁。
+
+## 2026-11-29 U7（底部导航胶囊液态透镜）
+
+- 已合入：U7（`ce49174`，main CI `46223020167` 绿）：按压膨胀、拖动预览（速度形变按 `abs` 对称）、单次提交、竖向 48dp 取消、窄窗左缘护卫；静止与减少动效/`SOLID_DEGRADED`/玻璃挂起时零额外玻璃层。R-U7（Carbon）APPROVE `@1544e86`；V-U7（Hydrogen，U7+main 合并态）首轮 FAIL 两项阻断：B1 透镜挂载首帧/卸载前几帧选中项底色被遮、卸载帧跳回；B2 拖动中外部切页或胶囊隐藏后抬指仍按旧预览提交。修复轮 1（Neon，`9849528`，分支 CI `46220238106`）一并做了 R 建议 S1（`runCatching` 收窄为 `IllegalArgumentException`）、S3（换形态立即取消旧透镜协程）与采样层/透镜层 `hideFromAccessibility()`；负责人 fixcheck 通过；V-U7 复验 1 PASS（探针 `cddb9c0`，CI `46221923157`，新增 probe8/8b 证明打断后下次点按/拖动仍各提交 1 次）。复验中 probe2c 改为两次返回 `Mine→Forum`（`MultiPaneBackStack.kt:142-143` 既有设计）、probe5 允许 `HideFromAccessibility` 键，负责人已核对。
+- 调度备注：用户更换 Gemini 账号后 Neon/Carbon/Hydrogen 均恢复可用。
+- 建议（未做）：R-U7 S2 精简——`ShellIndicatorLayout.kt` 删采样层无效语义与 `SamplingNavLabel`、合并 `PillLensOverlay` 重复计算与同参弹簧缓存（约省 45 行）。U7 生产代码累计净增 622 行（卡片估计 250–380），建议开小卡收掉。
+- 真机待看：Z Fold8 上按压/拖动手感、真机 AGSL 折射与色散、按压中旋转与多指。
+- OPS 归档：`_cards/U7.md`、`U7-fix1.md`、`R-U7.md`、`V-U7.md` 与 `_reports/U7.md`、`R-U7.md`、`V-U7.md` 同步到 `docs/agents/cards|reports/`。
