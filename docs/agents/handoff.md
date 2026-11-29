@@ -10,7 +10,7 @@
 - U16 已合入 `main`（`5cc2514`，R-U16 APPROVE）；0.5.1 更新说明已补（`0e66398`）。
 - U17（设置首行、「我的」账号卡、账号浮层改为加载真实头像，复用 U16 的地址派生与绘制层）实现中。
 - CI-fast（Android CI 拆成并行 job、CI 上单测双 fork）在 `card/CI-fast` 上试第三个并行 job（lint），待审查合入。
-- `v0.5.1` tag 尚未推：等用户决定是否带上 U17 / CI-fast。
+- `v0.5.1` tag 尚未推：用户决定等 U17 合入、main CI 全绿后一起发（CI-fast 不影响安装包，不等它）。
 
 ## 待真机确认
 - Fold8 物理半开（自然展开方向、竖向铰链）没有切到铰链双栏；`calculateShellPaneLayout` 正确，疑似 `hingeList` 没拿到竖向分隔铰链。debug 包「HiPDA 预览」里有铰链读数页（G3），半折时看读数即可区分是系统没上报还是读取有误。
