@@ -6,10 +6,15 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import dagger.Binds
@@ -17,6 +22,7 @@ import dagger.Module
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Singleton
+import kotlin.math.abs
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -610,6 +616,159 @@ class MessagesScreenBehaviorTest {
             assertEquals(0, notifyRepo.notifyUnreadCount.value)
             assertTrue(notifyRepo.notifications.value.all { it.isRead })
             onNodeWithText("已全部标为已读").assertIsDisplayed()
+            assertGlassSurfaceCountAtMost(0)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun messagesList_highlighterTabs_roleTabSemanticsEqualWidthSelectionAndSidebarHidesRow() = withAnimatorDurationScale(0f) {
+        val selectedCallbacks = mutableListOf<ShellSidebarEntry>()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        var activeEntry by mutableStateOf<ShellSidebarEntry>(ShellSidebarEntry.Sms)
+        var isSidebar by mutableStateOf(false)
+        try {
+            val renderer: MessagesPaneRenderer = MessagesPaneRendererImpl(
+                FakeSmsRepository(), FakeNotifyRepository(), FakeAuthRepository(signedIn = true), idleGateway(scope),
+            )
+            setContent {
+                val listState = rememberLazyListState()
+                HiTheme(themeMode = HiThemeMode.LIGHT, seed = HiColorPresets.Brand.toSeed()) {
+                    renderer.ListContent(
+                        entry = activeEntry,
+                        isSidebar = isSidebar,
+                        showBack = false,
+                        onBack = null,
+                        selectedConversationUid = null,
+                        onSelectMessageEntry = { next ->
+                            selectedCallbacks += next
+                            activeEntry = next
+                        },
+                        onOpenConversation = {},
+                        onOpenThread = {},
+                        onOpenUserProfile = { _, _ -> },
+                        onOpenLogin = {},
+                        contentPadding = PaddingValues(0.dp),
+                        listState = listState,
+                    )
+                }
+            }
+            waitForIdle()
+
+            val roleTabMatcher = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
+            val tabNodes = onAllNodes(roleTabMatcher).fetchSemanticsNodes()
+            assertEquals("单栏消息页顶部必须渲染 2 个 Role.Tab 标签", 2, tabNodes.size)
+
+            val min48Px = with(density) { 48.dp.toPx() }
+            val expectedTotalWidthPx = with(density) { 411.dp.toPx() }
+            tabNodes.forEach { node ->
+                assertTrue("消息标签触控高必须 >= 48dp，实际 ${node.size.height}px", node.size.height >= min48Px - 1f)
+            }
+            assertEquals("短消息与提醒标签必须等分宽度", tabNodes[0].size.width.toFloat(), tabNodes[1].size.width.toFloat(), 2f)
+            assertEquals("两个等分标签总宽应铺满 411dp", expectedTotalWidthPx, (tabNodes[0].size.width + tabNodes[1].size.width).toFloat(), 2f)
+
+            val smsTab = onNode(roleTabMatcher and hasText("短消息"))
+            val notifyTab = onNode(roleTabMatcher and hasText("提醒"))
+            smsTab.assertIsDisplayed().assertIsSelected()
+            notifyTab.assertIsDisplayed().assertIsNotSelected()
+
+            // 点击「提醒」标签触发 onSelectMessageEntry(Notify) 并更新选中态语义
+            notifyTab.performClick()
+            waitForIdle()
+            assertEquals(listOf<ShellSidebarEntry>(ShellSidebarEntry.Notify), selectedCallbacks)
+            notifyTab.assertIsSelected()
+            smsTab.assertIsNotSelected()
+
+            // 侧栏态（isSidebar = true）不渲染标签行
+            isSidebar = true
+            waitForIdle()
+            onAllNodes(roleTabMatcher).assertCountEquals(0)
+            assertGlassSurfaceCountAtMost(0)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun messagesList_highlighterTabs_unreadDotsToggleBySmsAndNotifyUnreadCounts() = withAnimatorDurationScale(0f) {
+        val initialEntries = listOf(
+            NotifyEntry("n1", NotifyItem(NotifyKind.THREAD, "未读提醒 1", "Alice 回复了您的帖子", "Alice", "20001", null, "1001", "5001", "刚刚", true), isRead = false),
+            NotifyEntry("n2", NotifyItem(NotifyKind.REPLY, "未读提醒 2", "Bob 回复了您的帖子", "Bob", "20002", null, "1002", "5002", "1分钟前", true), isRead = false),
+        )
+        val notifyRepo = FakeNotifyRepository(initialEntries = initialEntries, initialSmsUnread = 0)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        var errorColorArgb = 0
+        try {
+            val renderer: MessagesPaneRenderer = MessagesPaneRendererImpl(
+                FakeSmsRepository(), notifyRepo, FakeAuthRepository(signedIn = true), idleGateway(scope),
+            )
+            setContent {
+                val listState = rememberLazyListState()
+                HiTheme(themeMode = HiThemeMode.LIGHT, seed = HiColorPresets.Brand.toSeed()) {
+                    errorColorArgb = MaterialTheme.colorScheme.error.toArgb()
+                    renderer.ListContent(
+                        entry = ShellSidebarEntry.Sms,
+                        isSidebar = false,
+                        showBack = false,
+                        onBack = null,
+                        selectedConversationUid = null,
+                        onSelectMessageEntry = {},
+                        onOpenConversation = {},
+                        onOpenThread = {},
+                        onOpenUserProfile = { _, _ -> },
+                        onOpenLogin = {},
+                        contentPadding = PaddingValues(0.dp),
+                        listState = listState,
+                    )
+                }
+            }
+            waitForIdle()
+
+            val roleTabMatcher = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
+            fun countTabErrorPixels(label: String): Int {
+                val bmp = onNode(roleTabMatcher and hasText(label)).captureToImage().asAndroidBitmap()
+                val errR = android.graphics.Color.red(errorColorArgb)
+                val errG = android.graphics.Color.green(errorColorArgb)
+                val errB = android.graphics.Color.blue(errorColorArgb)
+                var count = 0
+                for (y in 0 until bmp.height) {
+                    for (x in 0 until bmp.width) {
+                        val p = bmp.getPixel(x, y)
+                        if (abs(android.graphics.Color.red(p) - errR) <= 12 &&
+                            abs(android.graphics.Color.green(p) - errG) <= 12 &&
+                            abs(android.graphics.Color.blue(p) - errB) <= 12
+                        ) {
+                            count++
+                        }
+                    }
+                }
+                return count
+            }
+
+            // 1. 初始 smsUnreadCount=0、notifyUnreadCount=2：仅「提醒」显示未读红点与未读无障碍描述
+            assertEquals("smsUnreadCount=0 时短消息标签不得绘制未读红点", 0, countTabErrorPixels("短消息"))
+            assertTrue("notifyUnreadCount=2 时提醒标签必须绘制 7dp error 未读红点", countTabErrorPixels("提醒") >= 50)
+            onNode(roleTabMatcher and hasText("提醒")).assertContentDescriptionEquals("提醒，2 条未读")
+
+            // 2. smsUnreadCount 升至 3：两个标签均显示未读红点
+            runOnIdle { notifyRepo.updateSmsUnreadState(setOf("20001"), 3) }
+            waitForIdle()
+            assertTrue("smsUnreadCount=3 时短消息标签必须绘制 7dp error 未读红点", countTabErrorPixels("短消息") >= 50)
+            assertTrue("notifyUnreadCount=2 时提醒标签应继续绘制未读红点", countTabErrorPixels("提醒") >= 50)
+            onNode(roleTabMatcher and hasText("短消息")).assertContentDescriptionEquals("短消息，3 条未读")
+
+            // 3. 提醒全部已读（notifyUnreadCount -> 0）：仅「提醒」未读红点消失，「短消息」保留
+            runOnIdle { kotlinx.coroutines.runBlocking { notifyRepo.markAllNotificationsRead() } }
+            waitForIdle()
+            assertTrue("短消息未读红点不应受提醒清空影响", countTabErrorPixels("短消息") >= 50)
+            assertEquals("notifyUnreadCount=0 时提醒未读红点必须消失", 0, countTabErrorPixels("提醒"))
+
+            // 4. 短消息未读归零（smsUnreadCount -> 0）：两个标签均无未读红点
+            runOnIdle { notifyRepo.updateSmsUnreadState(emptySet(), 0) }
+            waitForIdle()
+            assertEquals("smsUnreadCount=0 时短消息未读红点必须消失", 0, countTabErrorPixels("短消息"))
+            assertEquals("notifyUnreadCount=0 时提醒未读红点应保持隐藏", 0, countTabErrorPixels("提醒"))
             assertGlassSurfaceCountAtMost(0)
         } finally {
             scope.cancel()

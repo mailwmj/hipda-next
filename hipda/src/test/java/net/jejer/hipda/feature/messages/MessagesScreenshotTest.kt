@@ -1,10 +1,14 @@
 package net.jejer.hipda.feature.messages
 
+import android.app.Activity
 import android.app.Application
+import android.content.Context
+import android.graphics.Rect as AndroidRect
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
@@ -18,13 +22,20 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
+import androidx.window.layout.FoldingFeature
+import androidx.window.layout.WindowInfoTracker
+import androidx.window.layout.WindowInfoTrackerDecorator
+import androidx.window.layout.WindowLayoutInfo
 import coil3.ImageLoader
 import java.util.Optional
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import net.jejer.hipda.R
 import net.jejer.hipda.data.message.NotifyEntry
 import net.jejer.hipda.data.message.SmsSendOutcome
@@ -52,8 +63,11 @@ import net.jejer.hipda.ui.shell.HiAdaptiveShell
 import net.jejer.hipda.ui.shell.HiSidebarAccount
 import net.jejer.hipda.ui.shell.HiSidebarState
 import net.jejer.hipda.ui.shell.ShellDestination
+import net.jejer.hipda.ui.shell.ShellPaneLayoutMode
 import net.jejer.hipda.ui.shell.ShellSidebarEntry
 import okhttp3.OkHttpClient
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -61,8 +75,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * E8 短消息与提醒 Roborazzi 截图基线（前缀 `messages_`，共 12 张，对齐 `E8.md` 验收 4）：
- * - 短消息列表 `411 / 749 / 1280dp` × 浅/深（6 张）
+ * E8 / U9 短消息与提醒 Roborazzi 截图基线（前缀 `messages_`，共 14 张）：
+ * - 短消息列表 `411`（浅/深/纯黑含未读点）、`749 / 1280dp`（浅/深）与铰链双栏 `860×744dp` 左栏（8 张）
  * - 短消息对话 `411dp` × 浅/深（2 张，含表情、安全链接、失败红感叹号与冷却倒计时）
  * - 提醒列表 `411dp` × 浅/深（2 张，含未读/已读区分、引用块与顶栏 `全部已读`）
  * - 空态 `411dp` 浅色与未登录/错态 `933dp` 三栏深色（2 张）
@@ -91,6 +105,24 @@ class MessagesScreenshotTest {
         themeMode = HiThemeMode.DARK,
         entry = ShellSidebarEntry.Sms,
         inAdaptiveShell = false,
+    )
+
+    @Test
+    @Config(qualifiers = FeatureScreenshotQualifiers.PHONE_411_891)
+    fun messages_sms_list_w411_pure_black() = captureMessagesList(
+        name = "messages_sms_list_w411_pure_black",
+        themeMode = HiThemeMode.DARK,
+        pureBlack = true,
+        entry = ShellSidebarEntry.Sms,
+        inAdaptiveShell = false,
+    )
+
+    @Test
+    @Config(qualifiers = "w860dp-h744dp-xhdpi")
+    fun messages_hinge_w860_h744_light() = captureHingeMessagesList(
+        name = "messages_hinge_w860_h744_light",
+        themeMode = HiThemeMode.LIGHT,
+        entry = ShellSidebarEntry.Sms,
     )
 
     @Test
@@ -183,14 +215,50 @@ class MessagesScreenshotTest {
         signedIn = false,
     )
 
+    @Suppress("RestrictedApi")
+    private fun captureHingeMessagesList(
+        name: String,
+        themeMode: HiThemeMode,
+        entry: ShellSidebarEntry,
+    ) {
+        val density = 2f
+        val hingeFeature = FakeFoldingFeature(
+            bounds = AndroidRect((426 * density).roundToInt(), 0, (434 * density).roundToInt(), (744 * density).roundToInt()),
+            orientation = FoldingFeature.Orientation.VERTICAL,
+            state = FoldingFeature.State.HALF_OPENED,
+            isSeparating = true,
+        )
+        val layoutInfo = WindowLayoutInfo(listOf(hingeFeature))
+        val decorator = object : WindowInfoTrackerDecorator {
+            override fun decorate(tracker: WindowInfoTracker): WindowInfoTracker = object : WindowInfoTracker {
+                override fun windowLayoutInfo(activity: Activity): Flow<WindowLayoutInfo> = flowOf(layoutInfo)
+                override fun windowLayoutInfo(context: Context): Flow<WindowLayoutInfo> = flowOf(layoutInfo)
+            }
+        }
+        WindowInfoTracker.overrideDecorator(decorator)
+        try {
+            captureMessagesList(
+                name = name,
+                themeMode = themeMode,
+                entry = entry,
+                inAdaptiveShell = true,
+                expectHinge = true,
+            )
+        } finally {
+            WindowInfoTracker.reset()
+        }
+    }
+
     private fun captureMessagesList(
         name: String,
         themeMode: HiThemeMode,
         entry: ShellSidebarEntry,
         inAdaptiveShell: Boolean,
+        pureBlack: Boolean = false,
         emptyList: Boolean = false,
         signedIn: Boolean = true,
         selectedConversation: SmsConversationArgs? = null,
+        expectHinge: Boolean = false,
     ) = withAnimatorDurationScale(0f) {
         val offlineLoader = ImageLoader.Builder(ApplicationProvider.getApplicationContext()).build()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -205,10 +273,12 @@ class MessagesScreenshotTest {
         val authRepo = FakeAuthRepository(signedIn = signedIn)
         val gateway = SiteAccessGateway(OkHttpClient(), ChallengeDetector(), ChallengeSolver { SolveResult.Cancelled }, clock = System::currentTimeMillis, gatewayScope = scope)
         val renderer = MessagesPaneRendererImpl(smsRepo, notifyRepo, authRepo, gateway, Optional.of(EmojiPanelRendererImpl()))
+        var latestLayoutMode: ShellPaneLayoutMode? = null
+        var latestIsSidebar: Boolean? = null
 
         try {
             setContent {
-                HiTheme(themeMode = themeMode, seed = HiColorPresets.Brand.toSeed()) {
+                HiTheme(themeMode = themeMode, pureBlack = pureBlack, seed = HiColorPresets.Brand.toSeed()) {
                     CompositionLocalProvider(LocalHiImageLoader provides offlineLoader) {
                         if (inAdaptiveShell) {
                             HiAdaptiveShell(
@@ -221,10 +291,13 @@ class MessagesScreenshotTest {
                                     unreadNotifyCount = if (signedIn && !emptyList) 2 else 0,
                                     account = HiSidebarAccount(username = if (signedIn) "HiUser" else null),
                                 ),
-                                managesGlassSource = { true },
+                                managesGlassSource = { !expectHinge },
                             ) { _, padding ->
+                                latestLayoutMode = paneLayout.layoutMode
+                                latestIsSidebar = paneLayout.isSidebar
                                 val listState = rememberLazyListState()
                                 if (paneLayout.hasDetailPane) {
+                                    val hingeWidthDp = paneLayout.hingeBoundsDp?.let { (it.right - it.left).coerceAtLeast(0f).dp } ?: 0.dp
                                     Row(Modifier.fillMaxSize()) {
                                         Box(Modifier.width(paneLayout.middlePaneWidthDp.dp).fillMaxHeight()) {
                                             renderer.ListContent(
@@ -242,7 +315,11 @@ class MessagesScreenshotTest {
                                                 listState = listState,
                                             )
                                         }
-                                        Box(Modifier.width(1.dp).fillMaxHeight().background(MaterialTheme.colorScheme.outlineVariant))
+                                        if (hingeWidthDp > 0.dp) {
+                                            Spacer(Modifier.width(hingeWidthDp))
+                                        } else {
+                                            Box(Modifier.width(1.dp).fillMaxHeight().background(MaterialTheme.colorScheme.outlineVariant))
+                                        }
                                         Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
                                             if (selectedConversation != null) {
                                                 renderer.ConversationContent(
@@ -301,7 +378,13 @@ class MessagesScreenshotTest {
                 }
             }
             waitForIdle()
-            assertGlassSurfaceCountAtMost(0)
+            if (expectHinge) {
+                assertEquals(ShellPaneLayoutMode.HingeTwoPane, latestLayoutMode)
+                assertFalse("铰链双栏左栏必须以非侧栏态显示消息标签行", requireNotNull(latestIsSidebar))
+                assertGlassSurfaceCountAtMost(1)
+            } else {
+                assertGlassSurfaceCountAtMost(0)
+            }
             onRoot().captureHiSnapshot(name)
         } finally {
             scope.cancel()
@@ -394,4 +477,12 @@ class MessagesScreenshotTest {
             isRead = true,
         ),
     )
+
+    private class FakeFoldingFeature(
+        override val bounds: AndroidRect,
+        override val orientation: FoldingFeature.Orientation,
+        override val state: FoldingFeature.State,
+        override val isSeparating: Boolean,
+        override val occlusionType: FoldingFeature.OcclusionType = FoldingFeature.OcclusionType.FULL,
+    ) : FoldingFeature
 }
