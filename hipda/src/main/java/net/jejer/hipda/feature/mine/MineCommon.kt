@@ -25,8 +25,11 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
-import java.text.SimpleDateFormat
-import java.util.*
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -35,6 +38,7 @@ import net.jejer.hipda.data.auth.*
 import net.jejer.hipda.data.favorite.FavoriteError
 import net.jejer.hipda.data.network.access.*
 import net.jejer.hipda.feature.common.*
+import net.jejer.hipda.feature.forum.formatThreadTime
 import net.jejer.hipda.ui.challenge.*
 import net.jejer.hipda.ui.designsystem.*
 import net.jejer.hipda.ui.designsystem.feedback.*
@@ -43,6 +47,7 @@ import net.jejer.hipda.ui.designsystem.state.*
 import net.jejer.hipda.ui.designsystem.topbar.HiSolidTopBar
 
 private const val MINE_PREFETCH_THRESHOLD: Int = 4
+private val historyTimeFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.US)
 private val FAVORITE_PERMISSION_KEYWORDS = listOf("无权", "权限", "不允许访问", "等级不够")
 
 @Immutable
@@ -199,26 +204,25 @@ internal fun <T> MinePaginatedList(
                 LaunchedEffect(listState) {
                     snapshotFlow {
                         val s = latestState
-                        if (!s.hasMore || s.isLoading || s.isRefreshing || s.isLoadingMore || s.error != null) return@snapshotFlow false
-                        if (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) return@snapshotFlow false
-                        val info = listState.layoutInfo
-                        info.totalItemsCount > 0 && (info.visibleItemsInfo.lastOrNull()?.index ?: -1) >= info.totalItemsCount - MINE_PREFETCH_THRESHOLD
-                    }.distinctUntilChanged().collect { if (it) latestLoadMore() }
+                        if (!s.hasMore || s.isLoading || s.isRefreshing || s.isLoadingMore || s.error != null) return@snapshotFlow null
+                        if (listState.canScrollForward && listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) return@snapshotFlow null
+                        val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: return@snapshotFlow null
+                        s.page.takeIf { lastVisible >= s.items.size - MINE_PREFETCH_THRESHOLD + 1 }
+                    }.filterNotNull().collect { latestLoadMore() }
                 }
                 PullToRefreshBox(isRefreshing = tabState.isRefreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
                     LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = listBottomPadding) {
                         items(items = tabState.items, key = itemKey) { item ->
                             Column(Modifier.animateItem(HiMotion.effectsDefault(), HiMotion.spatialDefault(), HiMotion.exit(HiMotion.effectsDefault()))) {
                                 itemContent(item)
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), thickness = 0.5.dp)
+                                MineThreadDivider()
                             }
                         }
                         item("mine_footer") {
                             when {
                                 tabState.isLoadingMore -> HiListFooter(HiFooterState.Loading)
                                 tabState.error != null -> HiListFooter(HiFooterState.Failed(onLoadMore))
-                                tabState.hasMore -> Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), Alignment.Center) { TextButton(onClick = onLoadMore, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) { Text(stringResource(R.string.common_action_load_more)) } }
-                                else -> HiListFooter(HiFooterState.End)
+                                !tabState.hasMore -> HiListFooter(HiFooterState.End)
                             }
                         }
                     }
@@ -226,6 +230,15 @@ internal fun <T> MinePaginatedList(
             }
         }
     }
+}
+
+@Composable
+internal fun MineThreadDivider() {
+    HorizontalDivider(
+        Modifier.padding(start = 16.dp),
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+        thickness = 0.5.dp,
+    )
 }
 
 @Composable
@@ -239,15 +252,29 @@ internal fun MineThreadRow(
     onDismiss: (() -> Unit)? = null,
     onLongClickLabel: String? = null,
     onLongClick: (() -> Unit)? = null,
+    referenceDate: LocalDate = LocalDate.now(),
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
-    val cs = MaterialTheme.colorScheme; val rowInt = remember { MutableInteractionSource() }; val hasDismiss = dismissDesc != null && onDismiss != null
+    val cs = MaterialTheme.colorScheme
+    val rowInt = remember { MutableInteractionSource() }
+    val hasDismiss = dismissDesc != null && onDismiss != null
+    val yesterdayLabel = stringResource(R.string.forum_time_yesterday)
+    val meta = remember(forumName, author) {
+        listOfNotNull(forumName?.trim(), author?.trim()).filter(String::isNotEmpty).joinToString(" · ")
+    }
+    val timeText = remember(time, referenceDate, yesterdayLabel) {
+        formatThreadTime(time.orEmpty(), referenceDate, yesterdayLabel)
+    }
+    val bodySmall = MaterialTheme.typography.bodySmall
+    val metaNumericStyle = remember(bodySmall) { bodySmall.copy(fontFeatureSettings = "tnum") }
     val haptics = LocalHapticFeedback.current
     Row(
         Modifier
             .fillMaxWidth()
             .combinedClickable(
                 interactionSource = rowInt,
+                enabled = enabled,
                 indication = hiListItemPressIndication(),
                 onClick = onClick,
                 onLongClickLabel = if (onLongClick != null) onLongClickLabel else null,
@@ -265,11 +292,17 @@ internal fun MineThreadRow(
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(title, style = HiTheme.typography.threadTitle, color = cs.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
             preview?.trim()?.takeIf(String::isNotEmpty)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis) }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                forumName?.trim()?.takeIf(String::isNotEmpty)?.let { Box(Modifier.clip(HiShapeTokens.Small).background(cs.surfaceContainerHigh).padding(horizontal = 6.dp, vertical = 2.dp)) { Text(it, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, maxLines = 1, softWrap = false) } }
-                val cleanAuthor = author?.trim()?.takeIf(String::isNotEmpty)
-                if (cleanAuthor != null) Text(cleanAuthor, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)) else Spacer(Modifier.weight(1f))
-                time?.trim()?.takeIf(String::isNotEmpty)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, softWrap = false) }
+            if (meta.isNotEmpty() || timeText.isNotEmpty()) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (meta.isNotEmpty()) {
+                        Text(meta, Modifier.weight(1f), style = bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
+                    if (timeText.isNotEmpty()) {
+                        Text(timeText, style = metaNumericStyle, color = cs.onSurfaceVariant, maxLines = 1, softWrap = false)
+                    }
+                }
             }
         }
         if (hasDismiss) MineIconButton(Icons.Rounded.Close, dismissDesc, onDismiss)
@@ -289,4 +322,4 @@ internal fun MineListSkeleton(contentPadding: PaddingValues) {
 }
 
 internal fun formatHistoryTimestamp(timestampMs: Long): String =
-    if (timestampMs <= 0L) "" else SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(timestampMs))
+    if (timestampMs <= 0L) "" else historyTimeFormat.format(Instant.ofEpochMilli(timestampMs).atZone(ZoneId.systemDefault()))

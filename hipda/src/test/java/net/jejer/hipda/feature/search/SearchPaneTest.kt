@@ -472,7 +472,7 @@ class SearchPaneTest {
     }
 
     @Test
-    fun searchResults_supportsPaginationAndOpensThreadWithTargetPid() {
+    fun searchResults_autoLoadsShortFirstPageAndOpensThreadWithTargetPid() {
         val harness = SearchTestHarness(initialHistory = emptyList())
         harness.pagedResults[1] = SearchResult.Success(
             page = 1,
@@ -504,9 +504,8 @@ class SearchPaneTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithText("第一页匹配主题").assertIsDisplayed()
-        composeRule.onNodeWithText("加载更多").assertIsDisplayed().performClick()
-        composeRule.waitForIdle()
-
+        composeRule.onNodeWithText("加载更多").assertDoesNotExist()
+        composeRule.onNodeWithText("没有更多了").assertIsDisplayed()
         composeRule.onNodeWithText("第二页匹配主题").assertIsDisplayed().performClick()
         assertEquals("sid-page", harness.lastSearchId)
         assertEquals(listOf(ThreadNavArgs("5002", "第二页匹配主题", 0, "Discovery", "bob", "88002")), opened)

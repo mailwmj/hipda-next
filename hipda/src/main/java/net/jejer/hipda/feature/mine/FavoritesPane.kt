@@ -91,8 +91,6 @@ internal fun FavoritesScreenContent(
                     title = item.title,
                     forumName = item.forumName,
                     time = item.time,
-                    dismissDesc = removeDesc,
-                    onDismiss = { vm?.removeItem(uiState.selectedKind, item) },
                     onLongClickLabel = moreLabel,
                     onLongClick = { menuExpanded = true },
                 ) {

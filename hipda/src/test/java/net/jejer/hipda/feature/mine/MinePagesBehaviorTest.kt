@@ -2,6 +2,7 @@ package net.jejer.hipda.feature.mine
 
 import android.app.Application
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -12,8 +13,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
@@ -22,6 +25,8 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import java.nio.charset.Charset
+import java.time.LocalDate
+import java.time.ZoneId
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -197,7 +202,8 @@ class MinePagesBehaviorTest {
         assertEquals(listOf(ThreadNavArgs("7002", "收藏主题二", forumName = "Discovery")), opened)
 
         // 取消收藏 -> 立即移除 + Snackbar “已取消收藏” + “撤销”恢复
-        composeRule.onAllNodesWithContentDescription("取消收藏").onFirst().performClick()
+        composeRule.onAllNodesWithContentDescription("取消收藏").assertCountEquals(0)
+        removeFavoriteFromMenu("收藏主题一")
         waitUntilIdleAnd {
             composeRule.onAllNodesWithText("已取消收藏").fetchSemanticsNodes().isNotEmpty() && !favRepo.isFavorite("7001")
         }
@@ -216,7 +222,8 @@ class MinePagesBehaviorTest {
         waitUntilIdleAnd {
             composeRule.onAllNodesWithText("关注主题一").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithContentDescription("取消关注").performClick()
+        composeRule.onNodeWithContentDescription("取消关注").assertDoesNotExist()
+        removeFavoriteFromMenu("关注主题一", "取消关注")
         waitUntilIdleAnd {
             composeRule.onAllNodesWithText("已取消关注").fetchSemanticsNodes().isNotEmpty() && !favRepo.isAttention("8001")
         }
@@ -255,9 +262,9 @@ class MinePagesBehaviorTest {
             }
 
             // 连续取消 7001、7002
-            composeRule.onAllNodesWithContentDescription("取消收藏")[0].performClick()
+            removeFavoriteFromMenu("收藏甲")
             composeRule.waitForIdle()
-            composeRule.onAllNodesWithContentDescription("取消收藏")[0].performClick()
+            removeFavoriteFromMenu("收藏乙")
             waitUntilIdleAnd {
                 tokens.size == 2 && !favRepo.isFavorite("7001") && !favRepo.isFavorite("7002") &&
                     composeRule.onAllNodesWithText("撤销").fetchSemanticsNodes().isNotEmpty()
@@ -323,9 +330,9 @@ class MinePagesBehaviorTest {
         }
 
         // 1) 先取消 7002、再取消 7001，然后点撤销 -> 恢复 7001，顺序为 [7001, 7003]
-        composeRule.onAllNodesWithContentDescription("取消收藏")[1].performClick()
+        removeFavoriteFromMenu("收藏乙")
         composeRule.waitForIdle()
-        composeRule.onAllNodesWithContentDescription("取消收藏")[0].performClick()
+        removeFavoriteFromMenu("收藏甲")
         waitUntilIdleAnd {
             !favRepo.isFavorite("7002") && !favRepo.isFavorite("7001") &&
                 composeRule.onAllNodesWithText("撤销").fetchSemanticsNodes().isNotEmpty()
@@ -345,9 +352,9 @@ class MinePagesBehaviorTest {
                 composeRule.onAllNodesWithText("收藏乙").fetchSemanticsNodes().isNotEmpty()
         }
         failRemove7002.set(true)
-        composeRule.onAllNodesWithContentDescription("取消收藏")[1].performClick()
+        removeFavoriteFromMenu("收藏乙")
         assertTrue(remove7002Entered.await(5, TimeUnit.SECONDS))
-        composeRule.onAllNodesWithContentDescription("取消收藏")[0].performClick()
+        removeFavoriteFromMenu("收藏甲")
         waitUntilIdleAnd {
             viewModel.uiState.value.tabState(FavoriteKind.FAVORITE).items.map { it.tid } == listOf("7003")
         }
@@ -397,7 +404,7 @@ class MinePagesBehaviorTest {
         // 发起在途刷新 getList（服务端仍返回旧数据 [7001, 7002, 7003]），期间取消 7001
         viewModel.refresh(FavoriteKind.FAVORITE)
         assertTrue(secondListStarted.await(5, TimeUnit.SECONDS))
-        composeRule.onAllNodesWithContentDescription("取消收藏")[0].performClick()
+        removeFavoriteFromMenu("收藏甲")
         waitUntilIdleAnd { !favRepo.isFavorite("7001") }
 
         // 放行在途 getList 返回，7001 绝不复活
@@ -452,7 +459,7 @@ class MinePagesBehaviorTest {
         }
 
         // 取消首位 7003 后立即点「撤销」-> 必须精确恢复回第 1 位 [7003, 7001, 7002]
-        composeRule.onAllNodesWithContentDescription("取消收藏")[0].performClick()
+        removeFavoriteFromMenu("收藏丙")
         waitUntilIdleAnd {
             !favRepo.isFavorite("7003") &&
                 viewModel.uiState.value.tabState(FavoriteKind.FAVORITE).items.map { it.tid } == listOf("7001", "7002") &&
@@ -516,7 +523,7 @@ class MinePagesBehaviorTest {
             }
 
             // 取消首位 7001，10 秒撤销条在途（未超时）立即切离页面
-            composeRule.onAllNodesWithContentDescription("取消收藏")[0].performClick()
+            removeFavoriteFromMenu("收藏甲")
             waitUntilIdleAnd {
                 !favRepo.isFavorite("7001") &&
                     emittedTokens.size == 1 &&
@@ -542,7 +549,7 @@ class MinePagesBehaviorTest {
             // 回到收藏页取消首位 7003 后立即点撤销 -> 必须恢复回第 1 位 [7003, 7002]
             showFavorites = true
             waitUntilIdleAnd { composeRule.onAllNodesWithText("收藏丙").fetchSemanticsNodes().isNotEmpty() }
-            composeRule.onAllNodesWithContentDescription("取消收藏")[0].performClick()
+            removeFavoriteFromMenu("收藏丙")
             waitUntilIdleAnd {
                 !favRepo.isFavorite("7003") &&
                     composeRule.onAllNodesWithText("撤销").fetchSemanticsNodes().isNotEmpty()
@@ -746,7 +753,8 @@ class MinePagesBehaviorTest {
         composeRule.assertGlassSurfaceCountAtMost(0)
 
         // 单条删除 + 撤销完整恢复 Room 记录
-        composeRule.onAllNodesWithContentDescription("删除")[1].performClick()
+        val deleteButton = composeRule.onAllNodesWithContentDescription("删除")[1]
+        deleteButton.assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).performClick()
         waitUntilIdleAnd {
             composeRule.onAllNodesWithText("已删除").fetchSemanticsNodes().isNotEmpty() &&
                 composeRule.onAllNodesWithText("离线历史二").fetchSemanticsNodes().isEmpty()
@@ -774,6 +782,89 @@ class MinePagesBehaviorTest {
                 composeRule.onAllNodesWithText("离线历史三").fetchSemanticsNodes().isNotEmpty()
         }
         assertEquals(listOf(e1, e2, e3), runBlocking { dao.observeRecent(10).first() })
+    }
+
+    @Test
+    fun browseHistory_twoDeletesThenUndo_restoresOnlySecondRecordInOrder() {
+        val dao = database.browseHistoryDao()
+        val entries = (1..4).map { i ->
+            BrowseHistoryEntity("$i", "历史帖子 $i", "2", "Discovery", "alice", 1_764_100_000_000L - i)
+        }
+        runBlocking { entries.forEach { dao.upsert(it) } }
+        val vm = BrowseHistoryViewModel(dao)
+        composeRule.setContent {
+            MineTestHost { BrowseHistoryPane(vm, showBack = false, onBack = null, onOpenThread = {}) }
+        }
+        waitUntilIdleAnd { composeRule.onAllNodesWithContentDescription("删除").fetchSemanticsNodes().size == 4 }
+
+        composeRule.onAllNodesWithContentDescription("删除")[1].performClick()
+        waitUntilIdleAnd { composeRule.onAllNodesWithContentDescription("删除").fetchSemanticsNodes().size == 3 }
+        composeRule.onAllNodesWithContentDescription("删除")[1].performClick()
+        waitUntilIdleAnd {
+            composeRule.onAllNodesWithContentDescription("删除").fetchSemanticsNodes().size == 2 &&
+                composeRule.onAllNodesWithText("撤销").fetchSemanticsNodes().size == 1
+        }
+        composeRule.onNodeWithText("撤销").performClick()
+        waitUntilIdleAnd { composeRule.onAllNodesWithText("历史帖子 3").fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNodeWithText("历史帖子 2").assertDoesNotExist()
+        assertEquals(listOf(entries[0], entries[2], entries[3]), runBlocking { dao.observeRecent(10).first() })
+    }
+
+    @Test
+    fun secondaryThreadRows_formatHistoryAndRawSiteTimeAgainstFixedDate() {
+        val today = LocalDate.of(2026, 11, 29)
+        val nearDates = listOf(today, today.minusDays(1), today.minusDays(2), today.minusYears(1))
+        val entries = nearDates.mapIndexed { i, date ->
+            val timestamp = date.atTime(9, 5).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+            BrowseHistoryEntity("$i", "历史帖子 $i", "2", "Discovery", "alice", timestamp)
+        }
+        composeRule.setContent {
+            MineTestHost {
+                Column {
+                    MineThreadRow(title = "非标准站点时间", time = "5分钟前", referenceDate = today, onClick = {})
+                    BrowseHistoryScreenContent(
+                        uiState = BrowseHistoryUiState(isLoading = false, items = entries),
+                        referenceDate = today,
+                    )
+                }
+            }
+        }
+        listOf("09:05", "昨天", "11-27", "2025-11-29", "5分钟前").forEach {
+            composeRule.onNodeWithText(it).assertIsDisplayed()
+        }
+        composeRule.onAllNodesWithText("Discovery · alice").assertCountEquals(4)
+        val layouts = mutableListOf<TextLayoutResult>()
+        composeRule.onNodeWithText("09:05", useUnmergedTree = true).fetchSemanticsNode()
+            .config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        assertTrue("应能读取次级行时间 TextLayoutResult", layouts.isNotEmpty())
+        assertEquals("次级行时间必须启用 tnum", "tnum", layouts.first().layoutInput.style.fontFeatureSettings)
+    }
+
+    @Test
+    fun mineThreadRow_formatsRawSiteTimeFourTiersAndPassthroughWithTnum() {
+        val today = LocalDate.of(2026, 11, 29)
+        composeRule.setContent {
+            MineTestHost {
+                Column {
+                    MineThreadRow(title = "今日帖", forumName = "Discovery", author = "alice", time = "2026-11-29 08:05", referenceDate = today, onClick = {})
+                    MineThreadRow(title = "昨日帖", forumName = "Geek Talks", time = "2026-11-28 21:15", referenceDate = today, onClick = {})
+                    MineThreadRow(title = "当年帖", author = "bob", time = "2026-06-03 14:20", referenceDate = today, onClick = {})
+                    MineThreadRow(title = "跨年帖", forumName = "E-INK", author = "carol", time = "2025-11-24 19:40", referenceDate = today, onClick = {})
+                    MineThreadRow(title = "透传帖", forumName = "吃喝玩乐", time = "10分钟前", referenceDate = today, onClick = {})
+                }
+            }
+        }
+        listOf("08:05", "昨天", "06-03", "2025-11-24", "10分钟前").forEach { expected ->
+            val node = composeRule.onNodeWithText(expected, useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode()
+            val layouts = mutableListOf<TextLayoutResult>()
+            node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+            assertTrue("应能读取 $expected TextLayoutResult", layouts.isNotEmpty())
+            assertEquals("$expected 必须启用 tnum", "tnum", layouts.first().layoutInput.style.fontFeatureSettings)
+        }
+        composeRule.onNodeWithText("Discovery · alice").assertIsDisplayed()
+        composeRule.onNodeWithText("Geek Talks").assertIsDisplayed()
+        composeRule.onNodeWithText("bob").assertIsDisplayed()
+        composeRule.onNodeWithText("E-INK · carol").assertIsDisplayed()
     }
 
     /** #3：收藏与关注 / 浏览历史点顶栏标题滚回顶部（含减动效 0ms 单帧校验），返回箭头与清空按钮不误触发滚顶。 */
@@ -1142,6 +1233,11 @@ class MinePagesBehaviorTest {
                 }
             }
         }
+    }
+
+    private fun removeFavoriteFromMenu(title: String, action: String = "取消收藏") {
+        composeRule.onNodeWithText(title).performSemanticsAction(SemanticsActions.OnLongClick)
+        composeRule.onNodeWithText(action).assertIsDisplayed().performClick()
     }
 
     private fun waitUntilIdleAnd(timeoutMs: Long = 5_000L, condition: () -> Boolean) {

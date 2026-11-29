@@ -817,6 +817,8 @@ class ForumListBehaviorTest {
         composeRule.waitForIdle()
 
         assertEquals("滚至底部应自动触发 1 次 loadMore", 1, harness.loadMoreCalls.get())
+        // 自动续载失败后，原本空白的页尾出现 48dp 的重试行。
+        composeRule.runOnIdle { lazyState.requestScrollToItem(harness.viewModel.uiState.value.items.size) }
         composeRule.onNodeWithText("加载失败，点击重试").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
 
@@ -825,6 +827,30 @@ class ForumListBehaviorTest {
         composeRule.runOnIdle { lazyState.requestScrollToItem(harness.viewModel.uiState.value.items.size) }
         composeRule.waitForIdle()
         composeRule.onNodeWithText("没有更多了").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun forumPane_autoLoadsShortFirstPageWithoutScrolling() {
+        val harness = UiHarness(initialItemCount = 1)
+        composeRule.setContent {
+            HiTheme(HiThemeMode.LIGHT, seed = HiColorPresets.Brand.toSeed()) {
+                ForumPane(
+                    source = ForumListSource.Forum(2),
+                    chromeSpec = ForumChromeSpec(showForumTabs = true, useGlassTopBar = true),
+                    selectedTid = null,
+                    onSelectSource = {},
+                    onOpenThread = {},
+                    onOpenLogin = {},
+                    viewModel = harness.viewModel,
+                )
+            }
+        }
+        composeRule.onNodeWithText("论坛列表测试帖 1").assertIsDisplayed()
+        composeRule.onNodeWithText("第二页续载帖子 1").assertIsDisplayed()
+        composeRule.onNodeWithText("没有更多了").assertIsDisplayed()
+        composeRule.onNodeWithText("加载更多").assertDoesNotExist()
+        assertEquals(1, harness.loadMoreCalls.get())
     }
 
     /** 闭合 V-E1 F1：无外层 Surface 提供 LocalContentColor 时，浅色 / 深色 / OLED 纯黑三种主题下骨架块相对背景均有明显色差（delta >= 12 且可见像素 > 1000）。 */
@@ -908,6 +934,7 @@ class ForumListBehaviorTest {
 
     private class UiHarness(
         private val holdInitialRefresh: CompletableDeferred<Unit>? = null,
+        initialItemCount: Int = 30,
     ) {
         val settingsFlow = MutableStateFlow(AppSettings())
         val loadMoreCalls = AtomicInteger(0)
@@ -916,7 +943,7 @@ class ForumListBehaviorTest {
         @Volatile var failNextLoadMore: Boolean = false
         private var pendingNewThreads = 0
         private val states = LinkedHashMap<ThreadListQuery, MutableStateFlow<ThreadListLoadState>>()
-        private var currentRaw = (1..30).map { idx ->
+        private var currentRaw = (1..initialItemCount).map { idx ->
             sampleSummary((1000 + idx).toString(), "论坛列表测试帖 $idx")
         }
 

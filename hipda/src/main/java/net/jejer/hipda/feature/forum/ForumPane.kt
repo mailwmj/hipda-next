@@ -174,11 +174,11 @@ fun ForumPane(
                     LaunchedEffect(listState, uiState.source) {
                         snapshotFlow {
                             val s = latestUiState
-                            if (!s.hasMore || s.isLoading || s.isRefreshing || s.isLoadingMore || s.error != null) return@snapshotFlow false
-                            if (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) return@snapshotFlow false
-                            val info = listState.layoutInfo
-                            info.totalItemsCount > 0 && (info.visibleItemsInfo.lastOrNull()?.index ?: -1) >= info.totalItemsCount - FORUM_PREFETCH_THRESHOLD
-                        }.distinctUntilChanged().collect { if (it) viewModel.loadMore() }
+                            if (!s.hasMore || s.isLoading || s.isRefreshing || s.isLoadingMore || s.error != null) return@snapshotFlow null
+                            if (listState.canScrollForward && listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) return@snapshotFlow null
+                            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: return@snapshotFlow null
+                            s.items.size.takeIf { lastVisible >= s.items.size - FORUM_PREFETCH_THRESHOLD + 1 }
+                        }.collect { if (it != null) viewModel.loadMore() }
                     }
 
                     PullToRefreshBox(
@@ -215,12 +215,7 @@ fun ForumPane(
                                 when {
                                     uiState.isLoadingMore -> HiListFooter(HiFooterState.Loading)
                                     uiState.error != null -> HiListFooter(HiFooterState.Failed { viewModel.loadMore() })
-                                    uiState.hasMore -> Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), Alignment.Center) {
-                                        TextButton(onClick = { viewModel.loadMore() }, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) {
-                                            Text(stringResource(R.string.common_action_load_more))
-                                        }
-                                    }
-                                    else -> HiListFooter(HiFooterState.End)
+                                    !uiState.hasMore -> HiListFooter(HiFooterState.End)
                                 }
                             }
                         }
