@@ -105,6 +105,7 @@ tasks.withType<Test>().configureEach {
     javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(21)) })
     maxHeapSize = "1536m"
     forkEvery = 400L
+    maxParallelForks = if (System.getenv("CI") == "true") 2 else 1
     val taskPath = path
     val taskLogger = logger
     testLogging {
