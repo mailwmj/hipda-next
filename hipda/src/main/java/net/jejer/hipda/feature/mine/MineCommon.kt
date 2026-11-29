@@ -1,13 +1,10 @@
 package net.jejer.hipda.feature.mine
 
 import android.content.res.Resources
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.*
@@ -22,7 +19,6 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import java.text.SimpleDateFormat
@@ -152,29 +148,6 @@ internal fun MineSolidTopBar(
     trailingAction = trailingAction,
     bottomSlot = bottomSlot,
 )
-
-/** 顶部双分段标签（`spatialFast` 滑动指示器，`≥ 48dp` 触控区 + `hiPressScale`）。 */
-@Composable
-internal fun MineSegmentedTabs(labels: List<String>, selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
-    if (labels.isEmpty()) return
-    val cs = MaterialTheme.colorScheme; val safeIndex = selectedIndex.coerceIn(0, labels.lastIndex)
-    HiCappedFontScale {
-        BoxWithConstraints(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).clip(HiShapeTokens.Full).background(cs.surfaceContainerHigh).padding(4.dp)) {
-            val tabWidth = maxWidth / labels.size
-            val indicatorOffset by animateDpAsState(tabWidth * safeIndex, HiMotion.spatialFast(), label = "MineSegmentIndicatorOffset")
-            Box(Modifier.align(Alignment.CenterStart).offset { IntOffset(indicatorOffset.roundToPx(), 0) }.width(tabWidth).height(44.dp).clip(HiShapeTokens.Full).background(cs.secondaryContainer))
-            Row(Modifier.fillMaxWidth()) {
-                labels.forEachIndexed { idx, label ->
-                    val selected = idx == safeIndex; val interaction = remember(idx) { MutableInteractionSource() }
-                    val textColor by animateColorAsState(if (selected) cs.onSecondaryContainer else cs.onSurfaceVariant, HiMotion.effectsFast(), label = "MineSegmentTabColor")
-                    Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(HiShapeTokens.Full).hiPressScale(interaction).selectable(selected, interaction, null, role = Role.Tab) { if (!selected) onSelect(idx) }, Alignment.Center) {
-                        Text(label, style = MaterialTheme.typography.labelLarge.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium), color = textColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
-        }
-    }
-}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

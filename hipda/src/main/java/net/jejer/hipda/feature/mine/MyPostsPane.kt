@@ -4,8 +4,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
@@ -16,6 +18,8 @@ import kotlinx.coroutines.flow.collectLatest
 import net.jejer.hipda.R
 import net.jejer.hipda.feature.common.LocalPaneSnackbarController
 import net.jejer.hipda.feature.common.ThreadNavArgs
+import net.jejer.hipda.ui.designsystem.HI_HIGHLIGHTER_TAB_ROW_HEIGHT
+import net.jejer.hipda.ui.designsystem.HiHighlighterTab
 import net.jejer.hipda.ui.designsystem.topbar.rememberHiScrollToTopAction
 import net.jejer.hipda.ui.shell.ShellSidebarEntry
 
@@ -50,11 +54,17 @@ fun MyPostsPane(
     Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).semantics { paneTitle = title; isTraversalGroup = true }) {
         MineSolidTopBar(title, isScrolled, showBack, onBack, onScrollToTop = scrollToTop, bottomSlot = if (!isSidebar) {
             {
-                MineSegmentedTabs(listOf(stringResource(R.string.mine_tab_threads), stringResource(R.string.mine_tab_replies)), if (isThreads) 0 else 1, onSelect = {
-                    val tab = if (it == 0) MyPostsTab.Threads else MyPostsTab.Replies
-                    viewModel.selectTab(tab)
-                    onSelectMineEntry(if (tab == MyPostsTab.Replies) ShellSidebarEntry.MyReplies else ShellSidebarEntry.MyThreads)
-                })
+                Row(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = HI_HIGHLIGHTER_TAB_ROW_HEIGHT).selectableGroup(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    HiHighlighterTab(stringResource(R.string.mine_tab_threads), isThreads, {
+                        if (!isThreads) { viewModel.selectTab(MyPostsTab.Threads); onSelectMineEntry(ShellSidebarEntry.MyThreads) }
+                    }, Modifier.weight(1f))
+                    HiHighlighterTab(stringResource(R.string.mine_tab_replies), !isThreads, {
+                        if (isThreads) { viewModel.selectTab(MyPostsTab.Replies); onSelectMineEntry(ShellSidebarEntry.MyReplies) }
+                    }, Modifier.weight(1f))
+                }
             }
         } else null)
         MinePaginatedList(

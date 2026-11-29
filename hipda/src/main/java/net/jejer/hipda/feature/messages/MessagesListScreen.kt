@@ -5,6 +5,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Edit
@@ -43,7 +44,7 @@ import net.jejer.hipda.ui.shell.ShellSidebarEntry
 
 private val TOP_BAR_ROW_HEIGHT = 48.dp
 
-/** 消息列表主界面（纯色顶栏，零毛玻璃）：单栏含 `短消息 | 提醒` 分段标签与未读点，侧栏态隐藏标签行。 */
+/** 消息列表主界面（纯色顶栏，零毛玻璃）：单栏与铰链双栏含 `短消息 | 提醒` 标签行与未读点，侧栏态隐藏标签行。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MessagesListScreen(
@@ -154,26 +155,30 @@ fun MessagesListScreen(
             },
             belowRow = {
                 if (!isSidebar) {
-                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 10.dp)) {
-                        listOf(ShellSidebarEntry.Sms, ShellSidebarEntry.Notify).forEachIndexed { idx, tabEntry ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().heightIn(min = HI_HIGHLIGHTER_TAB_ROW_HEIGHT).selectableGroup(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        listOf(ShellSidebarEntry.Sms, ShellSidebarEntry.Notify).forEach { tabEntry ->
                             val isNotify = tabEntry == ShellSidebarEntry.Notify
                             val label = stringResource(if (isNotify) R.string.shell_sidebar_notify else R.string.shell_sidebar_sms)
-                            val hasUnread = if (isNotify) uiState.notifyUnreadCount > 0 else uiState.smsUnreadCount > 0
-                            val interaction = remember { MutableInteractionSource() }
-                            SegmentedButton(
-                                selected = activeEntry == tabEntry, onClick = { onSelectMessageEntry(tabEntry) },
-                                shape = SegmentedButtonDefaults.itemShape(idx, 2), interactionSource = interaction, icon = {},
-                                modifier = Modifier.defaultMinSize(minHeight = 48.dp).hiPressScale(interaction),
-                            ) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Text(label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                            val unreadCount = if (isNotify) uiState.notifyUnreadCount else uiState.smsUnreadCount
+                            val unreadCd = if (unreadCount > 0) stringResource(R.string.shell_sidebar_unread_cd, label, unreadCount) else null
+                            HiHighlighterTab(
+                                text = label,
+                                selected = activeEntry == tabEntry,
+                                onClick = { onSelectMessageEntry(tabEntry) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .then(if (unreadCd != null) Modifier.semantics { contentDescription = unreadCd } else Modifier),
+                                trailingContent = {
                                     AnimatedVisibility(
-                                        visible = hasUnread, label = "TabUnreadDot",
+                                        visible = unreadCount > 0, label = "TabUnreadDot",
                                         enter = hiScaleIn(HiMotion.spatialFast()) + hiFadeIn(HiMotion.effectsFast()),
                                         exit = hiScaleOut(HiMotion.exit(HiMotion.spatialFast())) + hiFadeOut(HiMotion.exit(HiMotion.effectsFast())),
                                     ) { Box(Modifier.size(7.dp).clip(HiShapeTokens.Full).background(cs.error)) }
-                                }
-                            }
+                                },
+                            )
                         }
                     }
                 }

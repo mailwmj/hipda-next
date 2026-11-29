@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">HiPDA·NG</string>
+    <string name="app_name">HiPDA</string>
     <string name="title_drawer_search">搜索</string>
     <string name="title_drawer_new_posts">今日新帖</string>
     <string name="title_drawer_sms">短消息</string>

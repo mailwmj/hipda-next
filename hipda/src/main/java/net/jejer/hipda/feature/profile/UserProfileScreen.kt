@@ -6,6 +6,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -36,6 +37,8 @@ import kotlinx.coroutines.withContext
 import net.jejer.hipda.R
 import net.jejer.hipda.data.network.access.AccessPriority
 import net.jejer.hipda.feature.common.*
+import net.jejer.hipda.ui.designsystem.HI_HIGHLIGHTER_TAB_ROW_HEIGHT
+import net.jejer.hipda.ui.designsystem.HiHighlighterTab
 import net.jejer.hipda.ui.designsystem.HiShapeTokens
 import net.jejer.hipda.ui.designsystem.HiTheme
 import net.jejer.hipda.ui.designsystem.feedback.hiListItemPressIndication
@@ -106,7 +109,6 @@ internal suspend fun evictProfileAvatarCache(imageLoader: ImageLoader, avatarUrl
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UserProfileScreenContent(
     uiState: UserProfileUiState,
@@ -155,9 +157,12 @@ fun UserProfileScreenContent(
             endPadding = if (showBack) 4.dp else 16.dp,
         )
         ProfileFixedHeader(uiState, onOpenSms, onToggleBlacklist, showMessage)
-        PrimaryTabRow(if (uiState.selectedTab == UserProfileTab.Info) 0 else 1, containerColor = cs.surface, contentColor = cs.primary) {
-            Tab(uiState.selectedTab == UserProfileTab.Info, { onSelectTab(UserProfileTab.Info) }, Modifier.defaultMinSize(minHeight = 48.dp), text = { Text(stringResource(R.string.profile_tab_info)) })
-            Tab(uiState.selectedTab == UserProfileTab.Threads, { onSelectTab(UserProfileTab.Threads) }, Modifier.defaultMinSize(minHeight = 48.dp), text = { Text(stringResource(R.string.profile_tab_threads)) })
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = HI_HIGHLIGHTER_TAB_ROW_HEIGHT).selectableGroup(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            HiHighlighterTab(stringResource(R.string.profile_tab_info), uiState.selectedTab == UserProfileTab.Info, { onSelectTab(UserProfileTab.Info) }, Modifier.weight(1f))
+            HiHighlighterTab(stringResource(R.string.profile_tab_threads), uiState.selectedTab == UserProfileTab.Threads, { onSelectTab(UserProfileTab.Threads) }, Modifier.weight(1f))
         }
         AnimatedContent(uiState.selectedTab, Modifier.weight(1f).widthIn(max = 680.dp).fillMaxWidth(), transitionSpec = { (hiFadeIn() togetherWith hiFadeOut()).using(null) }, label = "UserProfileTabContent") { tab ->
             when (tab) {

@@ -758,14 +758,14 @@ private fun TextInputDialog(title: String, initialValue: String, validator: (Str
     var err by rememberSaveable(title) { mutableStateOf<String?>(null) }
     AlertDialog(
         onDismissRequest = onDismiss, shape = HiShapeTokens.Large,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
         properties = DialogProperties(usePlatformDefaultWidth = false),
         modifier = Modifier.padding(horizontal = 24.dp).widthIn(min = 280.dp, max = 480.dp),
         title = { Text(title) },
         text = {
-            OutlinedTextField(
-                value = text, onValueChange = { text = it; err = null }, singleLine = true, isError = err != null,
-                supportingText = err?.let { msg -> { Text(msg, color = MaterialTheme.colorScheme.error) } },
-                modifier = Modifier.fillMaxWidth(),
+            HiFilledTextField(
+                value = text, onValueChange = { text = it; err = null }, singleLine = true, inModal = true, errorText = err,
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = title },
             )
         },
         dismissButton = { TextButton(onDismiss, Modifier.defaultMinSize(48.dp, 48.dp)) { Text(stringResource(R.string.settings_action_cancel)) } },
