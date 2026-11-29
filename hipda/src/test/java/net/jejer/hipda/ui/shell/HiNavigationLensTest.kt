@@ -1,12 +1,18 @@
 package net.jejer.hipda.ui.shell
 
 import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.Color as AndroidColor
+import android.view.View
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -15,10 +21,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.layout.LayoutInfo
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTest
@@ -34,7 +43,20 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
+import kotlin.math.max
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runTest
+import net.jejer.hipda.feature.app.MultiPaneTestHarness
 import net.jejer.hipda.feature.app.auditGlassModifiers
+import net.jejer.hipda.feature.app.verticalHingeLayoutInfo
+import net.jejer.hipda.feature.app.withWindowLayoutFlow
+import net.jejer.hipda.feature.common.ThreadNavArgs
+import net.jejer.hipda.feature.routing.DeepLinkTarget
 import net.jejer.hipda.testing.withAnimatorDurationScale
 import net.jejer.hipda.ui.designsystem.HiColorPresets
 import net.jejer.hipda.ui.designsystem.HiTheme
@@ -63,7 +85,7 @@ import org.robolectric.annotation.GraphicsMode
 class HiNavigationLensTest {
     private var selected by mutableStateOf(ShellDestination.Forum)
     private val selections = mutableListOf<ShellDestination>()
-    private var compact = false
+    private var compact by mutableStateOf(false)
     private var observedPrimary = Color.Unspecified
     private val pillTag get() = if (compact) HiShellTestTags.CompactPill else HiShellTestTags.BottomPill
 
@@ -243,6 +265,386 @@ class HiNavigationLensTest {
             up()
         }
         assertEquals(listOf(ShellDestination.Forum), selections)
+    }
+
+    @Test
+    fun nextAppRoot_bottomPill_sameItem_frameByFrameColorStaysContinuousWithoutJump() = withAnimatorDurationScale(1f) {
+        val harness = MultiPaneTestHarness()
+        setContent { harness.RenderRoot(GlassEnvironmentState.RefractionAndBlur) }
+        waitForIdle()
+        verifyNextAppRootSameItemFrameContinuity(HiShellTestTags.BottomPill, halfW = 5, halfH = 4)
+    }
+
+    @Test
+    fun nextAppRoot_bottomPill_crossItem_frameByFrameColorStaysContinuousWithoutJump() = withAnimatorDurationScale(1f) {
+        val harness = MultiPaneTestHarness()
+        setContent { harness.RenderRoot(GlassEnvironmentState.RefractionAndBlur) }
+        waitForIdle()
+
+        val tag = HiShellTestTags.BottomPill
+        runOnIdle { harness.hostViewModel.selectDestination(ShellDestination.Search) }
+        waitForIdle()
+        val restingSearchBmp = onNodeWithTag(tag).captureToImage().asAndroidBitmap()
+        runOnIdle { harness.hostViewModel.selectDestination(ShellDestination.Forum) }
+        waitForIdle()
+        val restingForumBmp = onNodeWithTag(tag).captureToImage().asAndroidBitmap()
+
+        val pillBounds = onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+        val forumBounds = onNodeWithTag(HiShellTestTags.navItem(ShellDestination.Forum), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val searchBounds = onNodeWithTag(HiShellTestTags.navItem(ShellDestination.Search), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val forumX = (forumBounds.left - pillBounds.left + 14f).toInt()
+        val searchX = (searchBounds.left - pillBounds.left + 14f).toInt()
+        val midY = (pillBounds.height / 2f).toInt()
+
+        val restingForumPatch = sampleRgbPatch(restingForumBmp, forumX, midY, 5, 4)
+        val restingSearchPatch = sampleRgbPatch(restingSearchBmp, searchX, midY, 5, 4)
+        val unselectedPatch = sampleRgbPatch(restingForumBmp, searchX, midY, 5, 4)
+        val contrast = maxChannelDiff(restingForumPatch, unselectedPatch)
+        assertTrue("静止指示器对比度过低：$contrast", contrast >= 4f)
+
+        mainClock.autoAdvance = false
+        try {
+            onNodeWithTag(tag).performTouchInput { down(searchBounds.center - pillBounds.topLeft) }
+            var mountDiff = Float.NaN
+            for (frame in 0..8) {
+                mainClock.advanceTimeByFrame()
+                if (pillDrawBackdropCount(tag) > 1 && mountDiff.isNaN()) {
+                    val bmp = onNodeWithTag(tag).captureToImage().asAndroidBitmap()
+                    mountDiff = maxChannelDiff(sampleRgbPatch(bmp, forumX, midY, 5, 4), restingForumPatch)
+                }
+            }
+            assertTrue("跨项按压应挂载透镜", !mountDiff.isNaN())
+
+            onNodeWithTag(tag).performTouchInput { up() }
+            var lastMountedPatch: FloatArray? = null
+            var unmountPatch: FloatArray? = null
+            for (frame in 0..140) {
+                mainClock.advanceTimeByFrame()
+                val bmp = onNodeWithTag(tag).captureToImage().asAndroidBitmap()
+                val patch = sampleRgbPatch(bmp, searchX, midY, 5, 4)
+                if (pillDrawBackdropCount(tag) > 1) {
+                    lastMountedPatch = patch
+                } else if (lastMountedPatch != null && unmountPatch == null) {
+                    unmountPatch = patch
+                    break
+                }
+            }
+            val lastPatch = requireNotNull(lastMountedPatch) { "跨项松手前应处于挂载态" }
+            val afterPatch = requireNotNull(unmountPatch) { "跨项松手后透镜应卸载" }
+            mainClock.advanceTimeBy(1_000L)
+            val settled = onNodeWithTag(tag).captureToImage().asAndroidBitmap()
+            assertEquals(ShellDestination.Search, harness.hostViewModel.state.value.selectedDestination)
+            assertEquals("跨项稳定后像素应与 Search 静止态逐像素一致", 0, countBitmapDiffPixels(restingSearchBmp, settled))
+            assertTrue("跨项挂载首帧原静止底色丢失：mountDiff=$mountDiff, contrast=$contrast", mountDiff <= contrast * 0.25f)
+            val lastVsRest = maxChannelDiff(lastPatch, restingSearchPatch)
+            val unmountJump = maxChannelDiff(lastPatch, afterPatch)
+            assertTrue("跨项卸载末帧底色缺色或跳变：lastVsRest=$lastVsRest, jump=$unmountJump, contrast=$contrast",
+                lastVsRest <= contrast * 0.25f && unmountJump <= contrast * 0.25f)
+        } finally {
+            mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w749dp-h559dp-xhdpi")
+    fun nextAppRoot_compactPill_hingeTwoPane_sameItem_frameByFrameColorStaysContinuousWithoutJump() = withAnimatorDurationScale(1f) {
+        val hingeInfo = verticalHingeLayoutInfo(leftDp = 371f, rightDp = 378f, heightDp = 559f, density = 2f, isSeparating = true)
+        withWindowLayoutFlow(MutableStateFlow(hingeInfo)) {
+            val harness = MultiPaneTestHarness()
+            setContent { harness.RenderRoot(GlassEnvironmentState.RefractionAndBlur) }
+            waitForIdle()
+            verifyNextAppRootSameItemFrameContinuity(HiShellTestTags.CompactPill, halfW = 4, halfH = 3)
+        }
+    }
+
+    @Test
+    fun nextAppRoot_externalNotifyDeepLinkDuringDragOrHold_doesNotOverwriteSelection() = withAnimatorDurationScale(1f) {
+        val harness = MultiPaneTestHarness()
+        setContent { harness.RenderRoot(GlassEnvironmentState.RefractionAndBlur) }
+        waitForIdle()
+
+        val tag = HiShellTestTags.BottomPill
+        val pillBounds = onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+        val forumCenter = onNodeWithTag(HiShellTestTags.navItem(ShellDestination.Forum), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center
+        val searchCenter = onNodeWithTag(HiShellTestTags.navItem(ShellDestination.Search), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center
+
+        // 1) 从「论坛」横拖到「搜索」不松手 -> 外部通知深链切到「消息」 -> 抬指不得改回「搜索」
+        onNodeWithTag(tag).performTouchInput {
+            down(forumCenter - pillBounds.topLeft)
+            moveBy(Offset(40f, 0f))
+            moveTo(searchCenter - pillBounds.topLeft)
+        }
+        runOnIdle { harness.hostViewModel.applyDeepLink(DeepLinkTarget.Notify) }
+        waitForIdle()
+        onNodeWithTag(tag).performTouchInput { up() }
+        waitForIdle()
+        assertEquals("拖动中途外部通知跳转后，抬指不得覆盖回搜索", ShellDestination.Messages, harness.hostViewModel.state.value.selectedDestination)
+        assertEquals("外部跳转取消手势后透镜应卸载", 1, pillDrawBackdropCount(tag))
+
+        // 2) 按住「搜索」（未越 touchSlop）期间外部切页回「论坛」 -> 抬指不得触发 Search selectable 覆盖
+        onNodeWithTag(tag).performTouchInput { down(searchCenter - pillBounds.topLeft) }
+        runOnIdle { harness.hostViewModel.selectDestination(ShellDestination.Forum) }
+        waitForIdle()
+        onNodeWithTag(tag).performTouchInput { up() }
+        waitForIdle()
+        assertEquals("按住中途外部切页后，抬指不得触发旧项点击覆盖", ShellDestination.Forum, harness.hostViewModel.state.value.selectedDestination)
+        assertEquals("按住取消后透镜应卸载", 1, pillDrawBackdropCount(tag))
+    }
+
+    @Test
+    fun nextAppRoot_secondaryPageHideDuringDrag_doesNotOverwriteSelection() = withAnimatorDurationScale(1f) {
+        val harness = MultiPaneTestHarness()
+        var backDispatcher: OnBackPressedDispatcher? = null
+        setContent {
+            backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+            harness.RenderRoot(GlassEnvironmentState.RefractionAndBlur)
+        }
+        waitForIdle()
+
+        val tag = HiShellTestTags.BottomPill
+        // 1) 拖动「论坛」->「搜索」期间触发 Favorites 进入二级页并退场，退场首帧抬指不得拉回「搜索」
+        mainClock.autoAdvance = false
+        try {
+            val pb = onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+            val fc = onNodeWithTag(HiShellTestTags.navItem(ShellDestination.Forum), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center
+            val sc = onNodeWithTag(HiShellTestTags.navItem(ShellDestination.Search), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center
+            onNodeWithTag(tag).performTouchInput {
+                down(fc - pb.topLeft)
+                moveBy(Offset(40f, 0f))
+                moveTo(sc - pb.topLeft)
+            }
+            mainClock.advanceTimeByFrame()
+            runOnIdle { harness.hostViewModel.applyDeepLink(DeepLinkTarget.Favorites) }
+            mainClock.advanceTimeByFrame()
+            onRoot().performTouchInput { up() }
+            mainClock.advanceTimeBy(600L)
+        } finally {
+            mainClock.autoAdvance = true
+        }
+        waitForIdle()
+        assertEquals("Favorites 退场首帧抬指不得把页面拉回搜索", ShellDestination.Mine, harness.hostViewModel.state.value.selectedDestination)
+        assertEquals(ShellSidebarEntry.FavoritesAndAttention, harness.hostViewModel.state.value.selectedSidebarEntry)
+
+        runOnIdle { requireNotNull(backDispatcher).onBackPressed() }
+        waitForIdle()
+        assertEquals("从 Favorites 返回应回到 Mine 一级页", ShellDestination.Mine, harness.hostViewModel.state.value.selectedDestination)
+        assertEquals("返回一级页后胶囊不得残留透镜", 1, pillDrawBackdropCount(tag))
+        runOnIdle { harness.hostViewModel.selectDestination(ShellDestination.Forum) }
+        waitForIdle()
+
+        // 2) 拖动「论坛」->「搜索」期间 openThread（selectedDestination 仍为 Forum，胶囊开始抑制退场），退场首帧抬指不得切走
+        mainClock.autoAdvance = false
+        try {
+            val pb = onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+            val fc = onNodeWithTag(HiShellTestTags.navItem(ShellDestination.Forum), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center
+            val sc = onNodeWithTag(HiShellTestTags.navItem(ShellDestination.Search), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center
+            onNodeWithTag(tag).performTouchInput {
+                down(fc - pb.topLeft)
+                moveBy(Offset(40f, 0f))
+                moveTo(sc - pb.topLeft)
+            }
+            mainClock.advanceTimeByFrame()
+            runOnIdle { harness.hostViewModel.openThread(ThreadNavArgs("1001", "退场拦截测试帖", 2)) }
+            mainClock.advanceTimeByFrame()
+            onRoot().performTouchInput { up() }
+            mainClock.advanceTimeBy(600L)
+        } finally {
+            mainClock.autoAdvance = true
+        }
+        waitForIdle()
+        assertEquals("开帖退场首帧抬指不得切回搜索", ShellDestination.Forum, harness.hostViewModel.state.value.selectedDestination)
+        assertEquals("开帖退场首帧抬指应保持在帖子详情", "1001", harness.hostViewModel.state.value.selectedThread?.tid)
+    }
+
+    @Test
+    fun accessibility_samplingAndLensLayersHiddenFromAccessibilityProvider() = withAnimatorDurationScale(1f) {
+        val harness = MultiPaneTestHarness()
+        var hostView: View? = null
+        setContent {
+            hostView = LocalView.current
+            harness.RenderRoot(GlassEnvironmentState.RefractionAndBlur)
+        }
+        waitForIdle()
+
+        val tag = HiShellTestTags.BottomPill
+        val pillBounds = onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+        val forumCenter = onNodeWithTag(HiShellTestTags.navItem(ShellDestination.Forum), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center
+        val restChildCount = hostView?.accessibilityNodeProvider
+            ?.createAccessibilityNodeInfo(onNodeWithTag(tag).fetchSemanticsNode().id)?.childCount ?: -1
+        assertEquals("静止态胶囊无障碍子节点数应为 1", 1, restChildCount)
+
+        mainClock.autoAdvance = false
+        try {
+            onNodeWithTag(tag).performTouchInput { down(forumCenter - pillBounds.topLeft) }
+            repeat(6) { mainClock.advanceTimeByFrame() }
+            assertTrue("按压期应已挂载透镜", pillDrawBackdropCount(tag) > 1)
+            val pillNode = onNodeWithTag(tag).fetchSemanticsNode()
+            val provider = requireNotNull(hostView?.accessibilityNodeProvider)
+            val allNodes = buildList {
+                fun walk(n: SemanticsNode) { add(n); n.children.forEach(::walk) }
+                walk(pillNode)
+            }
+            val extraNodes = allNodes.filter { n ->
+                n.id != pillNode.id &&
+                    !n.config.contains(HiGlassMarker) &&
+                    n.config.getOrNull(SemanticsProperties.TestTag) != HiShellTestTags.SelectionIndicator &&
+                    n.config.getOrNull(SemanticsProperties.Role) != Role.Tab
+            }
+            assertEquals("按压期采样层与透镜层占位节点应为 2 个", 2, extraNodes.size)
+            assertTrue(
+                "采样层与透镜层占位节点均应标记 hideFromAccessibility，且在无障碍树中既不重要也对用户不可见（extras=${extraNodes.map { n -> val i = provider.createAccessibilityNodeInfo(n.id); "${n.config} imp=${i?.isImportantForAccessibility} vis=${i?.isVisibleToUser}" }}）",
+                extraNodes.all { n ->
+                    val info = provider.createAccessibilityNodeInfo(n.id)
+                    n.config.contains(SemanticsProperties.HideFromAccessibility) &&
+                        info?.isImportantForAccessibility != true &&
+                        info?.isVisibleToUser != true
+                },
+            )
+            onNodeWithTag(tag).performTouchInput { cancel() }
+            mainClock.advanceTimeBy(600L)
+        } finally {
+            mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    fun pillDampedDragState_cancelStopsActiveCoroutines_andModeSwitchCleansUp() = runTest {
+        val job = SupervisorJob()
+        val pendingClock = object : MonotonicFrameClock {
+            override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R = suspendCancellableCoroutine {}
+        }
+        val scope = CoroutineScope(StandardTestDispatcher(testScheduler) + job + pendingClock)
+        try {
+            val state = PillDampedDragState(scope, 0f, 0f..3f)
+            state.press(fromIndex = 0f, toIndex = 2f)
+            state.updateDragValue(target = 1.5f, uptimeMillis = 16L)
+            state.updateDragValue(target = 2.5f, uptimeMillis = 32L)
+            assertTrue("按压与拖动后应存在活跃动效协程", job.children.any { it.isActive })
+            state.cancel()
+            assertEquals(false, state.isPressed)
+            assertEquals(false, state.isLensMounted)
+            assertTrue("cancel() 必须立即取消全部位置/速度/形变协程", job.children.none { it.isActive })
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun modeSwitchDuringPress_discardsOldLensStateWithoutResidualLens() = withAnimatorDurationScale(1f) {
+        showPill()
+        val start = localTabCenter(ShellDestination.Forum)
+        val mine = localTabCenter(ShellDestination.Mine)
+        pill().performTouchInput {
+            down(start)
+            moveTo(mine)
+        }
+        waitForIdle()
+        requireLens()
+        runOnIdle { compact = true }
+        waitForIdle()
+        assertNull("BottomPill 切 CompactPill 后旧透镜不得残留", lensBounds())
+        assertEquals(1, pillDrawBackdropCount(HiShellTestTags.CompactPill))
+    }
+
+    private fun ComposeUiTest.verifyNextAppRootSameItemFrameContinuity(pillTag: String, halfW: Int, halfH: Int) {
+        val restingBmp = onNodeWithTag(pillTag).captureToImage().asAndroidBitmap()
+        val pillBounds = onNodeWithTag(pillTag).fetchSemanticsNode().boundsInRoot
+        val forumBounds = onNodeWithTag(HiShellTestTags.navItem(ShellDestination.Forum), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val searchBounds = onNodeWithTag(HiShellTestTags.navItem(ShellDestination.Search), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+
+        val selX = (forumBounds.left - pillBounds.left + 14f).toInt()
+        val unselX = (searchBounds.left - pillBounds.left + 10f).toInt()
+        val midY = (pillBounds.height / 2f).toInt()
+        val restingSelPatch = sampleRgbPatch(restingBmp, selX, midY, halfW, halfH)
+        val restingUnselPatch = sampleRgbPatch(restingBmp, unselX, midY, halfW, halfH)
+        val contrast = maxChannelDiff(restingSelPatch, restingUnselPatch)
+        assertTrue("静止选区与未选区应存在可测色差：$contrast", contrast >= 4f)
+
+        mainClock.autoAdvance = false
+        try {
+            onNodeWithTag(pillTag).performTouchInput { down(forumBounds.center - pillBounds.topLeft) }
+            var mountDiff = Float.NaN
+            var prevPatch = restingSelPatch
+            var maxPressStep = 0f
+            for (frame in 0..30) {
+                mainClock.advanceTimeByFrame()
+                val bmp = onNodeWithTag(pillTag).captureToImage().asAndroidBitmap()
+                val patch = sampleRgbPatch(bmp, selX, midY, halfW, halfH)
+                val step = maxChannelDiff(patch, prevPatch)
+                if (step > maxPressStep) maxPressStep = step
+                prevPatch = patch
+                if (pillDrawBackdropCount(pillTag) > 1 && mountDiff.isNaN()) {
+                    mountDiff = maxChannelDiff(patch, restingSelPatch)
+                }
+            }
+            assertTrue("同项按压应挂载透镜", !mountDiff.isNaN())
+
+            onNodeWithTag(pillTag).performTouchInput { up() }
+            var lastMountedPatch: FloatArray? = null
+            var unmountPatch: FloatArray? = null
+            var maxReleaseStep = 0f
+            for (frame in 0..120) {
+                mainClock.advanceTimeByFrame()
+                val bmp = onNodeWithTag(pillTag).captureToImage().asAndroidBitmap()
+                val patch = sampleRgbPatch(bmp, selX, midY, halfW, halfH)
+                val step = maxChannelDiff(patch, prevPatch)
+                if (step > maxReleaseStep) maxReleaseStep = step
+                prevPatch = patch
+                if (pillDrawBackdropCount(pillTag) > 1) {
+                    lastMountedPatch = patch
+                } else if (lastMountedPatch != null && unmountPatch == null) {
+                    unmountPatch = patch
+                    break
+                }
+            }
+            val lastPatch = requireNotNull(lastMountedPatch) { "同项松手前应处于挂载态" }
+            val afterPatch = requireNotNull(unmountPatch) { "同项松手后透镜应卸载" }
+            mainClock.advanceTimeBy(1_000L)
+            val settled = onNodeWithTag(pillTag).captureToImage().asAndroidBitmap()
+            assertEquals("同项稳定后像素应与按下前完全一致", 0, countBitmapDiffPixels(restingBmp, settled))
+            assertTrue("挂载首帧静止底色丢失或单帧跳变：mountDiff=$mountDiff, maxPressStep=$maxPressStep, contrast=$contrast",
+                mountDiff <= contrast * 0.25f && maxPressStep <= contrast * 0.35f)
+            val lastVsRest = maxChannelDiff(lastPatch, restingSelPatch)
+            val unmountJump = maxChannelDiff(lastPatch, afterPatch)
+            assertTrue("卸载末帧底色缺色或跳变：lastVsRest=$lastVsRest, unmountJump=$unmountJump, maxReleaseStep=$maxReleaseStep, contrast=$contrast",
+                lastVsRest <= contrast * 0.25f && unmountJump <= contrast * 0.25f && maxReleaseStep <= contrast * 0.35f)
+        } finally {
+            mainClock.autoAdvance = true
+        }
+    }
+
+    private fun ComposeUiTest.pillDrawBackdropCount(tag: String): Int =
+        onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().layoutInfo
+            .descendants().count { it.hasModifier("DrawBackdrop") }
+
+    private fun sampleRgbPatch(bmp: Bitmap, cx: Int, cy: Int, halfW: Int, halfH: Int): FloatArray {
+        var r = 0.0; var g = 0.0; var b = 0.0; var n = 0
+        val x0 = (cx - halfW).coerceIn(0, bmp.width - 1)
+        val x1 = (cx + halfW).coerceIn(x0, bmp.width - 1)
+        val y0 = (cy - halfH).coerceIn(0, bmp.height - 1)
+        val y1 = (cy + halfH).coerceIn(y0, bmp.height - 1)
+        for (y in y0..y1) {
+            for (x in x0..x1) {
+                val p = bmp.getPixel(x, y)
+                r += AndroidColor.red(p); g += AndroidColor.green(p); b += AndroidColor.blue(p); n++
+            }
+        }
+        return floatArrayOf((r / n).toFloat(), (g / n).toFloat(), (b / n).toFloat())
+    }
+
+    private fun maxChannelDiff(a: FloatArray, b: FloatArray): Float =
+        max(abs(a[0] - b[0]), max(abs(a[1] - b[1]), abs(a[2] - b[2])))
+
+    private fun countBitmapDiffPixels(a: Bitmap, b: Bitmap): Int {
+        assertEquals(a.width, b.width)
+        assertEquals(a.height, b.height)
+        var diff = 0
+        for (y in 0 until a.height) {
+            for (x in 0 until a.width) {
+                if (a.getPixel(x, y) != b.getPixel(x, y)) diff++
+            }
+        }
+        return diff
     }
 
     private fun ComposeUiTest.verifyExpansion() {
