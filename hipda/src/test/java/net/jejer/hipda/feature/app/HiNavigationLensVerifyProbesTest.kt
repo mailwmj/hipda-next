@@ -795,7 +795,10 @@ class HiNavigationLensVerifyProbesTest {
         assertEquals("退场中松手不应反客为主覆盖回 Search", ShellDestination.Mine, harness.hostViewModel.state.value.selectedDestination)
         composeRule.runOnIdle { requireNotNull(backDispatcher).onBackPressed() }
         composeRule.waitForIdle()
-        assertEquals(ShellDestination.Forum, harness.hostViewModel.state.value.selectedDestination)
+        assertEquals("Favorites 一级返回应退回 Mine 根菜单", ShellDestination.Mine, harness.hostViewModel.state.value.selectedDestination)
+        composeRule.runOnIdle { requireNotNull(backDispatcher).onBackPressed() }
+        composeRule.waitForIdle()
+        assertEquals("Favorites 二级返回应退回 Forum", ShellDestination.Forum, harness.hostViewModel.state.value.selectedDestination)
         assertEquals("Favorites 返回后胶囊不应残留透镜", 1, inspectPillBackdrop(HiShellTestTags.BottomPill).drawBackdropCount)
 
         // 3) 切至侧栏 (749×559) 通过侧栏入口切到 Search，切回 411×891 验证胶囊一致且无透镜残留
@@ -1248,12 +1251,14 @@ class HiNavigationLensVerifyProbesTest {
             }
             val extraA11yDetails = extraNodes.map { node ->
                 val info = a11yProvider?.createAccessibilityNodeInfo(node.id)
-                Triple(node, info?.isImportantForAccessibility == true, "id=${node.id} cfg=${node.config} a11yVisible=${info?.isVisibleToUser} a11yImportant=${info?.isImportantForAccessibility}")
+                Triple(node, info?.isImportantForAccessibility == true || info?.isVisibleToUser == true, "id=${node.id} cfg=${node.config} a11yVisible=${info?.isVisibleToUser} a11yImportant=${info?.isImportantForAccessibility}")
             }
-            val importantExtras = extraA11yDetails.filter { it.second || it.first.config.any() }
+            val unexpectedProps = extraA11yDetails.filter { (node, visibleOrImportant, _) ->
+                visibleOrImportant || node.config.any { (key, _) -> key != SemanticsProperties.HideFromAccessibility }
+            }
             assertTrue(
-                "$phase：TalkBack 不得看到任何重要或含语义属性的采样层/透镜节点（importantExtras=${importantExtras.map { it.third }}, a11yChildCount=$a11yChildCount）",
-                importantExtras.isEmpty(),
+                "$phase：TalkBack 不得看到任何可见/重要或含非隐藏属性的采样层/透镜节点（unexpected=$unexpectedProps, a11yChildCount=$a11yChildCount）",
+                unexpectedProps.isEmpty(),
             )
         }
 
@@ -1372,6 +1377,170 @@ class HiNavigationLensVerifyProbesTest {
             assertEquals(ShellDestination.Search, harness.hostViewModel.state.value.selectedDestination)
             assertEquals("关闭编辑器后 CompactPill 拖动切页完成应卸载透镜", 1, inspectPillBackdrop(compactTag).drawBackdropCount)
         }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun probe8_afterExternalInterruptionDuringDrag_nextTapAndDragStillCommitOnceEach() {
+        // 1) HiAdaptiveShell 精确提交计数：拖动中被外部切页打断后，下次正常点按与正常拖动均恰好提交 1 次（不锁死）
+        val commits = mutableListOf<ShellDestination>()
+        var selected by mutableStateOf(ShellDestination.Forum)
+        composeRule.setContent {
+            HiTheme {
+                ProvideGlassEnvironment(GlassEnvironmentState.RefractionAndBlur) {
+                    HiAdaptiveShell(
+                        selected = selected,
+                        onSelect = { dest ->
+                            commits += dest
+                            selected = dest
+                        },
+                    ) { dest, padding ->
+                        val listState = rememberLazyListState()
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.fillMaxSize().shellGlassSource(),
+                            contentPadding = padding,
+                        ) {
+                            item { Text("当前页: ${dest.name}") }
+                        }
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        val pillTag = HiShellTestTags.BottomPill
+        val pillBounds = composeRule.onNodeWithTag(pillTag).fetchSemanticsNode().boundsInRoot
+        val forumCenter = composeRule.onNodeWithTag(HiShellTestTags.navItem(ShellDestination.Forum), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center
+        val searchCenter = composeRule.onNodeWithTag(HiShellTestTags.navItem(ShellDestination.Search), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center
+        val mineCenter = composeRule.onNodeWithTag(HiShellTestTags.navItem(ShellDestination.Mine), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center
+
+        // 拖动「论坛→搜索」途中外部直接切换为 Messages
+        composeRule.onNodeWithTag(pillTag).performTouchInput {
+            down(forumCenter - pillBounds.topLeft)
+            moveBy(Offset(40f, 0f))
+            moveTo(searchCenter - pillBounds.topLeft)
+        }
+        composeRule.runOnIdle { selected = ShellDestination.Messages }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(pillTag).performTouchInput { up() }
+        composeRule.waitForIdle()
+
+        assertEquals("外部切页打断后抬指不得提交旧预览", emptyList<ShellDestination>(), commits)
+        assertEquals(ShellDestination.Messages, selected)
+        assertEquals("打断后透镜必须彻底卸载", 1, inspectPillBackdrop(pillTag).drawBackdropCount)
+
+        // 下一次正常点按 Search → 恰好提交 1 次
+        composeRule.onNodeWithTag(HiShellTestTags.navItem(ShellDestination.Search), useUnmergedTree = true).performClick()
+        composeRule.waitForIdle()
+        assertEquals("外部打断后下一次正常点按应恰好提交 1 次", listOf(ShellDestination.Search), commits)
+        assertEquals(ShellDestination.Search, selected)
+        assertEquals(1, inspectPillBackdrop(pillTag).drawBackdropCount)
+
+        // 下一次正常拖动 Search → Mine → 恰好再提交 1 次
+        composeRule.onNodeWithTag(pillTag).performTouchInput {
+            down(searchCenter - pillBounds.topLeft)
+            moveBy(Offset(40f, 0f))
+            moveTo(mineCenter - pillBounds.topLeft)
+            up()
+        }
+        composeRule.waitForIdle()
+        assertEquals("外部打断后下一次正常拖动应恰好提交 1 次", listOf(ShellDestination.Search, ShellDestination.Mine), commits)
+        assertEquals(ShellDestination.Mine, selected)
+        assertEquals(1, inspectPillBackdrop(pillTag).drawBackdropCount)
+
+        // 2) 再测试一次常规点按回 Forum 确保手势全程畅通
+        composeRule.onNodeWithTag(HiShellTestTags.navItem(ShellDestination.Forum), useUnmergedTree = true).performTouchInput {
+            down(center)
+            up()
+        }
+        composeRule.waitForIdle()
+        assertEquals(listOf(ShellDestination.Search, ShellDestination.Mine, ShellDestination.Forum), commits)
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun probe8b_nextAppRoot_afterNotifyAndSecondarySuppressedDuringDrag_nextTapAndDragRecover() {
+        val harness = MultiPaneTestHarness()
+        var backDispatcher: OnBackPressedDispatcher? = null
+        composeRule.setContent {
+            backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+            harness.RenderRoot(GlassEnvironmentState.RefractionAndBlur)
+        }
+        composeRule.waitForIdle()
+
+        val pillTag = HiShellTestTags.BottomPill
+        val pillBounds = composeRule.onNodeWithTag(pillTag).fetchSemanticsNode().boundsInRoot
+        val forumCenter = composeRule.onNodeWithTag(HiShellTestTags.navItem(ShellDestination.Forum), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center
+        val searchCenter = composeRule.onNodeWithTag(HiShellTestTags.navItem(ShellDestination.Search), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center
+        val mineCenter = composeRule.onNodeWithTag(HiShellTestTags.navItem(ShellDestination.Mine), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center
+
+        // 1) 拖动中被 Notify 深链打断后，紧接着正常点按 Mine 与正常拖动 Mine -> Forum 均生效
+        composeRule.onNodeWithTag(pillTag).performTouchInput {
+            down(forumCenter - pillBounds.topLeft)
+            moveBy(Offset(40f, 0f))
+            moveTo(searchCenter - pillBounds.topLeft)
+        }
+        composeRule.runOnIdle { harness.hostViewModel.applyDeepLink(net.jejer.hipda.feature.routing.DeepLinkTarget.Notify) }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(pillTag).performTouchInput { up() }
+        composeRule.waitForIdle()
+        assertEquals(ShellDestination.Messages, harness.hostViewModel.state.value.selectedDestination)
+
+        composeRule.onNodeWithTag(HiShellTestTags.navItem(ShellDestination.Mine), useUnmergedTree = true).performClick()
+        composeRule.waitForIdle()
+        assertEquals(ShellDestination.Mine, harness.hostViewModel.state.value.selectedDestination)
+
+        composeRule.onNodeWithTag(pillTag).performTouchInput {
+            down(mineCenter - pillBounds.topLeft)
+            moveBy(Offset(-40f, 0f))
+            moveTo(forumCenter - pillBounds.topLeft)
+            up()
+        }
+        composeRule.waitForIdle()
+        assertEquals(ShellDestination.Forum, harness.hostViewModel.state.value.selectedDestination)
+        assertEquals(1, inspectPillBackdrop(pillTag).drawBackdropCount)
+
+        // 2) 拖动中触发 Favorites 退场抑制并在退场首帧抬指打断，按返回键恢复后下一次点按/拖动不锁死
+        composeRule.mainClock.autoAdvance = false
+        try {
+            composeRule.onNodeWithTag(pillTag).performTouchInput {
+                down(forumCenter - pillBounds.topLeft)
+                moveBy(Offset(40f, 0f))
+                moveTo(searchCenter - pillBounds.topLeft)
+            }
+            composeRule.mainClock.advanceTimeByFrame()
+            composeRule.runOnIdle { harness.hostViewModel.applyDeepLink(net.jejer.hipda.feature.routing.DeepLinkTarget.Favorites) }
+            composeRule.mainClock.advanceTimeByFrame()
+            composeRule.onRoot().performTouchInput { up() }
+            composeRule.mainClock.advanceTimeBy(600L)
+        } finally {
+            composeRule.mainClock.autoAdvance = true
+        }
+        composeRule.waitForIdle()
+        assertEquals(ShellDestination.Mine, harness.hostViewModel.state.value.selectedDestination)
+
+        composeRule.runOnIdle { requireNotNull(backDispatcher).onBackPressed() }
+        composeRule.waitForIdle()
+        assertEquals("Favorites 一级返回应退回 Mine 根菜单", ShellDestination.Mine, harness.hostViewModel.state.value.selectedDestination)
+
+        composeRule.runOnIdle { requireNotNull(backDispatcher).onBackPressed() }
+        composeRule.waitForIdle()
+        assertEquals("Favorites 二级返回应退回 Forum", ShellDestination.Forum, harness.hostViewModel.state.value.selectedDestination)
+
+        composeRule.onNodeWithTag(HiShellTestTags.navItem(ShellDestination.Search), useUnmergedTree = true).performClick()
+        composeRule.waitForIdle()
+        assertEquals(ShellDestination.Search, harness.hostViewModel.state.value.selectedDestination)
+
+        composeRule.onNodeWithTag(pillTag).performTouchInput {
+            down(searchCenter - pillBounds.topLeft)
+            moveBy(Offset(40f, 0f))
+            moveTo(mineCenter - pillBounds.topLeft)
+            up()
+        }
+        composeRule.waitForIdle()
+        assertEquals(ShellDestination.Mine, harness.hostViewModel.state.value.selectedDestination)
+        assertEquals(1, inspectPillBackdrop(pillTag).drawBackdropCount)
     }
 
     // =========================================================================
