@@ -9,7 +9,7 @@
 ## 进行中
 - U16 已合入 `main`（`5cc2514`，R-U16 APPROVE）；0.5.1 更新说明已补（`0e66398`）。
 - U17（设置首行、「我的」账号卡、账号浮层改为加载真实头像，复用 U16 的地址派生与绘制层）实现中。
-- CI-fast（Android CI 拆成并行 job、CI 上单测双 fork）在 `card/CI-fast` 上试第三个并行 job（lint），待审查合入。
+- CI-fast 已合入（`da12e99`）；README 配图已按 U16 重做并合入（`7e3b1e9`，脚本 `docs/screenshots/make_readme_shots.py`）。
 - `v0.5.1` tag 尚未推：用户决定等 U17 合入、README 配图重做（D-readme-shots）合入、main CI 全绿后一起发；推 tag 前手动跑一次 `emulator=true` 冒烟（R8 只在 release 包生效）。CI-fast 不影响安装包，不等它。
 
 ## 待真机确认

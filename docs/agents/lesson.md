@@ -22,6 +22,7 @@
 - Baseline Profile 由 `:baselineprofile` 经 `nonMinifiedRelease` 专用的 `BaselineProfileHostActivity` 承载真实 `NextAppRoot` 采集，生成结果里不会有 `MainActivity` 的规则，验收时不要要求它；刷新只走 CI `workflow_dispatch -f generate_baseline_profile=true` 并逐字节导入产物（M7-4c）。（2026-11-27）
 
 - 测试里先等 `uiState` 条件再立刻断言并发收集的事件列表会偶发失败（VM 常先改状态再 `tryEmit`）；已由 `ConcurrentEventWaitScanTest` 守住（T1）。（2026-11-29）
+- Android CI 拆成 `unit` / `release` / `lint` 三个并行 job，单测在 CI 上两路 fork（本地仍一路）；读 release APK 与 R8 mapping 的守卫测试（`ReleaseResourceAndProfileGuardTest`、`ProguardRulesGuardTest`）只在 `CI_REQUIRE_RELEASE_ARTIFACTS=true` 时强制要求产物，由 `release` job 带 `--rerun` 跑；新增此类测试照此处理。只有 main 写 Gradle 缓存。（CI-fast，2026-11-29）
 
 ## 协作
 - 去掉手动操作（如「加载更多」按钮）改为自动触发时，手动操作原本承担的刹车作用要补回来：U12 改为不足一屏自动续载后，重度过滤版块每批回填到安全上限仍不足一屏，会一直自动抓到最后一页（请求风暴）；审查只把它列为建议。规则：卡片验收里凡是「自动触发网络请求」都要写上限与测试（每次用户动作最多几批请求）。（2026-11-29）
