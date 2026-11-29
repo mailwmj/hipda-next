@@ -276,7 +276,6 @@ class HiTopBarScrollToTopTest {
                             val glassState = rememberHiGlassState()
                             ThreadDetailTopBar(
                                 title = "帖子顶栏测试",
-                                authorName = "OP",
                                 chromeSpec = DetailChromeSpec(showBack = true),
                                 isAuthorOnly = false,
                                 isScrolledState = detailScrolledState,

@@ -944,7 +944,6 @@ fun ThreadDetailPane(
             Column(Modifier.align(Alignment.TopCenter).fillMaxWidth()) {
                 ThreadDetailTopBar(
                     title = uiState.title.ifBlank { args.title },
-                    authorName = uiState.threadAuthorName ?: args.author,
                     chromeSpec = chromeSpec,
                     isScrolledState = isScrolledState,
                     glassState = detailGlassState,

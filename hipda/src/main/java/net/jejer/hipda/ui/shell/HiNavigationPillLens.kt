@@ -14,6 +14,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -318,26 +319,27 @@ internal fun PillLensOverlay(
     val verticalPad = if (compact) 0.dp else PillOuterPadding
     val density = LocalDensity.current
     val baseHighlight = remember { Highlight.Default.copy(style = SafeDefaultHighlightStyle) }
+    val lensRect by remember(geometry, dragState) {
+        derivedStateOf {
+            geometry.revision
+            if (geometry.isValid) geometry.rectAtFractionalIndex(dragState.value) else null
+        }
+    }
 
     Box(
         modifier = modifier
             .clearAndSetSemantics { hideFromAccessibility() }
             .layout { measurable, _ ->
-                geometry.revision
-                if (!geometry.isValid) return@layout layout(0, 0) {}
-                val rect = geometry.rectAtFractionalIndex(dragState.value)
+                val rect = lensRect ?: return@layout layout(0, 0) {}
                 val w = rect.width.roundToInt().coerceAtLeast(1)
                 val h = rect.height.roundToInt().coerceAtLeast(1)
                 val p = measurable.measure(Constraints.fixed(w, h))
                 layout(w, h) { p.place(0, 0) }
             }
             .graphicsLayer {
-                geometry.revision
-                if (geometry.isValid) {
-                    val rect = geometry.rectAtFractionalIndex(dragState.value)
-                    translationX = PillOuterPadding.toPx() + rect.left
-                    translationY = verticalPad.toPx() + rect.top
-                }
+                val rect = lensRect ?: return@graphicsLayer
+                translationX = PillOuterPadding.toPx() + rect.left
+                translationY = verticalPad.toPx() + rect.top
             }
             .drawBackdrop(
                 backdrop = combinedBackdrop,

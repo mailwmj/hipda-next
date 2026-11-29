@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -34,7 +33,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -44,16 +42,12 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.drawText
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -456,14 +450,14 @@ internal fun ShellNavItem(
 ) {
     val cs = MaterialTheme.colorScheme
     val label = stringResource(destination.labelRes)
-    val unreadDesc = if (unreadCount > 0) stringResource(R.string.shell_sidebar_unread_cd, label, unreadCount) else null
+    val unreadDesc = if (!sampling && unreadCount > 0) stringResource(R.string.shell_sidebar_unread_cd, label, unreadCount) else null
     val tint = if (highlighted) cs.primary else cs.onSurfaceVariant
     val onClick = remember(destination, onSelect) { { onSelect(destination) } }
     val content: @Composable () -> Unit = {
         Box(contentAlignment = Alignment.Center) {
             Icon(
                 imageVector = if (highlighted) destination.selectedIcon else destination.unselectedIcon,
-                contentDescription = if (showLabel || unreadDesc != null) null else label,
+                contentDescription = if (sampling || showLabel || unreadDesc != null) null else label,
                 tint = tint,
                 modifier = Modifier.size(24.dp),
             )
@@ -478,28 +472,19 @@ internal fun ShellNavItem(
                 )
             }
         }
-        if (showLabel) {
-            if (sampling) {
-                SamplingNavLabel(
-                    text = label,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = tint,
-                )
-            } else {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = tint,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
+        if (showLabel) Text(
+            text = label,
+            modifier = if (sampling) Modifier.clearAndSetSemantics {} else Modifier,
+            style = MaterialTheme.typography.labelMedium,
+            color = tint,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 
     val interactiveModifier = if (sampling) {
-        if (unreadDesc != null) Modifier.semantics(mergeDescendants = true) { contentDescription = unreadDesc } else Modifier
+        Modifier
     } else {
         val interactionSource = remember { MutableInteractionSource() }
         val indication = if (showRipple) LocalIndication.current else null
@@ -539,21 +524,6 @@ internal fun ShellNavItem(
             ) { content() }
         }
     }
-}
-
-@Composable
-private fun SamplingNavLabel(text: String, style: TextStyle, color: Color) {
-    val measurer = rememberTextMeasurer()
-    val density = LocalDensity.current
-    val resolvedStyle = style.copy(color = color)
-    val result = remember(text, resolvedStyle, measurer) {
-        measurer.measure(text, style = resolvedStyle, overflow = TextOverflow.Ellipsis, softWrap = false, maxLines = 1)
-    }
-    Spacer(
-        modifier = Modifier
-            .size(with(density) { result.size.width.toDp() }, with(density) { result.size.height.toDp() })
-            .drawBehind { drawText(result) },
-    )
 }
 
 @Stable
