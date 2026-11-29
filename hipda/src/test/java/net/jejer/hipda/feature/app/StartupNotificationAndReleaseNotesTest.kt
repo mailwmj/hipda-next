@@ -278,10 +278,10 @@ class StartupNotificationAndReleaseNotesTest {
             currentVersionCode = 5006,
         )
         waitUntil(timeoutMillis = 3_000L) {
-            onAllNodes(hasText("v5.0.05", substring = true)).fetchSemanticsNodes().isNotEmpty()
+            onAllNodes(hasText("v0.5", substring = true)).fetchSemanticsNodes().isNotEmpty()
         }
         onNodeWithText("更新记录").assertIsDisplayed()
-        onNode(hasText("v5.0.05", substring = true) and hasScrollAction()).assertIsDisplayed()
+        onNode(hasText("v0.5", substring = true) and hasScrollAction()).assertIsDisplayed()
         assertEquals(3, scheduler.syncFromSettingsCalls)
 
         // 点击关闭 -> 对话框消失并持久化 lastSeenVersionCode = 5006
@@ -321,7 +321,7 @@ class StartupNotificationAndReleaseNotesTest {
             currentVersionCode = 5007,
         )
         waitUntil(timeoutMillis = 3_000L) {
-            onAllNodes(hasText("v5.0.05", substring = true)).fetchSemanticsNodes().isNotEmpty()
+            onAllNodes(hasText("v0.5", substring = true)).fetchSemanticsNodes().isNotEmpty()
         }
         onNodeWithText("更新记录").assertIsDisplayed()
         hostVm.dismissReleaseNotesPrompt()

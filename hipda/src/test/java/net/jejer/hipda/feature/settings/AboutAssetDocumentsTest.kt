@@ -69,12 +69,12 @@ class AboutAssetDocumentsTest {
         // 1. 更新记录（assets/release-notes.txt）
         onNodeWithText("更新记录").assertIsDisplayed().performClick()
         waitUntil(timeoutMillis = 3_000L) {
-            onAllNodes(hasText("v5.0.05", substring = true)).fetchSemanticsNodes().isNotEmpty()
+            onAllNodes(hasText("v0.5", substring = true)).fetchSemanticsNodes().isNotEmpty()
         }
-        onNode(hasText("v5.0.05", substring = true) and hasScrollAction()).assertIsDisplayed()
+        onNode(hasText("v0.5", substring = true) and hasScrollAction()).assertIsDisplayed()
         onNodeWithText("关闭").performClick()
         waitForIdle()
-        onNode(hasText("v5.0.05", substring = true)).assertDoesNotExist()
+        onNode(hasText("v0.5", substring = true)).assertDoesNotExist()
 
         // 2. 捐助名单（assets/donors.txt）
         onNodeWithText("捐助名单").assertIsDisplayed().performClick()
