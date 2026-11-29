@@ -11,17 +11,30 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import androidx.test.core.app.ApplicationProvider
+import coil3.ImageLoader
+import coil3.intercept.Interceptor
+import coil3.request.ErrorResult
+import coil3.request.ImageRequest
+import java.io.IOException
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import net.jejer.hipda.data.account.SavedAccount
+import net.jejer.hipda.data.message.deriveAvatarBaseUrl
+import net.jejer.hipda.data.settings.AppSettings
 import net.jejer.hipda.feature.app.MultiPaneTestHarness
 import net.jejer.hipda.feature.app.NextAppRoot
+import net.jejer.hipda.feature.app.resolveSidebarAccount
 import net.jejer.hipda.feature.common.FeatureScreenshotQualifiers
 import net.jejer.hipda.feature.common.LoginOverlayMode
 import net.jejer.hipda.feature.common.LoginOverlayRenderer
@@ -29,6 +42,7 @@ import net.jejer.hipda.feature.common.SettingsGroup
 import net.jejer.hipda.feature.common.SettingsProfilePaneRenderer
 import net.jejer.hipda.feature.common.SmsConversationArgs
 import net.jejer.hipda.feature.common.ThreadNavArgs
+import net.jejer.hipda.parser.common.DiscuzUrlHelper
 import net.jejer.hipda.testing.withAnimatorDurationScale
 import net.jejer.hipda.ui.designsystem.HiColorPresets
 import net.jejer.hipda.ui.designsystem.HiTheme
@@ -255,9 +269,22 @@ class SettingsAccountRowU8Test {
             }
             waitForIdle()
 
-            // 展开侧栏顶部不再存在账号行，账号入口统一在设置首行
-            onNodeWithTag(HiShellTestTags.SidebarAccountRow).assertDoesNotExist()
-            onNodeWithText("hipda_veteran").assertIsDisplayed().performClick()
+            // 1280dp 下展开侧栏顶部与设置首行均各自提供账号入口：先验证侧栏账号入口打开 AccountMenu
+            onNode(hasTestTag(HiShellTestTags.SidebarAccountRow) and hasText("hipda_veteran")).assertIsDisplayed().performClick()
+            waitForIdle()
+            assertEquals(
+                "已登录点击侧栏账号入口必须以 AccountMenu 模式打开账号浮层",
+                LoginOverlayMode.AccountMenu,
+                harness.hostViewModel.state.value.loginOverlayMode,
+            )
+            harness.hostViewModel.dismissLoginOverlay()
+            openedModes.clear()
+            waitForIdle()
+
+            // 再验证设置首行账号入口打开 AccountMenu
+            onNode(hasText("hipda_veteran") and hasAnyAncestor(hasTestTag(HiShellTestTags.ContentContainer)))
+                .assertIsDisplayed()
+                .performClick()
             waitForIdle()
             assertEquals(
                 "已登录点击设置首行必须以 AccountMenu 模式打开账号浮层",
@@ -266,12 +293,26 @@ class SettingsAccountRowU8Test {
             )
             assertEquals(listOf(LoginOverlayMode.AccountMenu), openedModes)
 
-            // 关闭浮层并切到未登录态，点击设置首行「登录」
+            // 关闭浮层并切到未登录态：验证侧栏账号入口打开 Login
             harness.hostViewModel.dismissLoginOverlay()
             accountFlow.value = null
             waitForIdle()
 
-            onNodeWithText("登录").assertIsDisplayed().performClick()
+            onNode(hasTestTag(HiShellTestTags.SidebarAccountRow) and hasText("登录")).assertIsDisplayed().performClick()
+            waitForIdle()
+            assertEquals(
+                "未登录点击侧栏账号入口必须以 Login 模式打开登录浮层",
+                LoginOverlayMode.Login,
+                harness.hostViewModel.state.value.loginOverlayMode,
+            )
+            harness.hostViewModel.dismissLoginOverlay()
+            openedModes.removeLast()
+            waitForIdle()
+
+            // 再验证设置首行「登录」打开 Login
+            onNode(hasText("登录") and hasAnyAncestor(hasTestTag(HiShellTestTags.ContentContainer)))
+                .assertIsDisplayed()
+                .performClick()
             waitForIdle()
             assertEquals(
                 "未登录点击设置首行必须以 Login 模式打开登录浮层",
@@ -279,5 +320,93 @@ class SettingsAccountRowU8Test {
                 harness.hostViewModel.state.value.loginOverlayMode,
             )
             assertEquals(listOf(LoginOverlayMode.AccountMenu, LoginOverlayMode.Login), openedModes)
+        }
+
+    @Test
+    @Config(qualifiers = FeatureScreenshotQualifiers.TABLET_1280_800)
+    fun u16_realNextAppRoot_sidebarAvatarRequestsDerivedUrl_skipsWhenLoggedOut_andFallsBackToInitialOnError() =
+        withAnimatorDurationScale(0f) {
+            val testForumServer = "https://forum.example.invalid"
+            val loggedInAccount = SavedAccount(
+                uid = "12345",
+                username = "hipda_veteran",
+                passwordMd5 = "0123456789abcdef0123456789abcdef",
+                lastLoginAt = 2_000L,
+            )
+            val expectedUrl = requireNotNull(
+                DiscuzUrlHelper.avatarUrlForUid("12345", deriveAvatarBaseUrl(testForumServer)),
+            )
+            assertEquals(expectedUrl, resolveSidebarAccount(loggedInAccount, testForumServer).avatarUrl)
+            assertEquals(null, resolveSidebarAccount(null, testForumServer).avatarUrl)
+            listOf(
+                "javascript:alert(1)",
+                "file:///etc/passwd",
+                "content://net.jejer.hipda/secret",
+                "data:text/html,<script>alert(1)</script>",
+                "intent://example.com/#Intent;end",
+            ).forEach { badServer ->
+                assertEquals(
+                    "危险 forumServer ($badServer) 必须被过滤为 null",
+                    null,
+                    resolveSidebarAccount(loggedInAccount, badServer).avatarUrl,
+                )
+            }
+            val requested = CopyOnWriteArrayList<ImageRequest>()
+            val failingRecordingLoader = ImageLoader.Builder(ApplicationProvider.getApplicationContext())
+                .components {
+                    add(
+                        Interceptor { chain ->
+                            requested += chain.request
+                            ErrorResult(null, chain.request, IOException("offline test error"))
+                        },
+                    )
+                }
+                .build()
+
+            val harness = MultiPaneTestHarness(
+                initialSettings = AppSettings(forumServer = testForumServer),
+            )
+            val accountFlow = MutableStateFlow<SavedAccount?>(loggedInAccount)
+
+            try {
+                setContent {
+                    ProvideGlassEnvironment(state = GlassEnvironmentState.RefractionAndBlur) {
+                        CompositionLocalProvider(LocalViewModelStoreOwner provides harness.parentOwner) {
+                            NextAppRoot(
+                                settingsFlow = harness.settingsRepo.settings,
+                                currentAccountFlow = accountFlow.asStateFlow(),
+                                smsUnreadCountFlow = harness.smsUnread.asStateFlow(),
+                                notifyUnreadCountFlow = harness.notifyUnread.asStateFlow(),
+                                imageLoader = failingRecordingLoader,
+                                hostViewModel = harness.hostViewModel,
+                                forumViewModel = harness.forumViewModel,
+                            )
+                        }
+                    }
+                }
+                waitUntil(timeoutMillis = 5_000L) { requested.any { it.data.toString() == expectedUrl } }
+                waitForIdle()
+
+                // 1. 已登录：NextAppRoot 传给侧栏的 avatarUrl 精确等于 DiscuzUrlHelper.avatarUrlForUid("12345", deriveAvatarBaseUrl(forumServer))
+                assertEquals(
+                    "已登录时 NextAppRoot 必须按公式向侧栏头像发出精确 URL 请求",
+                    listOf(expectedUrl),
+                    requested.map { it.data.toString() }.distinct(),
+                )
+                // 2. 加载失败时仍显示首字母占位
+                onNode(
+                    hasText("H") and hasAnyAncestor(hasTestTag(HiShellTestTags.SidebarAccountRow)),
+                    useUnmergedTree = true,
+                ).assertIsDisplayed()
+
+                // 3. 切到未登录态：avatarUrl 为 null 且不发出新图片请求
+                requested.clear()
+                accountFlow.value = null
+                waitForIdle()
+                assertTrue("未登录态不得发出任何头像图片请求，实际=$requested", requested.isEmpty())
+                onNode(hasTestTag(HiShellTestTags.SidebarAccountRow) and hasText("登录")).assertIsDisplayed()
+            } finally {
+                failingRecordingLoader.shutdown()
+            }
         }
 }

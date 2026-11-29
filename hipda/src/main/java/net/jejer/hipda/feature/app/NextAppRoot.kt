@@ -53,7 +53,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import net.jejer.hipda.R
 import net.jejer.hipda.data.account.SavedAccount
+import net.jejer.hipda.data.message.deriveAvatarBaseUrl
 import net.jejer.hipda.data.settings.AppSettings
+import net.jejer.hipda.parser.common.DiscuzUrlHelper
 import net.jejer.hipda.feature.common.AttachmentDownloadHandler
 import net.jejer.hipda.feature.common.ForumListSource
 import net.jejer.hipda.feature.common.HiThemeSettingsAdapter
@@ -291,13 +293,13 @@ fun NextAppRoot(
         if (loginOverlayRenderer != null) hostViewModel.openLoginOverlay(mode) else onFallbackLoginClick?.invoke()
     }
     val openLogin = { openLoginOrAccount(LoginOverlayMode.Login) }
-    val sidebarState = remember(appState.selectedSidebarEntry, settings.followedForums, smsUnread, notifyUnread, account, sidebarCollapsedPref, appState.isFullScreenReading) {
+    val sidebarState = remember(appState.selectedSidebarEntry, settings.followedForums, settings.forumServer, smsUnread, notifyUnread, account, sidebarCollapsedPref, appState.isFullScreenReading) {
         HiSidebarState(
             selectedEntry = appState.selectedSidebarEntry,
             followedForumIds = settings.followedForums,
             unreadSmsCount = smsUnread,
             unreadNotifyCount = notifyUnread,
-            account = HiSidebarAccount(username = account?.username),
+            account = resolveSidebarAccount(account, settings.forumServer),
             isCollapsedPref = sidebarCollapsedPref,
             isFullScreen = appState.isFullScreenReading,
         )
@@ -367,7 +369,7 @@ fun NextAppRoot(
     HiTheme(themeConfig.themeMode, themeConfig.pureBlack, themeConfig.seed, themeConfig.fontSizeStep, themeConfig.lineHeightPreset) {
         SyncHiEdgeToEdge(darkTheme = HiTheme.state.darkTheme || isImageViewerOpen)
         CompositionLocalProvider(
-            LocalHiImageLoader provides imageLoader,
+            LocalHiImageLoader provides (imageLoader ?: LocalHiImageLoader.current),
             LocalPaneSnackbarController provides snackbarController,
             LocalImageViewerBoundsRegistry provides imageViewerBoundsRegistry,
             LocalPostLinkDispatcher provides postLinkDispatcher,
@@ -628,4 +630,10 @@ private fun UnbuiltEntryPlaceholder(
             }
         }
     }
+}
+
+internal fun resolveSidebarAccount(account: SavedAccount?, forumServer: String): HiSidebarAccount {
+    val username = account?.username?.trim()?.takeIf { it.isNotEmpty() } ?: return HiSidebarAccount()
+    val avatarUrl = SafeLinkPolicy.sanitizeHttpUrl(DiscuzUrlHelper.avatarUrlForUid(account.uid, deriveAvatarBaseUrl(forumServer)))
+    return HiSidebarAccount(username = username, avatarUrl = avatarUrl)
 }

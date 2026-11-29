@@ -330,6 +330,71 @@ class U15bComponentsTest {
 
     @Test
     @Config(qualifiers = HiScreenshotTestSupport.Qualifiers.PHONE_411)
+    fun standardMiddlePane380dp_alignsThreadTitleStartToTopBarTitle16dp() =
+        withAnimatorDurationScale(0f) {
+            val context = ApplicationProvider.getApplicationContext<Context>()
+            val titleText = "标准宽 380dp 16dp 对齐校验主帖"
+            val summary = ThreadSummary(
+                tid = "7702",
+                title = titleText,
+                titleColor = null,
+                typeName = "技术",
+                isSticky = false,
+                isNew = false,
+                isPoll = false,
+                author = "linus_hi",
+                authorId = "1001",
+                avatarUrl = null,
+                timeCreate = "2026-11-26 10:00",
+                timeUpdate = "2026-11-26 10:30",
+                lastPostAuthor = "linus_hi",
+                replyCountText = "12",
+                viewCountText = "340",
+                withPic = false,
+                maxPage = 1,
+            )
+            val vm = ForumViewModel(
+                threadListRepository = SingleItemThreadListRepository(summary),
+                searchRepository = StubSearchRepository(),
+                settingsRepository = StubSettingsRepository(),
+                authRepository = StubAuthRepository(),
+                siteAccessGateway = SiteAccessGateway(OkHttpClient(), ChallengeDetector(), ChallengeSolver { SolveResult.Cancelled }),
+                todayProvider = { java.time.LocalDate.of(2026, 11, 26) },
+            )
+
+            setContent {
+                CompositionLocalProvider(LocalHiImageLoader provides ImageLoader.Builder(context).build()) {
+                    HiTheme(themeMode = HiThemeMode.LIGHT, seed = HiColorPresets.Brand.toSeed()) {
+                        Box(Modifier.width(380.dp).fillMaxSize()) {
+                            ForumPane(
+                                source = ForumListSource.Forum(2),
+                                chromeSpec = ForumChromeSpec(showForumTabs = false, useGlassTopBar = false),
+                                selectedTid = null,
+                                onSelectSource = {},
+                                onOpenThread = {},
+                                onOpenLogin = {},
+                                viewModel = vm,
+                            )
+                        }
+                    }
+                }
+            }
+            waitForIdle()
+            val topBarTitleLeftDp = with(density) { onNodeWithText("Discovery").fetchSemanticsNode().boundsInRoot.left.toDp() }
+            val rowTitleLeftDp = with(density) {
+                onNodeWithText(titleText, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.left.toDp()
+            }
+            assertEquals("顶栏标题左起点应为 16dp", 16f, topBarTitleLeftDp.value, 0.5f)
+            assertEquals(
+                "标准宽 380dp 标题起点应与顶栏对齐 16dp（实际 topBar=$topBarTitleLeftDp, row=$rowTitleLeftDp）",
+                topBarTitleLeftDp.value,
+                rowTitleLeftDp.value,
+                0.5f,
+            )
+        }
+
+    @Test
+    @Config(qualifiers = HiScreenshotTestSupport.Qualifiers.PHONE_411)
     fun tapToLoadImagePlaceholder_keepsExactLabelSemanticsInNarrowCard() =
         withAnimatorDurationScale(0f) {
             val context = ApplicationProvider.getApplicationContext<Context>()

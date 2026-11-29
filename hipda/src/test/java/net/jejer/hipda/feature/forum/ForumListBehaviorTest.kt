@@ -237,19 +237,19 @@ class ForumListBehaviorTest {
         val compactMetaTime = composeRule.onNodeWithText("5分钟前", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         val compactPanePx = with(composeRule.density) { 274.dp.toPx() }
         val compactTitleLeftDp = with(composeRule.density) { compactTitleBounds.left.toDp() }
-        assertTrue("274dp 窄中栏下标题左侧不应有 40dp 大头像列占位，实际 left=$compactTitleLeftDp", compactTitleLeftDp <= 16.dp)
+        assertEquals("274dp 窄中栏下标题起点应为 16dp，实际 left=$compactTitleLeftDp", 16f, compactTitleLeftDp.value, 0.5f)
         assertTrue("274dp 窄中栏下时间标签不得溢出右边界", compactMetaTime.right <= compactPanePx + 1f)
         composeRule.onNodeWithText("42", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithText("42/1280", useUnmergedTree = true).assertDoesNotExist()
         composeRule.onNodeWithText("图", useUnmergedTree = true).assertDoesNotExist()
 
-        // 切到 380dp 标准宽：左侧应出现 40dp 独立头像列，标题起始位置显著右移，且恢复 reply/view 显示
+        // 切到 380dp 标准宽：同样不留 40dp 独立头像列，标题起点保持 16dp，且恢复 reply/view 显示
         paneWidthDp = 380.dp
         composeRule.waitForIdle()
         val wideTitleLeftDp = with(composeRule.density) {
             composeRule.onNodeWithText(sample.summary.title, substring = true, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.left.toDp()
         }
-        assertTrue("380dp 标准宽下标题应让出左侧 40dp 头像列，实际 left=$wideTitleLeftDp", wideTitleLeftDp >= 60.dp)
+        assertEquals("380dp 标准宽下标题起点应统一为 16dp（无 40dp 独立头像列），实际 left=$wideTitleLeftDp", 16f, wideTitleLeftDp.value, 0.5f)
         composeRule.onNodeWithText("42/1280", useUnmergedTree = true).assertIsDisplayed()
     }
 
@@ -331,7 +331,7 @@ class ForumListBehaviorTest {
         val shortTitleText = shortTitleNode.config[SemanticsProperties.Text].joinToString("") { it.text }
         assertFalse("已取消列表「新」标签，短标题末尾不得附加「新」：$shortTitleText", shortTitleText.endsWith("新"))
         composeRule.onNodeWithText("新", useUnmergedTree = true).assertDoesNotExist()
-        composeRule.onNodeWithText("投票 · 手机 · long_author_1", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithText("long_author_1 · 投票 · 手机", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithText("09:05", useUnmergedTree = true).assertIsDisplayed()
 
         // 2. 超长 2 行截断标题 + isNew=true：不渲染「新」标签；作者名不因 Spacer 被腰斩
@@ -347,10 +347,48 @@ class ForumListBehaviorTest {
         authorNode.config[SemanticsActions.GetTextLayoutResult].action?.invoke(authorLayouts)
         assertFalse("去掉 Spacer(weight(1f)) 后，13 字符作者名在 274dp 窄中栏应完整显示不截断", authorLayouts.single().hasVisualOverflow)
 
-        // 3. 投票 + 同名分类「投票」去重，不出现「投票 · 投票」
+        // 3. 投票 + 同名分类「投票」去重，不出现「投票 · 投票」，顺序为「作者 · 投票」
         currentItem = dupPollItem
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("投票 · poll_host", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithText("poll_host · 投票", useUnmergedTree = true).assertIsDisplayed()
+
+        // 4. 普通帖顺序「作者 · 分类」
+        currentItem = shortNewItem.copy(
+            summary = shortNewItem.summary.copy(
+                tid = "804",
+                title = "普通帖顺序验证",
+                isSticky = false,
+                isNew = false,
+                isPoll = false,
+                typeName = "技术",
+                author = "linus_hi",
+            ),
+        )
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("linus_hi · 技术", useUnmergedTree = true).assertIsDisplayed()
+
+        // 5. 作者为空时不画头像，元信息文本左缘直接对齐标题起点 16dp
+        currentItem = shortNewItem.copy(
+            summary = shortNewItem.summary.copy(
+                tid = "805",
+                title = "匿名作者隐藏头像校验",
+                isSticky = false,
+                isNew = false,
+                isPoll = false,
+                typeName = "技术",
+                author = "   ",
+            ),
+        )
+        composeRule.waitForIdle()
+        val noAuthorTitleLeft = composeRule.onNodeWithText("匿名作者隐藏头像校验", useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.left
+        val noAuthorMetaLeft = composeRule.onNodeWithText("技术", useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.left
+        composeRule.onNodeWithText("?", useUnmergedTree = true).assertDoesNotExist()
+        assertEquals(
+            "作者为空时不画头像，元信息左缘应直接对齐标题左缘",
+            with(composeRule.density) { noAuthorTitleLeft.toDp().value },
+            with(composeRule.density) { noAuthorMetaLeft.toDp().value },
+            0.5f,
+        )
     }
 
     /** U5a 验收 4：回复数前 14dp 气泡图标 + 2dp 间距、无「·」且与时间间距 8dp、今日新帖空回复数不显示图标、窄栏 < 300dp 只显示回复数带图标无截断。 */
@@ -424,8 +462,8 @@ class ForumListBehaviorTest {
             return false
         }
 
-        // 1. 常规宽 411dp：有回复数 → 左侧 14dp 气泡图标 + 2dp 间距，无「·」文本节点，与时间间距 8dp，作者行仍保留「 · 」
-        composeRule.onNodeWithText("投票 · 讨论 · linus_hi", useUnmergedTree = true).assertIsDisplayed()
+        // 1. 常规宽 411dp：有回复数 → 左侧 14dp 气泡图标 + 2dp 间距，无「·」文本节点，与时间间距 8dp，作者行顺序为「作者 · 投票 · 分类」
+        composeRule.onNodeWithText("linus_hi · 投票 · 讨论", useUnmergedTree = true).assertIsDisplayed()
         assertEquals("回复数与时间之间不得存在「·」文本节点", 0, composeRule.onAllNodesWithText("·", useUnmergedTree = true).fetchSemanticsNodes().size)
         val countBounds = composeRule.onNodeWithText("42/1280", useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val timeBounds = composeRule.onNodeWithText("09:05", useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
@@ -542,15 +580,17 @@ class ForumListBehaviorTest {
         assertEquals("选中行上一行下方分隔线应隐藏", 0, aboveSelectedDelta)
         assertEquals("选中行自身下方分隔线应隐藏", 0, belowSelectedDelta)
 
-        // 普通行（row3-row4 交界）分隔线存在且左侧缩进 68dp（x=24dp 无分隔线，x=200dp 有分隔线）
+        // 普通行（row3-row4 交界）分隔线存在且所有宽度统一缩进 16dp（x=10dp 无分隔线，x=24dp/200dp 有分隔线）
         val normalSeamStart = (row3.bottom - 1).roundToInt()
         val normalSeamEnd = (row4.top + 1).roundToInt()
-        val normalBeforeIndent = maxDeltaAcrossBand(bmpWide, (24 * densityPx).roundToInt(), normalSeamStart, normalSeamEnd, surfaceBg)
+        val normalBeforeIndent = maxDeltaAcrossBand(bmpWide, (10 * densityPx).roundToInt(), normalSeamStart, normalSeamEnd, surfaceBg)
+        val normalJustAfterIndent = maxDeltaAcrossBand(bmpWide, (24 * densityPx).roundToInt(), normalSeamStart, normalSeamEnd, surfaceBg)
         val normalAfterIndent = maxDeltaAcrossBand(bmpWide, xDividerZone, normalSeamStart, normalSeamEnd, surfaceBg)
-        assertEquals("标准宽普通分隔线在 68dp 缩进左侧不得绘制", 0, normalBeforeIndent)
-        assertTrue("标准宽普通分隔线在 68dp 缩进右侧必须可见（delta=$normalAfterIndent）", normalAfterIndent >= 8)
+        assertEquals("标准宽普通分隔线在 16dp 缩进左侧不得绘制", 0, normalBeforeIndent)
+        assertTrue("标准宽普通分隔线在 16dp 缩进右侧(24dp)必须可见（delta=$normalJustAfterIndent）", normalJustAfterIndent >= 8)
+        assertTrue("标准宽普通分隔线在 16dp 缩进右侧(200dp)必须可见（delta=$normalAfterIndent）", normalAfterIndent >= 8)
 
-        // 切至紧凑宽 274dp（缩进 12dp）
+        // 切至紧凑宽 274dp（同样缩进 16dp）
         paneWidthDp = 274.dp
         composeRule.waitForIdle()
         val bmpCompact = composeRule.onRoot().captureToImage().asAndroidBitmap()
@@ -559,8 +599,9 @@ class ForumListBehaviorTest {
         val cSurfaceBg = bmpCompact.getPixel((2 * densityPx).roundToInt(), cRow3.center.y.roundToInt())
         val cSeamStart = (cRow3.bottom - 1).roundToInt()
         val cSeamEnd = (cRow4.top + 1).roundToInt()
-        assertEquals("紧凑宽普通分隔线在 12dp 缩进左侧不得绘制", 0, maxDeltaAcrossBand(bmpCompact, (4 * densityPx).roundToInt(), cSeamStart, cSeamEnd, cSurfaceBg))
-        assertTrue("紧凑宽普通分隔线在 12dp 缩进右侧必须可见", maxDeltaAcrossBand(bmpCompact, (100 * densityPx).roundToInt(), cSeamStart, cSeamEnd, cSurfaceBg) >= 8)
+        assertEquals("紧凑宽普通分隔线在 16dp 缩进左侧不得绘制", 0, maxDeltaAcrossBand(bmpCompact, (10 * densityPx).roundToInt(), cSeamStart, cSeamEnd, cSurfaceBg))
+        assertTrue("紧凑宽普通分隔线在 16dp 缩进右侧(24dp)必须可见", maxDeltaAcrossBand(bmpCompact, (24 * densityPx).roundToInt(), cSeamStart, cSeamEnd, cSurfaceBg) >= 8)
+        assertTrue("紧凑宽普通分隔线在 16dp 缩进右侧(100dp)必须可见", maxDeltaAcrossBand(bmpCompact, (100 * densityPx).roundToInt(), cSeamStart, cSeamEnd, cSurfaceBg) >= 8)
     }
 
     /** 验收 4：更多排序菜单读写 SettingsRepository，今日新帖下不展示排序菜单；发新帖/管理版块回调正常触发。 */

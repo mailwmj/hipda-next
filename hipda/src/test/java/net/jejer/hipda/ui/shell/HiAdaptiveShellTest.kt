@@ -883,6 +883,7 @@ class HiAdaptiveShellTest {
     fun sidebarModalDrawer_noLeftEdgeSwipe_locksFocus_closesOnBackEscapeAndModalAction() = withAnimatorDurationScale(1f) {
         var underlyingClicks by mutableIntStateOf(0)
         var manageForumsClicks by mutableIntStateOf(0)
+        var accountClicks by mutableIntStateOf(0)
         var lastSelectedEntry by mutableStateOf<ShellSidebarEntry?>(null)
         var hostBackDispatcher: OnBackPressedDispatcher? = null
         setContent {
@@ -892,6 +893,7 @@ class HiAdaptiveShellTest {
                     selected = ShellDestination.Forum,
                     onSelect = {},
                     onSelectSidebarEntry = { lastSelectedEntry = it },
+                    onAccountClick = { accountClicks++ },
                     onManageForumsClick = { manageForumsClicks++ },
                 ) { _, _ ->
                     Box(Modifier.fillMaxSize()) {
@@ -970,9 +972,9 @@ class HiAdaptiveShellTest {
         onNodeWithTag(HiShellTestTags.SidebarToggleButton).performClick()
         waitForIdle()
         onNodeWithTag(HiShellTestTags.SidebarModalDrawer).assertIsDisplayed()
-        onNodeWithTag(HiShellTestTags.SidebarAccountRow).assertDoesNotExist()
-        onNodeWithTag(HiShellTestTags.SidebarToggleButton).performClick()
+        onNodeWithTag(HiShellTestTags.SidebarAccountRow).assertIsDisplayed().performClick()
         waitForIdle()
+        assertEquals("240dp 浮层点击账号行应先关闭浮层再触发 onAccountClick", 1, accountClicks)
         onNodeWithTag(HiShellTestTags.SidebarModalDrawer).assertDoesNotExist()
         onNodeWithTag(HiShellTestTags.SidebarAccountRow).assertDoesNotExist()
         onNodeWithTag(HiShellTestTags.sidebarEntry(ShellSidebarEntry.Settings)).assertIsDisplayed().performClick()

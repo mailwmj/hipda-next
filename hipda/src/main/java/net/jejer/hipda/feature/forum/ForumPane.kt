@@ -168,7 +168,7 @@ fun ForumPane(
                 showChallenge -> Box(Modifier.fillMaxSize().padding(listContentPadding), Alignment.Center) {
                     ChallengeStatusView(uiState.challengeState, viewModel::retry, failure = uiState.challengeFailure, errorDetails = uiState.error?.details)
                 }
-                uiState.isLoading && uiState.items.isEmpty() -> ForumListSkeleton(compactRow, listContentPadding)
+                uiState.isLoading && uiState.items.isEmpty() -> ForumListSkeleton(listContentPadding)
                 uiState.error != null && uiState.items.isEmpty() -> Box(Modifier.fillMaxSize().padding(listContentPadding), Alignment.Center) {
                     uiState.error.let { err -> HiErrorState(stringResource(err.messageRes), details = err.displayDetails, action = err.toStateAction(viewModel::retry, onOpenLogin)) }
                 }
@@ -235,8 +235,7 @@ fun ForumPane(
                         modifier = Modifier.fillMaxSize(),
                         indicator = { PullToRefreshDefaults.Indicator(pullState, uiState.isRefreshing, Modifier.align(Alignment.TopCenter).padding(top = topBarExpandedHeight)) },
                     ) {
-                        val dividerStartIndent = if (compactRow) 16.dp else 68.dp
-                        val rowModifier = remember(compactRow) { if (compactRow) Modifier.padding(horizontal = 4.dp) else Modifier }
+                        val dividerStartIndent = 16.dp
                         LazyColumn(state = listState, modifier = Modifier.fillMaxSize().then(glassSourceModifier), contentPadding = listContentPadding) {
                             itemsIndexed(items = uiState.items, key = { _, item -> item.tid }) { index, item ->
                                 Column(Modifier.animateItem(HiMotion.effectsDefault(), HiMotion.spatialDefault(), HiMotion.exit(HiMotion.effectsDefault()))) {
@@ -249,7 +248,6 @@ fun ForumPane(
                                         selected = isSelected,
                                         compactLayout = compactRow,
                                         referenceDate = uiState.referenceDate,
-                                        modifier = rowModifier,
                                         onClick = { onOpenThread(navArgs) },
                                         onLongClick = { onOpenThread(navArgs.copy(openLastPage = true)) },
                                     )
@@ -316,21 +314,18 @@ fun ForumPane(
 }
 
 @Composable
-private fun ForumListSkeleton(compactLayout: Boolean, contentPadding: PaddingValues) {
+private fun ForumListSkeleton(contentPadding: PaddingValues) {
     Column(
         modifier = Modifier.fillMaxSize().padding(contentPadding).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         repeat(6) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
-                if (!compactLayout) HiSkeletonBlock(40.dp, 40.dp, HiShapeTokens.Full)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    HiSkeletonBlock(Dp.Unspecified, 18.dp, modifier = Modifier.fillMaxWidth(0.92f))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (compactLayout) HiSkeletonBlock(20.dp, 20.dp, HiShapeTokens.Full)
-                        HiSkeletonBlock(76.dp, 14.dp)
-                        HiSkeletonBlock(48.dp, 14.dp)
-                    }
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                HiSkeletonBlock(Dp.Unspecified, 18.dp, modifier = Modifier.fillMaxWidth(0.92f))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    HiSkeletonBlock(18.dp, 18.dp, HiShapeTokens.Full)
+                    HiSkeletonBlock(76.dp, 14.dp)
+                    HiSkeletonBlock(48.dp, 14.dp)
                 }
             }
         }
