@@ -72,10 +72,17 @@ fun resolveThreadTitleColor(colorScheme: ColorScheme, isVisited: Boolean, darkTh
 fun resolveThreadRowBackground(colorScheme: ColorScheme, selected: Boolean): Color =
     if (selected) colorScheme.secondaryContainer.copy(alpha = THREAD_ROW_SELECTED_ALPHA) else colorScheme.surface
 
-/** 论坛帖子列表项：去色块噪音、内联置顶图钉、作者全宽不截断、精简绝对时间与内缩圆角选中底。 */
+fun resolveThreadRowZebraBackground(
+    colorScheme: ColorScheme,
+    index: Int,
+    pureBlack: Boolean,
+): Color = if (!pureBlack && (index and 1) == 1) colorScheme.surfaceContainer else colorScheme.background
+
+/** 论坛帖子列表项：满宽斑马交替、内联置顶图钉、作者全宽不截断、精简绝对时间与内缩圆角选中底。 */
 @Composable
 fun ThreadListRow(
     item: ThreadListItem,
+    rowIndex: Int,
     selected: Boolean,
     compactLayout: Boolean,
     onClick: () -> Unit,
@@ -84,7 +91,9 @@ fun ThreadListRow(
     referenceDate: LocalDate? = null,
 ) {
     val cs = MaterialTheme.colorScheme
-    val darkTheme = HiTheme.state.darkTheme
+    val themeState = HiTheme.state
+    val darkTheme = themeState.darkTheme
+    val pureBlack = themeState.pureBlack
     val interaction = remember { MutableInteractionSource() }
     val haptics = LocalHapticFeedback.current
     val longClickLabel = if (onLongClick != null) stringResource(R.string.common_action_open_last_page) else null
@@ -127,12 +136,17 @@ fun ThreadListRow(
         if (referenceDate != null) formatThreadTime(rawTimeText, referenceDate, yesterdayLabel) else rawTimeText.trim()
     }
 
-    Box(modifier = modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp)) {
+    val rowBg = if (selected) cs.background else resolveThreadRowZebraBackground(cs, rowIndex, pureBlack)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(rowBg)
+            .then(if (selected) Modifier.padding(horizontal = 8.dp, vertical = 2.dp) else Modifier),
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(HiShapeTokens.Medium)
-                .background(if (selected) resolveThreadRowBackground(cs, true) else Color.Transparent)
+                .then(if (selected) Modifier.clip(HiShapeTokens.Medium).background(resolveThreadRowBackground(cs, true)) else Modifier)
                 .combinedClickable(
                     interactionSource = interaction,
                     indication = hiListItemPressIndication(),
@@ -140,7 +154,7 @@ fun ThreadListRow(
                     onLongClickLabel = longClickLabel,
                     onLongClick = onLongClick?.let { cb -> { haptics.performHapticFeedback(HapticFeedbackType.LongPress); cb() } },
                 )
-                .padding(horizontal = 8.dp, vertical = 10.dp),
+                .padding(horizontal = if (selected) 8.dp else 16.dp, vertical = if (selected) 10.dp else 12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Text(

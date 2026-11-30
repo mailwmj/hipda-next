@@ -4,10 +4,8 @@ import android.app.Application
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
@@ -131,14 +129,15 @@ class ThreadListRowU8Test {
                     CompositionLocalProvider(LocalHiImageLoader provides offlineLoader) {
                         Column(Modifier.background(MaterialTheme.colorScheme.surface)) {
                             Box(Modifier.width(380.dp).testTag("row_host_380_1")) {
-                                ThreadListRow(oneLineItem, selected = false, compactLayout = false, onClick = {}, referenceDate = refDate)
+                                ThreadListRow(oneLineItem, rowIndex = 0, selected = false, compactLayout = false, onClick = {}, referenceDate = refDate)
                             }
                             Box(Modifier.width(380.dp).testTag("row_host_380_2")) {
-                                ThreadListRow(twoLineItem, selected = false, compactLayout = false, onClick = {}, referenceDate = refDate)
+                                ThreadListRow(twoLineItem, rowIndex = 1, selected = false, compactLayout = false, onClick = {}, referenceDate = refDate)
                             }
                             Box(Modifier.width(274.dp).testTag("row_host_274_1")) {
                                 ThreadListRow(
                                     oneLineItem.copy(summary = oneLineItem.summary.copy(tid = "u8_1c", title = "紧凑单行标题对齐校验", author = "charlie_c")),
+                                    rowIndex = 0,
                                     selected = false,
                                     compactLayout = true,
                                     onClick = {},
@@ -148,6 +147,7 @@ class ThreadListRowU8Test {
                             Box(Modifier.width(274.dp).testTag("row_host_274_2")) {
                                 ThreadListRow(
                                     twoLineItem.copy(summary = twoLineItem.summary.copy(tid = "u8_2c", title = "紧凑双行较长帖子标题：验证所有宽度均在元信息行首放 18dp 头像", author = "delta_d")),
+                                    rowIndex = 1,
                                     selected = false,
                                     compactLayout = true,
                                     onClick = {},
@@ -181,7 +181,7 @@ class ThreadListRowU8Test {
                 ) {
                     HiTheme(themeMode = HiThemeMode.LIGHT, seed = HiColorPresets.Brand.toSeed()) {
                         Box(Modifier.width(380.dp).background(MaterialTheme.colorScheme.surface)) {
-                            ThreadListRow(oneLineItem, selected = false, compactLayout = false, onClick = {}, referenceDate = refDate)
+                            ThreadListRow(oneLineItem, rowIndex = 0, selected = false, compactLayout = false, onClick = {}, referenceDate = refDate)
                         }
                     }
                 }
@@ -273,12 +273,10 @@ class ThreadListRowU8Test {
                 HiTheme(themeMode = HiThemeMode.LIGHT, seed = HiColorPresets.Brand.toSeed()) {
                     CompositionLocalProvider(LocalHiImageLoader provides offlineLoader) {
                         val cs = MaterialTheme.colorScheme
-                        val dividerStart = 16.dp
                         Column(Modifier.width(width).background(cs.surface).padding(vertical = 4.dp)) {
-                            ThreadListRow(oneLineItem, selected = false, compactLayout = compactLayout, onClick = {}, referenceDate = refDate)
-                            HorizontalDivider(Modifier.fillMaxWidth().padding(start = dividerStart), thickness = 0.5.dp, color = cs.outlineVariant.copy(alpha = 0.6f))
-                            ThreadListRow(twoLineItem, selected = false, compactLayout = compactLayout, onClick = {}, referenceDate = refDate)
-                            ThreadListRow(selectedTwoLineItem, selected = true, compactLayout = compactLayout, onClick = {}, referenceDate = refDate)
+                            ThreadListRow(oneLineItem, rowIndex = 0, selected = false, compactLayout = compactLayout, onClick = {}, referenceDate = refDate)
+                            ThreadListRow(twoLineItem, rowIndex = 1, selected = false, compactLayout = compactLayout, onClick = {}, referenceDate = refDate)
+                            ThreadListRow(selectedTwoLineItem, rowIndex = 2, selected = true, compactLayout = compactLayout, onClick = {}, referenceDate = refDate)
                         }
                     }
                 }
