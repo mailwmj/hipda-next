@@ -10,11 +10,14 @@ import app.cash.turbine.test
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import net.jejer.hipda.ui.shell.SHELL_MIDDLE_PANE_DRAG_MIN_WIDTH_DP
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -90,7 +93,8 @@ class DataStorePaneWidthVerifyProbesTest {
     @Test
     fun widthPersistence_boundaryAndCorruptionFallback_andProcessRestartRecovery() = runBlocking {
         val file = settingsFile("restart.preferences_pb")
-        val scope1 = CoroutineScope(SupervisorJob())
+        val job1: Job = SupervisorJob()
+        val scope1 = CoroutineScope(job1)
         try {
             val ds1 = newDataStore(file, scope1)
             val repo1 = DataStoreSettingsRepository(ds1)
@@ -113,11 +117,12 @@ class DataStorePaneWidthVerifyProbesTest {
             assertEquals(300, rawAfterWrite[SettingsPreferenceKeys.PANE_MIDDLE_WIDTH_LANDSCAPE_DP])
             assertEquals(SHELL_MIDDLE_PANE_DRAG_MIN_WIDTH_DP, rawAfterWrite[SettingsPreferenceKeys.PANE_MIDDLE_WIDTH_PORTRAIT_DP])
         } finally {
-            scope1.cancel()
+            withContext(NonCancellable) { job1.cancelAndJoin() }
         }
 
         // 模拟磁盘损坏（直接写入 < 220 脏数据），重启新仓库应安全回退 null
-        val scope2 = CoroutineScope(SupervisorJob())
+        val job2: Job = SupervisorJob()
+        val scope2 = CoroutineScope(job2)
         try {
             val ds2 = newDataStore(file, scope2)
             val repo2 = DataStoreSettingsRepository(ds2)
@@ -136,7 +141,7 @@ class DataStorePaneWidthVerifyProbesTest {
             repo2.setPaneMiddleWidthLandscapeDp(null)
             assertFalse(ds2.data.first().contains(SettingsPreferenceKeys.PANE_MIDDLE_WIDTH_LANDSCAPE_DP))
         } finally {
-            scope2.cancel()
+            withContext(NonCancellable) { job2.cancelAndJoin() }
         }
     }
 
