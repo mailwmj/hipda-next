@@ -84,6 +84,7 @@ import net.jejer.hipda.parser.common.PromptCounts
 import net.jejer.hipda.parser.search.SearchPage
 import net.jejer.hipda.parser.threadlist.ThreadSummary
 import net.jejer.hipda.ui.designsystem.HiColorPresets
+import net.jejer.hipda.ui.designsystem.HiLightBackground
 import net.jejer.hipda.ui.designsystem.HiTheme
 import net.jejer.hipda.ui.designsystem.HiThemeMode
 import net.jejer.hipda.ui.designsystem.glass.GlassRenderTier
@@ -114,7 +115,8 @@ class ForumListBehaviorTest {
     val composeRule = createComposeRule()
 
     /**
-     * 验收 4（V-C1）& U25 验收 1：全 20 套主题预设 × 浅色 / 深色 / OLED 纯黑 × 3 种行底色
+     * 验收 4（V-C1）& U25 验收 1（含 U21 四档护眼背景联动）：全 20 套主题预设 ×
+     * （浅色标准 / 纯白 / 暖纸 / 淡绿 + 深色 + OLED 纯黑 = 120 套配色）× 3 种行底色
      *（偶行 background、奇行 surfaceContainer、选中底 resolveThreadRowBackground(scheme, true)）下，
      * 全部行内前景角色（未读标题、已读灰标题、置顶内联图钉、元信息与摘要、计数气泡与历史删除图标）对比度均 >= 4.5:1，
      * 且深色与纯黑下 background 与 surfaceContainer 上的已读标题对比度显著低于未读以保证清晰视觉区分。
@@ -122,12 +124,21 @@ class ForumListBehaviorTest {
     @Test
     fun vc1ContrastCalibration_all20PresetsLightDarkOled_meetWcag4_5AndClearDarkSeparation() {
         assertEquals(20, HiColorPresets.ALL.size)
+        assertEquals(4, HiLightBackground.entries.size)
+        var checkedSchemes = 0
         HiColorPresets.ALL.forEach { preset ->
-            listOf(
-                Triple("light", hiColorSchemeFromSeed(preset.color, darkTheme = false, pureBlack = false), false),
+            val sixModes = HiLightBackground.entries.map { lightBg ->
+                Triple(
+                    "light/${lightBg.name}",
+                    hiColorSchemeFromSeed(preset.color, darkTheme = false, pureBlack = false, lightBackground = lightBg),
+                    false,
+                )
+            } + listOf(
                 Triple("dark", hiColorSchemeFromSeed(preset.color, darkTheme = true, pureBlack = false), true),
                 Triple("pureBlack", hiColorSchemeFromSeed(preset.color, darkTheme = true, pureBlack = true), true),
-            ).forEach { (mode, scheme, darkTheme) ->
+            )
+            sixModes.forEach { (mode, scheme, darkTheme) ->
+                checkedSchemes += 1
                 val unreadColor = resolveThreadTitleColor(scheme, isVisited = false, darkTheme = darkTheme)
                 val readColor = resolveThreadTitleColor(scheme, isVisited = true, darkTheme = darkTheme)
                 val foregroundRoles = listOf(
@@ -166,6 +177,7 @@ class ForumListBehaviorTest {
                 }
             }
         }
+        assertEquals("必须覆盖 20 预设 × (4 浅色档 + 深色 + 纯黑) = 120 套配色", 120, checkedSchemes)
     }
 
     /** 验收 4：荧光笔峰值 alpha 严守 HiGlassTokens 上限、严禁 #FFB003、叠在 TopBar 玻璃上对 onSurface 对比度 >= 4.5:1。 */

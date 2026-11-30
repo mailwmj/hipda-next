@@ -79,6 +79,7 @@ import net.jejer.hipda.parser.simplelist.MyThreadsPage
 import net.jejer.hipda.parser.threadlist.ThreadSummary
 import net.jejer.hipda.testing.withAnimatorDurationScale
 import net.jejer.hipda.ui.designsystem.HiColorPresets
+import net.jejer.hipda.ui.designsystem.HiLightBackground
 import net.jejer.hipda.ui.designsystem.HiTheme
 import net.jejer.hipda.ui.designsystem.HiThemeMode
 import net.jejer.hipda.ui.designsystem.hiColorSchemeFromSeed
@@ -107,11 +108,17 @@ class ThreadListZebraTest {
     @Test
     fun resolveThreadRowZebraBackground_alternatesEvenOddAndDisablesOnPureBlack() {
         HiColorPresets.ALL.forEach { preset ->
-            listOf(
-                Triple("light", hiColorSchemeFromSeed(preset.color, darkTheme = false, pureBlack = false), false),
+            val sixModes = HiLightBackground.entries.map { lightBg ->
+                Triple(
+                    "light/${lightBg.name}",
+                    hiColorSchemeFromSeed(preset.color, darkTheme = false, pureBlack = false, lightBackground = lightBg),
+                    false,
+                )
+            } + listOf(
                 Triple("dark", hiColorSchemeFromSeed(preset.color, darkTheme = true, pureBlack = false), false),
                 Triple("pureBlack", hiColorSchemeFromSeed(preset.color, darkTheme = true, pureBlack = true), true),
-            ).forEach { (mode, scheme, isPureBlack) ->
+            )
+            sixModes.forEach { (mode, scheme, isPureBlack) ->
                 assertEquals("${preset.id}/$mode 偶行(0)应为 background", scheme.background, resolveThreadRowZebraBackground(scheme, 0, isPureBlack))
                 assertEquals("${preset.id}/$mode 偶行(2)应为 background", scheme.background, resolveThreadRowZebraBackground(scheme, 2, isPureBlack))
                 if (isPureBlack) {
