@@ -27,6 +27,7 @@ internal object SettingsPreferenceKeys {
     // 外观与阅读
     val THEME_MODE = stringPreferencesKey("theme_mode")
     val PURE_BLACK = booleanPreferencesKey("pure_black")
+    val LIGHT_BACKGROUND = stringPreferencesKey("light_background")
     val THEME_SEED = stringPreferencesKey("theme_seed")
     val FONT_STEP = intPreferencesKey("font_step")
     val LINE_SPACING = stringPreferencesKey("line_spacing")
@@ -76,6 +77,9 @@ class DataStoreSettingsRepository(
 
     override suspend fun setPureBlack(enabled: Boolean) =
         setPreference(SettingsPreferenceKeys.PURE_BLACK, enabled)
+
+    override suspend fun setLightBackground(background: LightBackground) =
+        setPreference(SettingsPreferenceKeys.LIGHT_BACKGROUND, background.name)
 
     override suspend fun setThemeSeed(themeSeed: String) =
         setPreference(SettingsPreferenceKeys.THEME_SEED, sanitizeThemeSeed(themeSeed))
@@ -152,6 +156,11 @@ class DataStoreSettingsRepository(
             default = ThemeMode.SYSTEM,
         ),
         pureBlack = prefs.safeBoolean(SettingsPreferenceKeys.PURE_BLACK) ?: false,
+        lightBackground = parseEnumOrDefault(
+            raw = prefs.safeString(SettingsPreferenceKeys.LIGHT_BACKGROUND),
+            entries = LightBackground.entries,
+            default = LightBackground.STANDARD,
+        ),
         themeSeed = sanitizeThemeSeed(prefs.safeString(SettingsPreferenceKeys.THEME_SEED)),
         fontStep = clampFontStep(
             prefs.safeInt(SettingsPreferenceKeys.FONT_STEP) ?: AppSettings.DEFAULT_FONT_STEP,

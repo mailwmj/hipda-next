@@ -113,6 +113,7 @@ fun HiTheme(
     lineHeightPreset: HiLineHeightPreset = HiLineHeightPreset.DEFAULT,
     glassStyle: HiGlassStyle = HiGlassStyle.Navigation,
     motionDurationScale: MotionDurationScale? = null,
+    lightBackground: HiLightBackground = HiLightBackground.STANDARD,
     content: @Composable () -> Unit,
 ) {
     val darkTheme = when (themeMode) {
@@ -123,12 +124,16 @@ fun HiTheme(
     val colorScheme: ColorScheme = if (seed is HiThemeSeed.Wallpaper && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         val context = LocalContext.current
         val configuration = LocalConfiguration.current
-        remember(darkTheme, pureBlack, context, configuration) {
+        remember(darkTheme, pureBlack, lightBackground, context, configuration) {
             val base = if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-            if (darkTheme && pureBlack) base.toPureBlack() else base
+            when {
+                darkTheme && pureBlack -> base.toPureBlack()
+                !darkTheme && lightBackground != HiLightBackground.STANDARD -> base.toLightBackground(lightBackground)
+                else -> base
+            }
         }
     } else {
-        remember(seed, darkTheme, pureBlack) {
+        remember(seed, darkTheme, pureBlack, lightBackground) {
             val resolvedSeed = when (seed) {
                 HiThemeSeed.Wallpaper -> HiColorPresets.Brand.color
                 is HiThemeSeed.ColorSeed -> seed.color
@@ -137,6 +142,7 @@ fun HiTheme(
                 seedColor = resolvedSeed,
                 darkTheme = darkTheme,
                 pureBlack = pureBlack,
+                lightBackground = lightBackground,
             )
         }
     }

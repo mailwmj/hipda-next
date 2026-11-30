@@ -19,6 +19,14 @@ enum class HiThemeMode {
     DARK,
 }
 
+/** 浅色模式护眼背景档位，仅重映射浅色中性表面色阶（product-design.md §5、§7.10）。 */
+enum class HiLightBackground {
+    STANDARD,
+    PURE_WHITE,
+    WARM_PAPER,
+    PALE_GREEN,
+}
+
 /** 主题配色种子：Android 12+ 默认跟随壁纸，或使用预设/自定义种子色。 */
 @Immutable
 sealed interface HiThemeSeed {
@@ -113,6 +121,7 @@ fun hiColorSchemeFromSeed(
     seedColor: Color,
     darkTheme: Boolean,
     pureBlack: Boolean = false,
+    lightBackground: HiLightBackground = HiLightBackground.STANDARD,
 ): ColorScheme {
     val (_, seedChroma, seedHue) = seedColor.toOklch()
     val isAchromatic = seedChroma < 0.015f
@@ -209,7 +218,11 @@ fun hiColorSchemeFromSeed(
         )
     }
 
-    return if (darkTheme && pureBlack) base.toPureBlack() else base
+    return when {
+        darkTheme && pureBlack -> base.toPureBlack()
+        !darkTheme && lightBackground != HiLightBackground.STANDARD -> base.toLightBackground(lightBackground)
+        else -> base
+    }
 }
 
 /** 将任意深色 [ColorScheme]（含动态壁纸取色）映射为 OLED 纯黑表面层次。 */
@@ -227,6 +240,62 @@ fun ColorScheme.toPureBlack(): ColorScheme = copy(
     outlineVariant = outlineVariant.atOklchTone(20f),
     scrim = Color.Black,
 )
+
+/**
+ * 将任意浅色 [ColorScheme]（含动态壁纸取色）的中性表面色阶重映射为指定护眼背景档位，
+ * 保留主题种子强调色与全部前景角色不变（product-design.md §5）。
+ */
+fun ColorScheme.toLightBackground(background: HiLightBackground): ColorScheme = when (background) {
+    HiLightBackground.STANDARD -> this
+    HiLightBackground.PURE_WHITE -> {
+        val highest = oklchTone(90f, 0f, 0f)
+        copy(
+            background = Color.White,
+            surface = Color.White,
+            surfaceBright = Color.White,
+            surfaceDim = oklchTone(87f, 0f, 0f),
+            surfaceContainerLowest = Color.White,
+            surfaceContainerLow = oklchTone(96f, 0f, 0f),
+            surfaceContainer = oklchTone(94f, 0f, 0f),
+            surfaceContainerHigh = oklchTone(92f, 0f, 0f),
+            surfaceContainerHighest = highest,
+            surfaceVariant = highest,
+            outlineVariant = oklchTone(80f, 0f, 0f),
+        )
+    }
+    HiLightBackground.WARM_PAPER -> remapTintedLightSurfaces(
+        hueDegrees = 85f,
+        neutralChroma = 0.018f,
+        variantChroma = 0.022f,
+    )
+    HiLightBackground.PALE_GREEN -> remapTintedLightSurfaces(
+        hueDegrees = 145f,
+        neutralChroma = 0.018f,
+        variantChroma = 0.022f,
+    )
+}
+
+private fun ColorScheme.remapTintedLightSurfaces(
+    hueDegrees: Float,
+    neutralChroma: Float,
+    variantChroma: Float,
+): ColorScheme {
+    val base = oklchTone(95f, neutralChroma, hueDegrees)
+    val dim = oklchTone(87f, neutralChroma, hueDegrees)
+    return copy(
+        background = base,
+        surface = base,
+        surfaceBright = base,
+        surfaceDim = dim,
+        surfaceContainerLowest = oklchTone(97f, neutralChroma, hueDegrees),
+        surfaceContainerLow = oklchTone(93f, neutralChroma, hueDegrees),
+        surfaceContainer = oklchTone(91f, neutralChroma, hueDegrees),
+        surfaceContainerHigh = oklchTone(89f, neutralChroma, hueDegrees),
+        surfaceContainerHighest = dim,
+        surfaceVariant = oklchTone(88f, variantChroma, hueDegrees),
+        outlineVariant = oklchTone(79f, variantChroma, hueDegrees),
+    )
+}
 
 private fun Color.atOklchTone(tone: Float): Color {
     val (_, c, h) = toOklch()

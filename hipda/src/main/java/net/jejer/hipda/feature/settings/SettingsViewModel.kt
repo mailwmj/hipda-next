@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import net.jejer.hipda.data.settings.AppSettings
+import net.jejer.hipda.data.settings.LightBackground
 import net.jejer.hipda.data.settings.LineSpacing
 import net.jejer.hipda.data.settings.SettingsRepository
 import net.jejer.hipda.data.settings.ThemeMode
@@ -43,6 +44,7 @@ class SettingsViewModel(
 
     fun setThemeMode(mode: ThemeMode) = persist { settingsRepository.setThemeMode(mode) }
     fun setPureBlack(enabled: Boolean) = persist { settingsRepository.setPureBlack(enabled) }
+    fun setLightBackground(background: LightBackground) = persist { settingsRepository.setLightBackground(background) }
     fun setThemeSeed(seed: String) = persist { settingsRepository.setThemeSeed(seed) }
     fun setFontStep(step: Int) = persist { settingsRepository.setFontStep(step) }
     fun setLineSpacing(spacing: LineSpacing) = persist { settingsRepository.setLineSpacing(spacing) }

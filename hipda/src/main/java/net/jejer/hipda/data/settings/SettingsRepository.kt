@@ -16,6 +16,7 @@ interface SettingsRepository {
     // 外观与阅读
     suspend fun setThemeMode(themeMode: ThemeMode)
     suspend fun setPureBlack(enabled: Boolean)
+    suspend fun setLightBackground(background: LightBackground)
     suspend fun setThemeSeed(themeSeed: String)
     suspend fun setFontStep(step: Int)
     suspend fun setLineSpacing(lineSpacing: LineSpacing)

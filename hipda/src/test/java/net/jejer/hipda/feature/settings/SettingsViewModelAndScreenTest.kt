@@ -4,10 +4,15 @@ import android.Manifest
 import android.app.Application
 import android.content.ClipboardManager
 import android.content.Intent
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
@@ -15,6 +20,7 @@ import androidx.compose.runtime.saveable.SaveableStateRegistry
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -24,16 +30,16 @@ import dagger.Module
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.update
 import net.jejer.hipda.data.settings.*
 import net.jejer.hipda.di.SettingsProfileUiModule
 import net.jejer.hipda.feature.common.*
 import net.jejer.hipda.service.NotificationScheduler
 import net.jejer.hipda.testing.withAnimatorDurationScale
 import net.jejer.hipda.ui.designsystem.HiColorPresets
+import net.jejer.hipda.ui.designsystem.HiLightBackground
 import net.jejer.hipda.ui.designsystem.HiTheme
+import net.jejer.hipda.ui.designsystem.assertColorSchemeEquals
+import net.jejer.hipda.ui.designsystem.hiColorSchemeFromSeed
 import net.jejer.hipda.ui.designsystem.feedback.HiSnackbarHost
 import net.jejer.hipda.ui.designsystem.glass.assertGlassSurfaceCountAtMost
 import org.junit.Assert.*
@@ -67,7 +73,14 @@ class SettingsViewModelAndScreenTest {
         setContent {
             val uiState by vm.uiState.collectAsStateWithLifecycle()
             val cfg = HiThemeSettingsAdapter.toThemeConfig(uiState.settings)
-            HiTheme(cfg.themeMode, cfg.pureBlack, cfg.seed, cfg.fontSizeStep, cfg.lineHeightPreset) {
+            HiTheme(
+                cfg.themeMode,
+                cfg.pureBlack,
+                cfg.seed,
+                cfg.fontSizeStep,
+                cfg.lineHeightPreset,
+                lightBackground = cfg.lightBackground,
+            ) {
                 val token = remember { Any() }
                 rememberedToken = token
                 DisposableEffect(Unit) { onDispose { disposeCount++ } }
@@ -98,19 +111,19 @@ class SettingsViewModelAndScreenTest {
         waitForIdle()
         assertTrue(repo.state.value.pureBlack)
 
-        onNodeWithContentDescription(HiColorPresets.Red.label).performClick()
+        onNodeWithContentDescription(HiColorPresets.Red.label).performScrollTo().performClick()
         waitForIdle()
         assertEquals(HiColorPresets.Red.id, repo.state.value.themeSeed)
 
-        onNodeWithText("跟随壁纸").assertIsDisplayed().performClick()
+        onNodeWithText("跟随壁纸").performScrollTo().assertIsDisplayed().performClick()
         waitForIdle()
         assertEquals(AppSettings.THEME_SEED_WALLPAPER, repo.state.value.themeSeed)
 
-        onNodeWithText("跟随壁纸").performClick()
+        onNodeWithText("跟随壁纸").performScrollTo().performClick()
         waitForIdle()
         assertEquals(HiColorPresets.Brand.id, repo.state.value.themeSeed)
 
-        onNodeWithText("18").performClick()
+        onNodeWithText("18").performScrollTo().performClick()
         waitForIdle()
         assertEquals(4, repo.state.value.fontStep)
 
@@ -124,6 +137,107 @@ class SettingsViewModelAndScreenTest {
         assertSame(initialToken, rememberedToken)
         assertEquals(0, disposeCount)
     }
+
+    @Test
+    fun lightBackgroundSegmentedControl_persistsUpdatesColorSchemeWithoutRecreatingPreservingScrollAndFocus() =
+        withAnimatorDurationScale(0f) {
+            val repo = FakeSettingsRepository(
+                AppSettings(
+                    themeMode = ThemeMode.LIGHT,
+                    themeSeed = HiColorPresets.Brand.id,
+                ),
+            )
+            val vm = SettingsViewModel(repo, RecordingNotificationScheduler(), FakeCacheManager(), SettingsErrorLogStore { "" })
+            var disposeCount = 0
+            var rememberedToken: Any? = null
+            var observedScheme: ColorScheme? = null
+            val focusRequester = FocusRequester()
+            var anchorFocused = false
+
+            setContent {
+                val uiState by vm.uiState.collectAsStateWithLifecycle()
+                val cfg = HiThemeSettingsAdapter.toThemeConfig(uiState.settings)
+                HiTheme(
+                    cfg.themeMode,
+                    cfg.pureBlack,
+                    cfg.seed,
+                    cfg.fontSizeStep,
+                    cfg.lineHeightPreset,
+                    lightBackground = cfg.lightBackground,
+                ) {
+                    val token = remember { Any() }
+                    rememberedToken = token
+                    val cs = MaterialTheme.colorScheme
+                    SideEffect { observedScheme = cs }
+                    DisposableEffect(Unit) { onDispose { disposeCount++ } }
+                    Column(Modifier.fillMaxSize()) {
+                        Box(
+                            Modifier
+                                .size(1.dp)
+                                .focusRequester(focusRequester)
+                                .onFocusChanged { anchorFocused = it.isFocused }
+                                .focusable(),
+                        )
+                        SettingsDetailPane(
+                            group = SettingsGroup.Appearance,
+                            viewModel = vm,
+                            onOpenSystemNotificationSettings = { true },
+                            showBack = true,
+                            onBack = {},
+                            onOpenThread = {},
+                            blacklistContent = { _, _ -> },
+                            contentPadding = PaddingValues(0.dp),
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+            waitForIdle()
+            val initialToken = requireNotNull(rememberedToken)
+
+            // 向下微滚一点并建立焦点，验证四档切换不重置滚动位置与焦点、不重建页面
+            onNodeWithText("护眼背景").assertIsDisplayed()
+            val topBefore = onNodeWithText("护眼背景").fetchSemanticsNode().boundsInRoot.top
+            runOnIdle { focusRequester.requestFocus() }
+            waitForIdle()
+            assertTrue("切换前焦点锚点应处于聚焦态", anchorFocused)
+
+            val steps = listOf(
+                Triple("纯白", LightBackground.PURE_WHITE, HiLightBackground.PURE_WHITE),
+                Triple("暖纸", LightBackground.WARM_PAPER, HiLightBackground.WARM_PAPER),
+                Triple("淡绿", LightBackground.PALE_GREEN, HiLightBackground.PALE_GREEN),
+                Triple("标准", LightBackground.STANDARD, HiLightBackground.STANDARD),
+            )
+            steps.forEach { (label, expectedSetting, expectedThemeBg) ->
+                if (label == "标准") {
+                    // 护眼背景位于行距之前，取首项精准命中护眼背景分段条中的「标准」
+                    onAllNodesWithText("标准").onFirst().performClick()
+                } else {
+                    onNodeWithText(label).performClick()
+                }
+                waitForIdle()
+                assertEquals("点击「$label」必须写入仓库", expectedSetting, repo.state.value.lightBackground)
+                val expectedScheme = hiColorSchemeFromSeed(
+                    seedColor = HiColorPresets.Brand.color,
+                    darkTheme = false,
+                    lightBackground = expectedThemeBg,
+                )
+                assertColorSchemeEquals(
+                    "点击「$label」后 MaterialTheme.colorScheme 应实时生效",
+                    expectedScheme,
+                    requireNotNull(observedScheme),
+                )
+                assertSame("点击「$label」不得重建组合树", initialToken, rememberedToken)
+                assertEquals("点击「$label」不得触发 onDispose", 0, disposeCount)
+                assertEquals(
+                    "点击「$label」不得改变设置列表滚动位置",
+                    topBefore,
+                    onNodeWithText("护眼背景").fetchSemanticsNode().boundsInRoot.top,
+                    1f,
+                )
+                assertTrue("点击「$label」不得丢失焦点", anchorFocused)
+            }
+        }
 
     @Test
     fun forumNotificationNetworkAndAboutGroups_interactValidateAndSanitizeViewCopyShare() = withAnimatorDurationScale(0f) {
@@ -416,31 +530,7 @@ class SettingsViewModelAndScreenTest {
         assertEquals(SettingsProfilePaneRenderer::class.java, bindMethod.returnType)
     }
 
-    private class InMemorySettingsRepository(initial: AppSettings = AppSettings()) : SettingsRepository {
-        val state = MutableStateFlow(initial)
-        override val settings: Flow<AppSettings> = state
-        override suspend fun setThemeMode(themeMode: ThemeMode) = state.update { it.copy(themeMode = themeMode) }
-        override suspend fun setPureBlack(enabled: Boolean) = state.update { it.copy(pureBlack = enabled) }
-        override suspend fun setThemeSeed(themeSeed: String) = state.update { it.copy(themeSeed = themeSeed) }
-        override suspend fun setFontStep(step: Int) = state.update { it.copy(fontStep = step) }
-        override suspend fun setLineSpacing(lineSpacing: LineSpacing) = state.update { it.copy(lineSpacing = lineSpacing) }
-        override suspend fun setFollowedForums(forumIds: List<Int>) = state.update { it.copy(followedForums = forumIds) }
-        override suspend fun setShowStickyThreads(show: Boolean) = state.update { it.copy(showStickyThreads = show) }
-        override suspend fun setSortByPostTime(fid: Int, sortByPostTime: Boolean) = state.update { it.copy(sortByPostTime = it.sortByPostTime + (fid to sortByPostTime)) }
-        override suspend fun setTailEnabled(enabled: Boolean) = state.update { it.copy(tailEnabled = enabled) }
-        override suspend fun setTailText(text: String) = state.update { it.copy(tailText = text) }
-        override suspend fun setTailUrl(url: String) = state.update { it.copy(tailUrl = url) }
-        override suspend fun setNotificationsEnabled(enabled: Boolean) = state.update { it.copy(notificationsEnabled = enabled) }
-        override suspend fun setSilentModeEnabled(enabled: Boolean) = state.update { it.copy(silentModeEnabled = enabled) }
-        override suspend fun setSilentBeginMinutes(minutes: Int) = state.update { it.copy(silentBeginMinutes = minutes) }
-        override suspend fun setSilentEndMinutes(minutes: Int) = state.update { it.copy(silentEndMinutes = minutes) }
-        override suspend fun setForumServer(server: String) = state.update { it.copy(forumServer = server) }
-        override suspend fun setImageCacheLimitMb(limitMb: Int) = state.update { it.copy(imageCacheLimitMb = limitMb) }
-        override suspend fun setPaneSplitPortrait(split: PaneSplit) = state.update { it.copy(paneSplitPortrait = split) }
-        override suspend fun setPaneSplitLandscape(split: PaneSplit) = state.update { it.copy(paneSplitLandscape = split) }
-        override suspend fun setSidebarCollapsedPortrait(collapsed: Boolean) = state.update { it.copy(sidebarCollapsedPortrait = collapsed) }
-        override suspend fun setSidebarCollapsedLandscape(collapsed: Boolean) = state.update { it.copy(sidebarCollapsedLandscape = collapsed) }
-    }
+    private class InMemorySettingsRepository(initial: AppSettings = AppSettings()) : FakeSettingsRepository(initial)
 
     private class RecordingNotificationScheduler : NotificationScheduler {
         val syncedValues = mutableListOf<Boolean>()

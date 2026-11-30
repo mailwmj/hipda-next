@@ -695,31 +695,7 @@ class ForumTopBarScrollTest {
             override suspend fun resolveForumLink(rawInput: String): ResolvedForumLink? = null
         }
         val settingsFlow = MutableStateFlow(AppSettings())
-        val settingsRepo = object : SettingsRepository {
-            override val settings: Flow<AppSettings> = settingsFlow
-            override suspend fun setThemeMode(themeMode: ThemeMode) = Unit
-            override suspend fun setPureBlack(enabled: Boolean) = Unit
-            override suspend fun setThemeSeed(themeSeed: String) = Unit
-            override suspend fun setFontStep(step: Int) = Unit
-            override suspend fun setLineSpacing(lineSpacing: LineSpacing) = Unit
-            override suspend fun setFollowedForums(forumIds: List<Int>) = Unit
-            override suspend fun setShowStickyThreads(show: Boolean) = Unit
-            override suspend fun setSortByPostTime(fid: Int, sortByPostTime: Boolean) =
-                settingsFlow.update { it.copy(sortByPostTime = it.sortByPostTime + (fid to sortByPostTime)) }
-            override suspend fun setTailEnabled(enabled: Boolean) = Unit
-            override suspend fun setTailText(text: String) = Unit
-            override suspend fun setTailUrl(url: String) = Unit
-            override suspend fun setNotificationsEnabled(enabled: Boolean) = Unit
-            override suspend fun setSilentModeEnabled(enabled: Boolean) = Unit
-            override suspend fun setSilentBeginMinutes(minutes: Int) = Unit
-            override suspend fun setSilentEndMinutes(minutes: Int) = Unit
-            override suspend fun setForumServer(server: String) = Unit
-            override suspend fun setImageCacheLimitMb(limitMb: Int) = Unit
-            override suspend fun setPaneSplitPortrait(split: PaneSplit) = Unit
-            override suspend fun setPaneSplitLandscape(split: PaneSplit) = Unit
-            override suspend fun setSidebarCollapsedPortrait(collapsed: Boolean) = Unit
-            override suspend fun setSidebarCollapsedLandscape(collapsed: Boolean) = Unit
-        }
+        val settingsRepo = net.jejer.hipda.data.settings.FakeSettingsRepository(settingsFlow)
         val account = SavedAccount("42", "HiUser", "0".repeat(32), lastLoginAt = 1L)
         val authRepo = object : AuthRepository {
             override val currentAccount: StateFlow<SavedAccount?> = MutableStateFlow(account).asStateFlow()
