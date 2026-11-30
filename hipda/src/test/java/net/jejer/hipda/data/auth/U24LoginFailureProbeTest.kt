@@ -276,7 +276,14 @@ class U24LoginFailureProbeTest {
                 if (stage != Stage.Form) forum.server.enqueue(u24Html(U24_FORM, headers = headerCookies))
                 if (stage == Stage.Verify) forum.server.enqueue(u24Html(U24_SUCCESS_XML))
 
-                val html = "<div class=alert_error>站点提示 ${echo.text} 已拒绝</div>"
+                // A GET alert can expose a known token via a link without supplying a usable login form.
+                val hasFormhashLink = stage == Stage.Form && echo.token == U24_FORMHASH && echo.text == echo.token
+                val tokenLink = if (hasFormhashLink) {
+                    """ <a href="logging.php?action=logout&amp;formhash=$U24_FORMHASH">返回</a>"""
+                } else {
+                    ""
+                }
+                val html = "<div class=alert_error>站点提示 ${echo.text} 已拒绝$tokenLink</div>"
                 val response = if (disconnect) {
                     MockResponse.Builder().addHeader("Content-Type", "text/html; charset=GBK")
                         .body(Buffer().write(html.repeat(12_000).toByteArray(U24_GBK)))
@@ -309,6 +316,12 @@ class U24LoginFailureProbeTest {
                     "UI details" to error.details.orEmpty(),
                 )
                 assertTrue(surfaces.getValue("settings").contains("reason=$logReason"))
+                if (hasFormhashLink) {
+                    surfaces.forEach { (surface, value) ->
+                        assertTrue("$surface must retain the alert with its formhash redacted",
+                            value.contains("站点提示 [REDACTED] 已拒绝"))
+                    }
+                }
                 val checked = if (cases.size == 1) cases + echoes else listOf(echo)
                 for ((surface, value) in surfaces) {
                     for (candidate in checked) {
