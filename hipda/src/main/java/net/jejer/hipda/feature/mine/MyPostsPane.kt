@@ -72,7 +72,7 @@ fun MyPostsPane(
             stringResource(if (isThreads) R.string.mine_empty_my_threads else R.string.mine_empty_my_replies),
             activeListState, contentPadding, MyPostRow::key, { viewModel.refresh(activeTab) },
             { viewModel.loadMore(activeTab) }, { viewModel.retry(activeTab, it) }, onOpenLogin, Modifier.weight(1f), uiState.isSignedIn,
-        ) { item ->
+        ) { item, _ ->
             val navArgs = ThreadNavArgs(item.tid, item.title, forumName = item.forumName, targetPid = item.pid)
             MineThreadRow(
                 title = item.title,

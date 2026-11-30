@@ -91,7 +91,7 @@ internal fun FavoritesScreenContent(
             activeListState, contentPadding, { "${uiState.selectedKind.name}:${it.tid}" },
             { vm?.refresh(uiState.selectedKind) }, { vm?.loadMore(uiState.selectedKind) },
             { vm?.retry(uiState.selectedKind, it) }, onOpenLogin, Modifier.weight(1f), uiState.isSignedIn,
-        ) { item ->
+        ) { item, _ ->
             var menuExpanded by remember(uiState.selectedKind, item.tid) { mutableStateOf(false) }
             val navArgs = ThreadNavArgs(item.tid, item.title, forumName = item.forumName)
             Box(Modifier.fillMaxWidth()) {

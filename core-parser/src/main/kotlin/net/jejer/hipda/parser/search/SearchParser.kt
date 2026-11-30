@@ -1,6 +1,7 @@
 package net.jejer.hipda.parser.search
 
 import net.jejer.hipda.parser.common.DiscuzCommonParser
+import net.jejer.hipda.parser.common.DiscuzStyleParser
 import net.jejer.hipda.parser.common.DiscuzTextDecoder
 import net.jejer.hipda.parser.common.DiscuzUrlHelper
 import net.jejer.hipda.parser.common.firstMatch
@@ -38,6 +39,9 @@ object SearchParser {
 
                 val tid = DiscuzUrlHelper.extractQueryParam(titleLink.attr("href"), "tid")
                 val title = DiscuzTextDecoder.decodeDoubleEscapedEntities(titleLink.text())
+                val titleStyle = titleLink.attr("style")
+                val titleColor = DiscuzStyleParser.extractStyleColor(titleStyle)
+                val isTitleBold = DiscuzStyleParser.isStyleBold(titleStyle)
                 val author = authorLink.text()
                 val authorUid = DiscuzUrlHelper.extractQueryParam(authorLink.attr("href"), "uid")
                 val avatarUrl = DiscuzUrlHelper.avatarUrlForUid(authorUid, avatarBaseUrl)
@@ -55,6 +59,8 @@ object SearchParser {
                         avatarUrl = avatarUrl,
                         time = time,
                         forumName = forumName,
+                        titleColor = titleColor,
+                        isTitleBold = isTitleBold,
                     ),
                 )
             }
@@ -101,6 +107,7 @@ object SearchParser {
                 val authorUid = authorLink?.let { DiscuzUrlHelper.extractQueryParam(it.attr("href"), "uid") }
                 val avatarUrl = DiscuzUrlHelper.avatarUrlForUid(authorUid, avatarBaseUrl)
                 val time = DiscuzUrlHelper.middleString(postInfoSpans[4].text(), ":", "&").trim().ifEmpty { null }
+                val titleStyle = subjectLink.attr("style")
 
                 add(
                     SearchItem(
@@ -113,6 +120,8 @@ object SearchParser {
                         avatarUrl = avatarUrl,
                         time = time,
                         forumName = forumName,
+                        titleColor = DiscuzStyleParser.extractStyleColor(titleStyle),
+                        isTitleBold = DiscuzStyleParser.isStyleBold(titleStyle),
                     ),
                 )
             }

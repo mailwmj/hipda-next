@@ -30,6 +30,7 @@ class ThreadListParserTest {
         assertEquals("3057651", first.tid)
         assertEquals("hipda已迁移到新域名4d4y", first.title)
         assertEquals("#EE1B2E", first.titleColor)
+        assertTrue(first.isTitleBold)
         assertNull(first.typeName)
         assertFalse(first.isSticky)
         assertFalse(first.isNew)
@@ -49,10 +50,18 @@ class ThreadListParserTest {
 
         val appleThread = p1.threads.first { it.tid == "3477944" }
         assertEquals("Apple Music 100 best albums 🍎 史上百大专辑", appleThread.title)
+        assertNull(appleThread.titleColor)
+        assertFalse(appleThread.isTitleBold)
 
         val multipageThread = p1.threads.first { it.tid == "2602293" }
         assertEquals(10, multipageThread.maxPage)
         assertEquals("#EE1B2E", multipageThread.titleColor)
+        assertTrue(multipageThread.isTitleBold)
+        listOf("3477742", "3471467", "3477547").forEach { greenTid ->
+            val greenThread = p1.threads.first { it.tid == greenTid }
+            assertEquals("#3C9D40", greenThread.titleColor, "tid=$greenTid should parse #3C9D40")
+            assertTrue(greenThread.isTitleBold, "tid=$greenTid should parse bold")
+        }
         assertTrue(p1.threads.any { it.withPic })
         assertTrue(p1.threads.any { it.isNew })
         assertTrue(p1.threads.any { it.titleColor == "#3C9D40" })
@@ -74,6 +83,7 @@ class ThreadListParserTest {
 
         val suzhouThread = p2.threads.first { it.tid == "3259384" }
         assertEquals("#3C9D40", suzhouThread.titleColor)
+        assertTrue(suzhouThread.isTitleBold)
         assertTrue(suzhouThread.withPic)
         assertEquals(7, suzhouThread.maxPage)
         assertEquals(
@@ -177,6 +187,7 @@ class ThreadListParserTest {
         assertEquals("9001", sticky.tid)
         assertEquals("置顶投票帖 😀 🫠", sticky.title)
         assertEquals("#2B65EC", sticky.titleColor)
+        assertTrue(sticky.isTitleBold)
         assertEquals("手机 📱", sticky.typeName)
         assertTrue(sticky.isSticky)
         assertFalse(sticky.isNew)
@@ -198,6 +209,7 @@ class ThreadListParserTest {
         assertEquals("9002", normal.tid)
         assertEquals("普通新帖无色无附图附件", normal.title)
         assertNull(normal.titleColor, "Non-color style must produce null titleColor")
+        assertTrue(normal.isTitleBold, "font-weight: bold must set isTitleBold even without color")
         assertNull(normal.typeName)
         assertFalse(normal.isSticky)
         assertTrue(normal.isNew)
@@ -358,6 +370,71 @@ class ThreadListParserTest {
         assertEquals(5, page.lastPage, "无 page= 的伪静态分页链接 forum-2-5.html 必须回退解析锚点文本 5")
         assertEquals(1, page.threads.size)
         assertEquals(1, page.threads.single().maxPage, "带正号参数 page=+5 必须被纯 ASCII 数字校验拦截并回退为 1")
+    }
+
+    @Test
+    fun parse_titleHighlightCssBoundariesAndImportantSuffixesDoNotMutateDom() {
+        fun row(tid: String, styleAttr: String?): String {
+            val attr = styleAttr?.let { """ style="$it"""" }.orEmpty()
+            return """
+                <tbody id="normalthread_$tid">
+                  <tr>
+                    <th class="subject"><span><a href="viewthread.php?tid=$tid"$attr>标题 $tid</a></span></th>
+                    <td class="author"><cite><a href="space.php?uid=10">User</a></cite><em>2026-11-30</em></td>
+                    <td class="nums"><strong>1</strong>/<em>2</em></td>
+                    <td class="lastpost"><cite>User</cite><em><a href="redirect.php?tid=$tid">2026-11-30 10:00</a></em></td>
+                  </tr>
+                </tbody>
+            """.trimIndent()
+        }
+
+        val html = """
+            <html><body><table>
+              ${row("101", "FONT-WEIGHT: 700; COLOR: #EE1B2E !important;")}
+              ${row("102", "font-weight: 600 !IMPORTANT; color: rgb(60, 157, 64) !important")}
+              ${row("103", "font-weight: bolder; color: #2B65B7")}
+              ${row("104", "font-weight: bold !important")}
+              ${row("105", "font-weight: normal; color: #8F2A90")}
+              ${row("106", "font-weight: 400; color: !important")}
+              ${row("107", "font-weight: 599; color:   ;")}
+              ${row("108", ":::; font-weight: not-a-weight; background-color: red")}
+              ${row("109", null)}
+            </table></body></html>
+        """.trimIndent()
+
+        val doc = Jsoup.parse(html)
+        val before = doc.outerHtml()
+        val page = ThreadListParser.parse(doc)
+
+        assertEquals(before, doc.outerHtml(), "ThreadListParser must not mutate Document")
+        val byTid = page.threads.associateBy { it.tid }
+
+        assertEquals("#EE1B2E", byTid.getValue("101").titleColor)
+        assertTrue(byTid.getValue("101").isTitleBold)
+
+        assertEquals("rgb(60, 157, 64)", byTid.getValue("102").titleColor)
+        assertTrue(byTid.getValue("102").isTitleBold)
+
+        assertEquals("#2B65B7", byTid.getValue("103").titleColor)
+        assertTrue(byTid.getValue("103").isTitleBold)
+
+        assertNull(byTid.getValue("104").titleColor)
+        assertTrue(byTid.getValue("104").isTitleBold)
+
+        assertEquals("#8F2A90", byTid.getValue("105").titleColor)
+        assertFalse(byTid.getValue("105").isTitleBold)
+
+        assertNull(byTid.getValue("106").titleColor)
+        assertFalse(byTid.getValue("106").isTitleBold)
+
+        assertNull(byTid.getValue("107").titleColor)
+        assertFalse(byTid.getValue("107").isTitleBold)
+
+        assertNull(byTid.getValue("108").titleColor)
+        assertFalse(byTid.getValue("108").isTitleBold)
+
+        assertNull(byTid.getValue("109").titleColor)
+        assertFalse(byTid.getValue("109").isTitleBold)
     }
 
     companion object {
