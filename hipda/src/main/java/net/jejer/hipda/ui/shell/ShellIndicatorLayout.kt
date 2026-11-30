@@ -60,6 +60,7 @@ import net.jejer.hipda.R
 import net.jejer.hipda.ui.designsystem.HiShapeTokens
 import net.jejer.hipda.ui.designsystem.HiTheme
 import net.jejer.hipda.ui.designsystem.feedback.hiPressScale
+import net.jejer.hipda.ui.designsystem.glass.HiGlassTokens
 import net.jejer.hipda.ui.designsystem.motion.HiMotion
 
 internal val PillOuterPadding: Dp = 4.dp
@@ -67,6 +68,9 @@ private val CompactSelectedAdjacentGap: Dp = 12.dp
 private val MinTouchTarget: Dp = 48.dp
 private val StandardItemMinHeight: Dp = 56.dp
 private const val IndicatorDragScale: Float = 1.05f
+
+internal fun pillIndicatorColor(dark: Boolean): Color =
+    (if (dark) Color.White else Color.Black).copy(alpha = HiGlassTokens.IndicatorAlpha)
 
 internal class PillLayoutGeometry {
     var offsets: IntArray = IntArray(0)
@@ -177,9 +181,7 @@ internal fun ShellIndicatorLayout(
         animationSpec = HiMotion.spatialFast(),
         label = "ShellIndicatorDragScale",
     )
-    val indicatorColor = MaterialTheme.colorScheme.primary.copy(
-        alpha = HiTheme.glass.indicatorAlpha.coerceIn(0f, 1f),
-    )
+    val indicatorColor = pillIndicatorColor(dark = HiTheme.state.darkTheme)
 
     val dragGestureModifier = if (onCommitSelection != null) {
         Modifier.pointerInput(mode, guardLeftEdge) {

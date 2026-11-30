@@ -7,12 +7,15 @@
 - 0.5.1 全部改动已合入 `main`：G3（玻璃采样源底色）、U8（看图上下栏、缩略图垫底、头像居中、引用块、账号入口移到设置首行）、U9–U15b（全应用标签行、输入框、列表行、卡片描边、顶栏与侧栏、通用组件统一）、B1（截图基线统一重录）、应用名改为 HiPDA、新启动图标、版本号 `0.5.1` / `501` 与更新说明。待推 `v0.5.1` tag 发布。
 
 ## 进行中
+- U18 已合入（底部胶囊 `BottomPill` 玻璃档，R-U18 APPROVE @2f98632 by Carbon，CI 46339572196）。
+- U19（切版块时顶栏上行不跳，第 2 版卡，`card/U19-forum-switch-top`）已派 Neon（2026-11-30），合入前走 R + V（滚动共享状态）。
 - U16 已合入 `main`（`5cc2514`，R-U16 APPROVE）；0.5.1 更新说明已补（`0e66398`）。
 - U17 已合入（`f652997`，R-U17 APPROVE）；0.5.1 更新说明已同步（`ad1e704`）。
 - CI-fast 已合入（`da12e99`）；README 配图已按 U16 重做并合入（`7e3b1e9`，脚本 `docs/screenshots/make_readme_shots.py`）。
 - 已发布 `v0.5.1`（tag 指向 `12a314f`，模拟器冒烟 CI `46288611578` 全绿，Release run `46289680689`；APK 签名证书 SHA-256 `c2f81599…186b` 与 v0.5 一致，可覆盖安装）。
 
 ## 待真机确认
+- 底部胶囊 `BottomPill` 档（U18）：着色深色 0.35 / 浅色 0.45 在 Z Fold8 上是否过透，胶囊后方文字透出是否影响标签可读。
 - Fold8 物理半开（自然展开方向、竖向铰链）没有切到铰链双栏；`calculateShellPaneLayout` 正确，疑似 `hingeList` 没拿到竖向分隔铰链。debug 包「HiPDA 预览」里有铰链读数页（G3），半折时看读数即可区分是系统没上报还是读取有误。
 - 看图偶发停在缩略图位置、双击后连底层正文一起放大：缩略图未透传已修（U8）；「底层正文放大」代码上不成立，系统放大功能已排除，需要当时的截图确认放大的是不是图片本身的内容。
 - 帖子底部工具条与内联跳页条在真机上的模糊效果（G3 修复后未在真机看过）。
@@ -22,6 +25,7 @@
 - `MainActivity` 为 `singleTop`，外部应用不带 `NEW_TASK` 拉起时留在调用方任务栈，按使用习惯确认是否要改（R-M7-1 S2）。
 
 ## 审查遗留建议（未做，按需开卡）
+- 底部胶囊（R-U18）：去掉 `HiGlassBackdropConfig.specularHighlightEnabled` 冗余派生属性与重复令牌 `BottomPillBlurSaturation`；`HiNavigationPill` 对 `glassSuspended` 的重复判断可合并；真机定稿着色后在对比度单测补 `BottomPill` 用例。
 - 账号头像（R-U17）：测试桩改用默认参数以删去插槽过渡重载（约省 25 行）、折行超长定义；账号浮层循环补 `key(account.uid)`；`AccountAvatarEntriesU17Test` 补切号/删号后的地址断言。
 - `NextAppRootOfflineImageLoaderScanTest`（355 行源码扫描）在已有 Coil SPI 外网拦截下偏重，有误报/漏报风险，可收敛为检查拦截记录的轻量 TestRule（R-U16 R2-S1）。
 - 收藏页三栏没有选中高亮（U12 未做，需改外壳与槽位接线）。

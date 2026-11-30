@@ -26,6 +26,7 @@ import net.jejer.hipda.ui.designsystem.HiShapeTokens
 import net.jejer.hipda.ui.designsystem.HiTheme
 import net.jejer.hipda.ui.designsystem.glass.GlassRenderTier
 import net.jejer.hipda.ui.designsystem.glass.HiGlassState
+import net.jejer.hipda.ui.designsystem.glass.HiGlassStyle
 import net.jejer.hipda.ui.designsystem.glass.HiGlassSurface
 import net.jejer.hipda.ui.designsystem.glass.LocalGlassEnvironmentState
 import net.jejer.hipda.ui.designsystem.glass.LocalHiGlassSuspended
@@ -40,6 +41,15 @@ val HiNavigationPillBottomGap: Dp = 8.dp
 val HiNavigationPillDragCancelVerticalDp: Dp = 48.dp
 const val HiNavigationPillNarrowGestureExclusionMaxWidthDp: Float = 452f
 val HiNavigationPillLeftEdgeGuardDp: Dp = 16.dp
+
+internal fun resolveNavigationPillGlassStyle(
+    renderTier: GlassRenderTier,
+    glassSuspended: Boolean = false,
+): HiGlassStyle = if (!glassSuspended && renderTier == GlassRenderTier.REFRACTION_AND_BLUR) {
+    HiGlassStyle.BottomPill
+} else {
+    HiGlassStyle.Navigation
+}
 
 /**
  * 底部悬浮毛玻璃导航胶囊（标准 [ShellNavigationMode.BottomPill] 与紧凑 [ShellNavigationMode.CompactPill]）。
@@ -66,6 +76,7 @@ fun HiNavigationPill(
     val environment = LocalGlassEnvironmentState.current ?: rememberGlassEnvironmentState().value
     val glassSuspended = LocalHiGlassSuspended.current
     val renderTier = if (glassSuspended) GlassRenderTier.SOLID_DEGRADED else environment.renderTier
+    val pillGlassStyle = resolveNavigationPillGlassStyle(renderTier, glassSuspended)
     val sourceBackdrop = glassState.layerBackdrop
     val lensEnabled = !HiTheme.isReducedMotion && renderTier != GlassRenderTier.SOLID_DEGRADED && !glassSuspended && sourceBackdrop != null
     val geometry = remember(mode) { PillLayoutGeometry() }
@@ -122,6 +133,8 @@ fun HiNavigationPill(
                 modifier = pillSizeModifier,
                 shape = HiShapeTokens.Full,
                 floating = true,
+                environment = environment,
+                style = pillGlassStyle,
             ) {
                 ShellIndicatorLayout(
                     selected = selected,
@@ -144,7 +157,7 @@ fun HiNavigationPill(
                 val samplingScale: () -> Float = remember(lensDragState) {
                     { lerp(1f, HiNavigationLensTokens.SamplingContentScale, lensDragState.pressProgress) }
                 }
-                PillLensSamplingLayer(activeBackdrop, tabsBackdrop, geometry, lensDragState, renderTier, compact, Modifier.matchParentSize()) {
+                PillLensSamplingLayer(activeBackdrop, tabsBackdrop, geometry, lensDragState, renderTier, pillGlassStyle, compact, Modifier.matchParentSize()) {
                     renderItems(true, samplingScale)
                 }
                 PillLensOverlay(activeBackdrop, tabsBackdrop, geometry, lensDragState, renderTier, compact, Modifier.align(Alignment.TopStart))
