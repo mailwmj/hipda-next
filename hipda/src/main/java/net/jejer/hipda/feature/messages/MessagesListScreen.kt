@@ -418,7 +418,7 @@ internal fun ClearConversationConfirmDialog(username: String, onDismiss: () -> U
 @Composable
 internal fun MessageAvatar(
     avatarUrl: String?, name: String, size: Dp, modifier: Modifier = Modifier,
-    onClick: (() -> Unit)? = null, accessibilityName: String = name,
+    onClick: (() -> Unit)? = null,
 ) {
     val cs = MaterialTheme.colorScheme
     val initial = remember(name) { name.trim().firstOrNull()?.uppercase() ?: "?" }
@@ -428,7 +428,7 @@ internal fun MessageAvatar(
     val imageLoader = currentHiImageLoader()
     val clickMod = if (onClick != null) {
         val desc = stringResource(R.string.profile_avatar_content_desc)
-        val cd = accessibilityName.trim().let { if (it.isNotEmpty()) "$it $desc" else desc }
+        val cd = name.trim().let { if (it.isNotEmpty()) "$it $desc" else desc }
         Modifier.semantics { contentDescription = cd }.clickable(role = Role.Button, onClickLabel = stringResource(R.string.profile_tab_threads), onClick = onClick)
     } else Modifier
     Box(modifier.size(size).clip(HiShapeTokens.Full).background(cs.secondaryContainer).then(clickMod), Alignment.Center) {

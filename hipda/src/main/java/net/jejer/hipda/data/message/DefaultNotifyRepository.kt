@@ -340,14 +340,13 @@ class DefaultNotifyRepository internal constructor(
             return NotificationPollResult.AuthRequired(null)
         }
 
-        val effectiveOwnerUid = currentUid
-        if (promptCounts.notifyTotal == 0 && effectiveOwnerUid.isNotBlank()) {
+        if (promptCounts.notifyTotal == 0 && currentUid.isNotBlank()) {
             val needsClear = synchronized(stateLock) { state.suppressedServerNotifyCount > 0 }
             if (needsClear) {
                 try {
                     storeMutex.withLock {
                         if (isGenerationCurrent(currentGen)) {
-                            readStateStore.clearSuppressedServerCount(effectiveOwnerUid)
+                            readStateStore.clearSuppressedServerCount(currentUid)
                         }
                     }
                 } catch (e: CancellationException) {
@@ -365,7 +364,7 @@ class DefaultNotifyRepository internal constructor(
             val serverNotify = promptCounts.notifyTotal.coerceAtLeast(0)
             val nextSuppressed = if (serverNotify == 0) 0 else state.suppressedServerNotifyCount
             val nextState = state.copy(
-                activeOwnerUid = state.activeOwnerUid ?: effectiveOwnerUid,
+                activeOwnerUid = state.activeOwnerUid ?: currentUid,
                 unreadSmsUids = unreadSmsUids,
                 smsUnreadCount = smsCount,
                 lastServerNotifyCount = serverNotify,

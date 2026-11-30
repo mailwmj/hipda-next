@@ -694,6 +694,135 @@ class ForegroundUnreadSyncTest {
         }
     }
 
+    @Test
+    fun messagesListViewModel_failedOrCancelledAutoRefresh_doesNotRetrySameUnreadBatchUntilRiseOrManualRefresh() = runBlocking {
+        val accountA = testAccount("10001", "Alice")
+        val authRepo = SwitchableAuthRepository(accountA)
+
+        val smsLoads = AtomicInteger(0)
+        val notifyLoads = AtomicInteger(0)
+        val smsUnreadFlow = MutableStateFlow(2)
+        val notifyUnreadFlow = MutableStateFlow(0)
+        val notifyEntriesFlow = MutableStateFlow(emptyList<NotifyEntry>())
+        var nextSmsResult: () -> MessageResult<SmsListPage> = { MessageResult.Error("HTTP 500") }
+        var nextNotifyResult: () -> MessageResult<NotifyFeed> = {
+            MessageResult.Success(NotifyFeed(notifyEntriesFlow.value, loggedInMeta(accountA), hasFeedContainer = true))
+        }
+
+        val fakeSmsRepo = object : SmsRepository {
+            override val cooldownUntilMs: StateFlow<Long> = MutableStateFlow(0L)
+            override fun getRemainingCooldownSeconds(): Int = 0
+            override suspend fun getConversations(unreadOnly: Boolean, priority: AccessPriority): MessageResult<SmsListPage> {
+                smsLoads.incrementAndGet()
+                return nextSmsResult()
+            }
+            override suspend fun getConversationDetail(uid: String, priority: AccessPriority): MessageResult<SmsDetailPage> =
+                MessageResult.Error("unused")
+            override suspend fun sendSms(uid: String?, username: String?, message: String, priority: AccessPriority) = SmsSendOutcome.Sent
+            override suspend fun clearConversation(uid: String, priority: AccessPriority) = SmsClearOutcome.Cleared
+        }
+
+        val fakeNotifyRepo = object : NotifyRepository {
+            override val smsUnreadCount: StateFlow<Int> = smsUnreadFlow.asStateFlow()
+            override val notifyUnreadCount: StateFlow<Int> = notifyUnreadFlow.asStateFlow()
+            override val notifications: StateFlow<List<NotifyEntry>> = notifyEntriesFlow.asStateFlow()
+            override suspend fun getNotifications(priority: AccessPriority): MessageResult<NotifyFeed> {
+                notifyLoads.incrementAndGet()
+                return nextNotifyResult()
+            }
+            override suspend fun markNotificationRead(key: String) = Unit
+            override suspend fun markAllNotificationsRead() { notifyUnreadFlow.value = 0 }
+            override suspend fun pollUnreadCounts(priority: AccessPriority) = NotificationPollResult.Failed("unused")
+            override fun updateFromPageMeta(promptCounts: PromptCounts) = Unit
+            override fun updateSmsUnreadState(unreadConversationUids: Set<String>, unreadCount: Int) { smsUnreadFlow.value = unreadCount }
+            override fun markSmsConversationRead(uid: String, hadUnreadMessages: Boolean) {
+                smsUnreadFlow.value = (smsUnreadFlow.value - 1).coerceAtLeast(0)
+            }
+        }
+
+        val gateway = SiteAccessGateway(
+            client = OkHttpClient(),
+            detector = ChallengeDetector(),
+            solver = ChallengeSolver { SolveResult.Cancelled },
+            clock = System::currentTimeMillis,
+            gatewayScope = scope,
+        )
+        val vm = MessagesListViewModel(fakeSmsRepo, fakeNotifyRepo, authRepo, gateway)
+        val stateCollector = scope.launch { vm.uiState.collect {} }
+        try {
+            // 1. 路径 B：进页前已有未读=2 且首屏拉取失败（HTTP 500）-> 反复重进同一批未读必须严格 0 额外自动请求
+            vm.bindEntry(ShellSidebarEntry.Sms)
+            awaitMainCondition { smsLoads.get() == 1 && vm.uiState.value.sms.hasLoadedOnce && !vm.uiState.value.sms.isLoading }
+            repeat(4) { vm.bindEntry(ShellSidebarEntry.Sms) }
+            drainMainLooper()
+            assertEquals("首屏失败后同一批未读反复重进必须 0 额外自动请求", 1, smsLoads.get())
+
+            // 用户手动刷新成功，恢复正常态
+            nextSmsResult = {
+                MessageResult.Success(
+                    SmsListPage(
+                        listOf(SmsConversationItem("20001", "Peer1", null, "2026-11-30 10:00", "已加载", isNew = true)),
+                        loggedInMeta(accountA),
+                        hasContainer = true,
+                    ),
+                )
+            }
+            vm.refresh(ShellSidebarEntry.Sms)
+            awaitMainCondition { smsLoads.get() == 2 && vm.uiState.value.sms.items.size == 1 && !vm.uiState.value.sms.isRefreshing }
+
+            // 2. 路径 A1：未读归 0 后升至 1，重进触发自动刷新遇到断网失败 -> 反复重进必须严格 0 额外请求
+            smsUnreadFlow.value = 0
+            drainMainLooper()
+            smsUnreadFlow.value = 1
+            drainMainLooper()
+            nextSmsResult = { MessageResult.Error("网络连接失败") }
+            vm.bindEntry(ShellSidebarEntry.Sms)
+            awaitMainCondition { smsLoads.get() == 3 && !vm.uiState.value.sms.isRefreshing }
+            repeat(5) { vm.bindEntry(ShellSidebarEntry.Sms) }
+            drainMainLooper()
+            assertEquals("刷新断网失败后同一批未读反复重进必须 0 额外自动请求", 3, smsLoads.get())
+
+            // 3. 路径 A2：新未读上升（1 -> 2）触发 1 次刷新，用户取消 Cloudflare 验证（ChallengeRequired）-> 反复重进不得重复弹验证
+            smsUnreadFlow.value = 2
+            drainMainLooper()
+            nextSmsResult = { MessageResult.ChallengeRequired(rejected = false) }
+            vm.bindEntry(ShellSidebarEntry.Sms)
+            awaitMainCondition { smsLoads.get() == 4 && !vm.uiState.value.sms.isRefreshing }
+            repeat(5) { vm.bindEntry(ShellSidebarEntry.Sms) }
+            drainMainLooper()
+            assertEquals("取消验证后同一批未读反复重进必须 0 额外自动请求", 4, smsLoads.get())
+
+            // 用户手动点击刷新不受限
+            nextSmsResult = { MessageResult.Success(SmsListPage(emptyList(), loggedInMeta(accountA), hasContainer = true)) }
+            vm.refresh(ShellSidebarEntry.Sms)
+            awaitMainCondition { smsLoads.get() == 5 && !vm.uiState.value.sms.isRefreshing }
+
+            // 4. 提醒标签对称验证：首屏成功（0）-> 升至 1 重进遇取消验证 -> 反复重进 0 额外请求 -> 升至 2 发 1 次
+            vm.bindEntry(ShellSidebarEntry.Notify)
+            awaitMainCondition { notifyLoads.get() == 1 && vm.uiState.value.notify.hasLoadedOnce && !vm.uiState.value.notify.isLoading }
+
+            notifyUnreadFlow.value = 1
+            drainMainLooper()
+            nextNotifyResult = { MessageResult.ChallengeRequired(rejected = false) }
+            vm.bindEntry(ShellSidebarEntry.Notify)
+            awaitMainCondition { notifyLoads.get() == 2 && !vm.uiState.value.notify.isLoading && !vm.uiState.value.notify.isRefreshing }
+            repeat(5) { vm.bindEntry(ShellSidebarEntry.Notify) }
+            drainMainLooper()
+            assertEquals("提醒刷新取消验证后同一批未读反复重进必须 0 额外自动请求", 2, notifyLoads.get())
+
+            notifyUnreadFlow.value = 2
+            drainMainLooper()
+            nextNotifyResult = { MessageResult.Success(NotifyFeed(emptyList(), loggedInMeta(accountA), hasFeedContainer = true)) }
+            vm.bindEntry(ShellSidebarEntry.Notify)
+            awaitMainCondition { notifyLoads.get() == 3 && !vm.uiState.value.notify.isLoading && !vm.uiState.value.notify.isRefreshing }
+            repeat(3) { vm.bindEntry(ShellSidebarEntry.Notify) }
+            drainMainLooper()
+            assertEquals("新未读上升后重进仅发 1 次刷新", 3, notifyLoads.get())
+        } finally {
+            stateCollector.cancel()
+        }
+    }
+
     // -------------------------------------------------------------------------
     // Helpers
     // -------------------------------------------------------------------------
