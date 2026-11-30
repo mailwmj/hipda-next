@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalViewConfiguration
@@ -74,6 +75,7 @@ import java.nio.charset.Charset
 import java.time.LocalDate
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -107,6 +109,7 @@ import net.jejer.hipda.data.settings.DataStoreSettingsRepository
 import net.jejer.hipda.data.settings.FakeSettingsRepository
 import net.jejer.hipda.data.settings.ForumSwitchStyle
 import net.jejer.hipda.data.settings.SettingsRepository
+import net.jejer.hipda.data.settings.ThemeMode
 import net.jejer.hipda.data.threadlist.DefaultThreadListRepository
 import net.jejer.hipda.data.threadlist.ThreadListLoadResult
 import net.jejer.hipda.data.threadlist.ThreadListQuery
@@ -138,6 +141,7 @@ import net.jejer.hipda.testing.withAnimatorDurationScale
 import net.jejer.hipda.ui.designsystem.HiColorPresets
 import net.jejer.hipda.ui.designsystem.HiTheme
 import net.jejer.hipda.ui.designsystem.HiThemeMode
+import net.jejer.hipda.ui.designsystem.hiColorSchemeFromSeed
 import net.jejer.hipda.ui.designsystem.glass.GlassEnvironmentState
 import net.jejer.hipda.ui.designsystem.glass.ProvideGlassEnvironment
 import net.jejer.hipda.ui.designsystem.glass.assertGlassSurfaceCountAtMost
@@ -1032,6 +1036,67 @@ class ForumSidebarSwitchTest {
             abs(android.graphics.Color.blue(pTop) - android.graphics.Color.blue(pBelow)),
         )
         assertTrue("零状态栏 inset 完全收起时，0.5dp 底线应停在 y=0 可见区（delta=$delta 应 >= 8）", delta >= 8)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun sidebarMode_zebraAlternatingRowsRemainActiveInLightAndDark_andDisableOnPureBlack() {
+        listOf(
+            Triple("light", ThemeMode.LIGHT, false),
+            Triple("dark", ThemeMode.DARK, false),
+            Triple("pureBlack", ThemeMode.DARK, true),
+        ).forEach { (label, themeMode, pureBlack) ->
+            withAnimatorDurationScale(0f) {
+                val harness = MultiPaneTestHarness(
+                    initialSettings = AppSettings(
+                        themeMode = themeMode,
+                        pureBlack = pureBlack,
+                        themeSeed = HiColorPresets.Brand.id,
+                        forumSwitchStyle = ForumSwitchStyle.SIDEBAR,
+                    ),
+                )
+                val scheme = hiColorSchemeFromSeed(
+                    seedColor = HiColorPresets.Brand.color,
+                    darkTheme = themeMode == ThemeMode.DARK,
+                    pureBlack = pureBlack,
+                )
+                val bgArgb = scheme.background.toArgb()
+                val scArgb = scheme.surfaceContainer.toArgb()
+
+                setContent { harness.RenderRoot() }
+                waitForIdle()
+
+                onNode(tabMatcher("今日新帖")).assertDoesNotExist()
+                onNodeWithContentDescription("展开侧栏").assertIsDisplayed()
+
+                val bmp = onRoot().captureToImage().asAndroidBitmap()
+                val d = density.density
+                val leftX = (2 * d).roundToInt()
+                val rightX = bmp.width - (2 * d).roundToInt()
+                val row0 = onNodeWithText("测试帖子标题 1001").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+                val row1 = onNodeWithText("测试帖子标题 1002").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+                val row2 = onNodeWithText("测试帖子标题 1003").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+                val row3 = onNodeWithText("测试帖子标题 1004").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+
+                val expectedOdd = if (pureBlack) bgArgb else scArgb
+                listOf(row0 to bgArgb, row1 to expectedOdd, row2 to bgArgb, row3 to expectedOdd).forEachIndexed { idx, (bounds, expected) ->
+                    val cy = bounds.center.y.roundToInt()
+                    for ((edgeName, x) in listOf("左缘" to leftX, "右缘" to rightX)) {
+                        val actual = bmp.getPixel(x, cy)
+                        val delta = maxOf(
+                            abs(android.graphics.Color.red(actual) - android.graphics.Color.red(expected)),
+                            abs(android.graphics.Color.green(actual) - android.graphics.Color.green(expected)),
+                            abs(android.graphics.Color.blue(actual) - android.graphics.Color.blue(expected)),
+                        )
+                        assertTrue(
+                            "SIDEBAR 模式 $label 行 $idx $edgeName 满宽斑马底色偏差过大（actual=#${Integer.toHexString(actual)}, expected=#${Integer.toHexString(expected)}, delta=$delta）",
+                            delta <= 3,
+                        )
+                    }
+                }
+            }
+        }
     }
 
     @Test
