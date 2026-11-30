@@ -78,12 +78,15 @@ import kotlin.math.abs
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.Dispatcher
@@ -136,10 +139,12 @@ import net.jejer.hipda.parser.threadlist.ThreadSummary
 import net.jejer.hipda.ui.designsystem.glass.GlassEnvironmentState
 import net.jejer.hipda.ui.designsystem.glass.ProvideGlassEnvironment
 import net.jejer.hipda.ui.shell.HiShellTestTags
+import net.jejer.hipda.ui.shell.SHELL_MIDDLE_PANE_DRAG_MIN_WIDTH_DP
 import net.jejer.hipda.ui.shell.SHELL_RIGHT_PANE_MIN_WIDTH_DP
 import net.jejer.hipda.ui.shell.ShellDestination
 import net.jejer.hipda.ui.shell.ShellPaneLayoutMode
 import net.jejer.hipda.ui.shell.ShellSidebarEntry
+import net.jejer.hipda.ui.shell.calculateShellPaneLayout
 import okhttp3.OkHttp
 import okhttp3.OkHttpClient
 import okio.Buffer
@@ -685,7 +690,8 @@ class MultiPaneDragAndReselectVerifyProbesTest {
     @Test
     fun probe2a_coldFlowDataStore_firstFrameZeroFlash_at300dp() {
         val file = File(tempFolder.newFolder(), "cold_flash.preferences_pb")
-        val seedScope = CoroutineScope(SupervisorJob())
+        val seedJob = SupervisorJob()
+        val seedScope = CoroutineScope(seedJob)
         try {
             runBlocking {
                 val ds = PreferenceDataStoreFactory.create(
@@ -696,10 +702,11 @@ class MultiPaneDragAndReselectVerifyProbesTest {
                 DataStoreSettingsRepository(ds).setPaneMiddleWidthLandscapeDp(300)
             }
         } finally {
-            seedScope.cancel()
+            runBlocking { seedJob.cancelAndJoin() }
         }
 
-        val coldScope = CoroutineScope(SupervisorJob())
+        val coldJob = SupervisorJob()
+        val coldScope = CoroutineScope(coldJob)
         val dsCold = PreferenceDataStoreFactory.create(
             corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
             scope = coldScope,
@@ -736,7 +743,7 @@ class MultiPaneDragAndReselectVerifyProbesTest {
                 assertTrue("首帧即应直接落位 300±1dp，实际=${observedListWidthsDp.first()}", observedListWidthsDp.first() in 299f..301f)
             }
         } finally {
-            coldScope.cancel()
+            runBlocking { coldJob.cancelAndJoin() }
         }
     }
 
@@ -883,6 +890,185 @@ class MultiPaneDragAndReselectVerifyProbesTest {
             composeRule.waitForIdle()
             assertInRange("「默认宽度」动作应复位到 380±1dp", measurePaneWidthsDp(density).middleDp, 379f..381f)
             assertNull("「默认宽度」复位后自定义宽应为 null", rig.recordingSettings.settings.value.paneMiddleWidthLandscapeDp)
+        }
+    }
+
+    @Test
+    fun probe2c_midAnimationLeaveThreePaneAndShrinkToSinglePane_consistentWithDataStoreAndFloors() {
+        val file = File(tempFolder.newFolder(), "mid_anim_leave_shrink.preferences_pb")
+        val dsJob = SupervisorJob()
+        val dsScope = CoroutineScope(dsJob + Dispatchers.IO)
+        val ds = PreferenceDataStoreFactory.create(
+            corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+            scope = dsScope,
+            produceFile = { file },
+        )
+        val dsRepo = DataStoreSettingsRepository(ds)
+        runBlocking { dsRepo.setPaneMiddleWidthLandscapeDp(300) }
+        val rig = ProbeRig(settingsRepoOverride = dsRepo)
+        val windowSize = mutableStateOf(DpSize(933.dp, 696.dp))
+        var density = 2f
+        val layoutFlow = MutableStateFlow(WindowLayoutInfo(emptyList()))
+
+        fun expectedLandscapeWidthDp(settings: AppSettings, hasDetail: Boolean): Float {
+            val layout = calculateShellPaneLayout(933f, 696f, hasDetailContent = hasDetail)
+            return resolveEffectiveMiddlePaneWidthDp(
+                paneLayout = layout,
+                hasDetailContent = hasDetail,
+                persistedSplit = settings.paneSplitLandscape,
+                persistedMiddleWidthDp = settings.paneMiddleWidthLandscapeDp,
+            ).toFloat()
+        }
+
+        fun assertConsistentAndValid(contextLabel: String) {
+            val persisted = runBlocking { dsRepo.settings.first() }
+            val hasDetail = rig.hostViewModel.state.value.hasDetailContent
+            val expectedDp = expectedLandscapeWidthDp(persisted, hasDetail)
+            val actual = measurePaneWidthsDp(density)
+            assertTrue(
+                "$contextLabel：实测中栏宽(${actual.middleDp}dp)必须与 DataStore 一致（期望 ${expectedDp}dp，settings=$persisted）",
+                abs(actual.middleDp - expectedDp) <= 1.5f,
+            )
+            assertTrue(
+                "$contextLabel：中栏不得停在死区（>=220dp 或已折叠 0dp），实际=${actual.middleDp}",
+                actual.middleDp <= 0.5f || actual.middleDp >= SHELL_MIDDLE_PANE_DRAG_MIN_WIDTH_DP - 0.5f,
+            )
+            assertTrue("$contextLabel：右栏必须 >= 360dp，实际=${actual.rightDp}", actual.rightDp >= SHELL_RIGHT_PANE_MIN_WIDTH_DP - 0.5f)
+            assertNull("$contextLabel：横屏操作不得污染竖屏自定义宽", persisted.paneMiddleWidthPortraitDp)
+            assertEquals("$contextLabel：横屏操作不得污染竖屏分栏档位", PaneSplit.DEFAULT, persisted.paneSplitPortrait)
+        }
+
+        try {
+            withWindowLayoutFlow(layoutFlow) {
+                composeRule.mainClock.autoAdvance = false
+                try {
+                    composeRule.setContent {
+                        density = LocalDensity.current.density
+                        rig.RenderRoot(windowSize.value)
+                    }
+                    repeat(15) {
+                        composeRule.mainClock.advanceTimeByFrame()
+                        composeRule.waitForIdle()
+                        if (composeRule.onAllNodesWithText("测试帖子标题 1001").fetchSemanticsNodes().isNotEmpty()) return@repeat
+                    }
+                    composeRule.onNodeWithText("测试帖子标题 1001").performClick()
+                    repeat(10) {
+                        composeRule.mainClock.advanceTimeByFrame()
+                        composeRule.waitForIdle()
+                    }
+                    assertInRange("初始应渲染为 300±1dp", measurePaneWidthsDp(density).middleDp, 299f..301f)
+
+                    // 1a. 死区回弹动画中途离开三栏版块（切往设置页并等待退场完成后返回论坛）
+                    val midFlight1 = dragDividerFrameByFrame(density, deltaDp = -145f, steps = 6, stepTimeMs = 16L, pauseBeforeUpMs = 150L, minValidMiddleDp = 140f)
+                    assertTrue("松手后动画应处于死区飞行态，轨迹=${midFlight1.map { it.middleDp }}", midFlight1.last().middleDp < 218f)
+                    composeRule.mainClock.advanceTimeByFrame()
+                    composeRule.waitForIdle()
+
+                    composeRule.onNodeWithTag(HiShellTestTags.sidebarEntry(ShellSidebarEntry.Settings)).performClick()
+                    repeat(60) {
+                        composeRule.mainClock.advanceTimeByFrame()
+                        composeRule.waitForIdle()
+                    }
+                    assertEquals(ShellDestination.Mine, rig.hostViewModel.state.value.selectedDestination)
+
+                    composeRule.onNodeWithTag(HiShellTestTags.sidebarEntry(ShellSidebarEntry.Forum(2))).performClick()
+                    repeat(60) {
+                        composeRule.mainClock.advanceTimeByFrame()
+                        composeRule.waitForIdle()
+                    }
+                    assertConsistentAndValid("离开三栏到设置页再回来")
+
+                    // 1b. 重新打开帖子并重置 300dp，死区动画中途仅离开 3 帧（退场过渡中）立刻切回论坛
+                    composeRule.onNodeWithText("测试帖子标题 1001").performClick()
+                    runBlocking {
+                        dsRepo.setPaneSplitLandscape(PaneSplit.DEFAULT)
+                        dsRepo.setPaneMiddleWidthLandscapeDp(300)
+                    }
+                    repeat(10) {
+                        composeRule.mainClock.advanceTimeByFrame()
+                        composeRule.waitForIdle()
+                    }
+                    assertInRange("1b 重置后应回到 300±1dp", measurePaneWidthsDp(density).middleDp, 299f..301f)
+                    val midFlight1b = dragDividerFrameByFrame(density, deltaDp = -145f, steps = 6, stepTimeMs = 16L, pauseBeforeUpMs = 150L, minValidMiddleDp = 140f)
+                    assertTrue("1b 松手后动画应处于死区飞行态，轨迹=${midFlight1b.map { it.middleDp }}", midFlight1b.last().middleDp < 218f)
+                    composeRule.mainClock.advanceTimeByFrame()
+                    composeRule.waitForIdle()
+                    composeRule.onNodeWithTag(HiShellTestTags.sidebarEntry(ShellSidebarEntry.Settings)).performClick()
+                    repeat(3) {
+                        composeRule.mainClock.advanceTimeByFrame()
+                        composeRule.waitForIdle()
+                    }
+                    composeRule.onNodeWithTag(HiShellTestTags.sidebarEntry(ShellSidebarEntry.Forum(2))).performClick()
+                    repeat(70) {
+                        composeRule.mainClock.advanceTimeByFrame()
+                        composeRule.waitForIdle()
+                    }
+                    assertConsistentAndValid("退场过渡中途闪离到设置再切回")
+
+                    // 2. 重新打开帖子并重置 300dp，死区回弹动画中途短暂缩到单栏 411x891（3 帧）再扩回 933x696 并跑完 1s
+                    composeRule.onNodeWithText("测试帖子标题 1001").performClick()
+                    runBlocking {
+                        dsRepo.setPaneSplitLandscape(PaneSplit.DEFAULT)
+                        dsRepo.setPaneMiddleWidthLandscapeDp(300)
+                    }
+                    repeat(10) {
+                        composeRule.mainClock.advanceTimeByFrame()
+                        composeRule.waitForIdle()
+                    }
+                    assertInRange("重置后应回到 300±1dp", measurePaneWidthsDp(density).middleDp, 299f..301f)
+
+                    val midFlight2 = dragDividerFrameByFrame(density, deltaDp = -145f, steps = 6, stepTimeMs = 16L, pauseBeforeUpMs = 150L, minValidMiddleDp = 140f)
+                    assertTrue("第二次松手后动画应处于死区飞行态，轨迹=${midFlight2.map { it.middleDp }}", midFlight2.last().middleDp < 218f)
+                    composeRule.mainClock.advanceTimeByFrame()
+                    composeRule.waitForIdle()
+
+                    composeRule.runOnUiThread { windowSize.value = DpSize(411.dp, 891.dp) }
+                    repeat(3) {
+                        composeRule.mainClock.advanceTimeByFrame()
+                        composeRule.waitForIdle()
+                    }
+                    assertTrue("单栏状态下不得渲染三栏分割线", composeRule.onAllNodes(hasTestTag(HiShellTestTags.PaneDivider)).fetchSemanticsNodes().isEmpty())
+
+                    composeRule.runOnUiThread { windowSize.value = DpSize(933.dp, 696.dp) }
+                    repeat(70) {
+                        composeRule.mainClock.advanceTimeByFrame()
+                        composeRule.waitForIdle()
+                    }
+                    assertConsistentAndValid("死区动画中途缩单栏再迅速回三栏")
+
+                    // 3. 折叠动画（<110dp）中途缩到单栏并长驻跑完动画周期（1s），再扩回三栏 933x696
+                    runBlocking {
+                        dsRepo.setPaneSplitLandscape(PaneSplit.DEFAULT)
+                        dsRepo.setPaneMiddleWidthLandscapeDp(300)
+                    }
+                    repeat(10) {
+                        composeRule.mainClock.advanceTimeByFrame()
+                        composeRule.waitForIdle()
+                    }
+                    assertInRange("第三次重置应回到 300±1dp", measurePaneWidthsDp(density).middleDp, 299f..301f)
+
+                    val midFlight3 = dragDividerFrameByFrame(density, deltaDp = -230f, steps = 8, stepTimeMs = 16L, pauseBeforeUpMs = 150L, minValidMiddleDp = 60f)
+                    assertTrue("第三次松手后动画应处于折叠区飞行态，轨迹=${midFlight3.map { it.middleDp }}", midFlight3.last().middleDp < 110f)
+                    composeRule.mainClock.advanceTimeByFrame()
+                    composeRule.waitForIdle()
+
+                    composeRule.runOnUiThread { windowSize.value = DpSize(411.dp, 891.dp) }
+                    repeat(70) {
+                        composeRule.mainClock.advanceTimeByFrame()
+                        composeRule.waitForIdle()
+                    }
+                    composeRule.runOnUiThread { windowSize.value = DpSize(933.dp, 696.dp) }
+                    repeat(30) {
+                        composeRule.mainClock.advanceTimeByFrame()
+                        composeRule.waitForIdle()
+                    }
+                    assertConsistentAndValid("折叠动画中途缩单栏驻留再回三栏")
+                } finally {
+                    composeRule.mainClock.autoAdvance = true
+                }
+            }
+        } finally {
+            runBlocking { dsJob.cancelAndJoin() }
         }
     }
 
