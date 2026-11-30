@@ -10,7 +10,9 @@ sealed interface LoginFormParseResult {
         val logoutFormhash: String?,
     ) : LoginFormParseResult
 
-    data class Error(val message: String) : LoginFormParseResult
+    data class SiteAlert(val message: String) : LoginFormParseResult
+
+    data class FormUnavailable(val message: String) : LoginFormParseResult
 }
 
 sealed interface LoginSubmitResult {

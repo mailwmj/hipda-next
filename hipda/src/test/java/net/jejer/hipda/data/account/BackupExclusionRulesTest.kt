@@ -168,6 +168,12 @@ class BackupExclusionRulesTest {
     }
 
     @Test
+    fun errorLogsDirectory_isExcludedFromCloudBackupDeviceTransferAndLegacyBackup() {
+        assertExcludedEverywhere("file", "logs/login-errors.log")
+        assertExcludedEverywhere("file", "logs/crash-1.log")
+    }
+
+    @Test
     fun allEncryptedStoresReferencedInMainSources_areDiscoveredByScannerAndExcludedFromBackup() {
         val mainJavaDir = File(moduleRoot, "src/main/java")
         assertTrue("Expected main source dir at ${mainJavaDir.path}", mainJavaDir.isDirectory)
