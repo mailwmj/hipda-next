@@ -105,7 +105,7 @@ private sealed interface RightPaneSlot {
     data class MineSubList(val entry: ShellSidebarEntry) : RightPaneSlot { override val depth = 0; override val slotKey = "mine:${sidebarSaveableKey(entry)}" }
     data class Drilldown(val entry: DetailDrilldownEntry, override val depth: Int) : RightPaneSlot {
         override val slotKey: Any = when (entry) {
-            is DetailDrilldownEntry.UserProfile -> "drill:$depth:u:${entry.uid}"
+            is DetailDrilldownEntry.UserProfile -> "drill:$depth:u:${entry.uid}:${entry.navId}"
             is DetailDrilldownEntry.SmsConversation -> "drill:$depth:s:${entry.args.uid}"
         }
     }

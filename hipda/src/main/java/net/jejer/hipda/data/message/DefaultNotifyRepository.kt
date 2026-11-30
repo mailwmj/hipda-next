@@ -336,18 +336,17 @@ class DefaultNotifyRepository internal constructor(
         val promptCounts = smsPage.meta.promptCounts
 
         val (currentUid, currentGen) = ensureAccountSynchronized()
-        if (!isInFlightResponseValid(startUid, startGen, currentUid, currentGen, smsPage.meta.session.uid)) {
+        if (currentUid == null || !isInFlightResponseValid(startUid, startGen, currentUid, currentGen, smsPage.meta.session.uid)) {
             return NotificationPollResult.AuthRequired(null)
         }
 
-        val effectiveOwnerUid = currentUid ?: smsPage.meta.session.uid
-        if (promptCounts.notifyTotal == 0 && !effectiveOwnerUid.isNullOrBlank()) {
+        if (promptCounts.notifyTotal == 0 && currentUid.isNotBlank()) {
             val needsClear = synchronized(stateLock) { state.suppressedServerNotifyCount > 0 }
             if (needsClear) {
                 try {
                     storeMutex.withLock {
                         if (isGenerationCurrent(currentGen)) {
-                            readStateStore.clearSuppressedServerCount(effectiveOwnerUid)
+                            readStateStore.clearSuppressedServerCount(currentUid)
                         }
                     }
                 } catch (e: CancellationException) {
@@ -365,7 +364,7 @@ class DefaultNotifyRepository internal constructor(
             val serverNotify = promptCounts.notifyTotal.coerceAtLeast(0)
             val nextSuppressed = if (serverNotify == 0) 0 else state.suppressedServerNotifyCount
             val nextState = state.copy(
-                activeOwnerUid = state.activeOwnerUid ?: effectiveOwnerUid,
+                activeOwnerUid = state.activeOwnerUid ?: currentUid,
                 unreadSmsUids = unreadSmsUids,
                 smsUnreadCount = smsCount,
                 lastServerNotifyCount = serverNotify,
@@ -560,9 +559,8 @@ class DefaultNotifyRepository internal constructor(
     ): Boolean {
         if (currentGen != startGen) return false
         if (startUid != null && currentUid != startUid) return false
-        if (startUid == null && currentUid != null &&
-            responseSessionUid != null && responseSessionUid != currentUid
-        ) {
+        if (startUid != null && responseSessionUid != null && responseSessionUid != startUid) return false
+        if (startUid == null && currentUid != null && (responseSessionUid == null || responseSessionUid != currentUid)) {
             return false
         }
         return true

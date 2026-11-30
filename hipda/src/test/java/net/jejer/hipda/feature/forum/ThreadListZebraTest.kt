@@ -592,7 +592,7 @@ class ThreadListZebraTest {
                                 onSelectMessageEntry = {},
                                 onOpenConversation = {},
                                 onOpenThread = {},
-                                onOpenUserProfile = { _, _ -> },
+                                onOpenUserProfile = { _, _, _ -> },
                                 onOpenLogin = {},
                                 contentPadding = PaddingValues(0.dp),
                                 listState = rememberLazyListState(),

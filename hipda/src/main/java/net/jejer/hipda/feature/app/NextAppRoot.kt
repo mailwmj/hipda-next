@@ -108,6 +108,7 @@ import net.jejer.hipda.ui.designsystem.state.HiStateAction
 import net.jejer.hipda.ui.shell.HiAdaptiveShell
 import net.jejer.hipda.ui.shell.HiSidebarAccount
 import net.jejer.hipda.ui.shell.HiSidebarState
+import net.jejer.hipda.ui.shell.ShellDestination
 import net.jejer.hipda.ui.shell.ShellPaneLayoutMode
 import net.jejer.hipda.ui.shell.ShellSidebarEntry
 import net.jejer.hipda.ui.shell.currentShellPaneLayout
@@ -395,7 +396,13 @@ fun NextAppRoot(
                 CompositionLocalProvider(LocalHiGlassSuspended provides (isImageViewerOpen || editorHost.isFullScreen)) {
                 HiAdaptiveShell(
                     selected = appState.selectedDestination,
-                    onSelect = hostViewModel::selectDestination,
+                    onSelect = { destination ->
+                        if (destination == ShellDestination.Messages) {
+                            hostViewModel.openMessagesDestination(smsUnread, notifyUnread)
+                        } else {
+                            hostViewModel.selectDestination(destination)
+                        }
+                    },
                     sidebarState = sidebarState,
                     onSelectSidebarEntry = hostViewModel::selectSidebarEntry,
                     onToggleSidebarCollapsed = { next -> hostViewModel.persistSidebarCollapsed(isLandscape, next) },
@@ -532,7 +539,7 @@ fun NextAppRoot(
                         userProfileContent = { profile, showBack, onBack, padding ->
                             if (settingsProfilePaneRenderer != null) {
                                 settingsProfilePaneRenderer.UserProfileContent(
-                                    profile.uid, profile.username, showBack, onBack,
+                                    profile.uid, profile.username, profile.openThreadsTab, profile.navId, showBack, onBack,
                                     hostViewModel::openThread, hostViewModel::pushSmsConversation, openLogin, padding,
                                 )
                             } else {

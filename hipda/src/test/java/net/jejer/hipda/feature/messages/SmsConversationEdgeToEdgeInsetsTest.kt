@@ -62,7 +62,7 @@ class SmsConversationEdgeToEdgeInsetsTest {
                         args = SmsConversationArgs(uid = "42", username = "Alice"),
                         showBack = true,
                         onBack = {},
-                        onOpenUserProfile = { _, _ -> },
+                        onOpenUserProfile = { _, _, _ -> },
                         onOpenLogin = {},
                         contentPadding = PaddingValues(bottom = 48.dp),
                         viewModel = vm,

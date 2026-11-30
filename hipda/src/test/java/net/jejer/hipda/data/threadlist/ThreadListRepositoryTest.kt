@@ -57,6 +57,7 @@ import net.jejer.hipda.data.settings.SettingsRepository
 import net.jejer.hipda.data.settings.ThemeMode
 import net.jejer.hipda.data.user.BlacklistMutationResult
 import net.jejer.hipda.data.user.BlacklistRepository
+import net.jejer.hipda.feature.messages.FakeNotifyRepository
 import net.jejer.hipda.data.user.BlacklistSnapshot
 import net.jejer.hipda.data.user.BlacklistSyncResult
 import net.jejer.hipda.di.ThreadListModule
@@ -163,6 +164,7 @@ class ThreadListRepositoryTest {
             settingsRepository = settingsRepository,
             blacklistRepository = blacklistRepository,
             browseHistoryDao = browseHistoryDao,
+            notifyRepository = FakeNotifyRepository(),
         )
     }
 

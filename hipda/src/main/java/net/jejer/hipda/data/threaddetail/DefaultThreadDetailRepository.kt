@@ -21,6 +21,7 @@ import net.jejer.hipda.data.local.BrowseHistoryEntity
 import net.jejer.hipda.data.local.ReadingFilterMode
 import net.jejer.hipda.data.local.ReadingPositionDao
 import net.jejer.hipda.data.local.ReadingPositionEntity
+import net.jejer.hipda.data.message.NotifyRepository
 import net.jejer.hipda.data.network.access.AccessPriority
 import net.jejer.hipda.data.settings.SettingsRepository
 import net.jejer.hipda.data.user.BlacklistRepository
@@ -45,6 +46,7 @@ class DefaultThreadDetailRepository internal constructor(
     private val blacklistRepository: BlacklistRepository,
     private val browseHistoryDao: BrowseHistoryDao,
     private val readingPositionDao: ReadingPositionDao,
+    private val notifyRepository: NotifyRepository,
     private val clock: () -> Long,
     private val maxBrowseHistory: Int,
 ) : ThreadDetailRepository {
@@ -63,6 +65,7 @@ class DefaultThreadDetailRepository internal constructor(
         blacklistRepository: BlacklistRepository,
         browseHistoryDao: BrowseHistoryDao,
         readingPositionDao: ReadingPositionDao,
+        notifyRepository: NotifyRepository,
     ) : this(
         forumHttpClient = forumHttpClient,
         authRepository = authRepository,
@@ -70,6 +73,7 @@ class DefaultThreadDetailRepository internal constructor(
         blacklistRepository = blacklistRepository,
         browseHistoryDao = browseHistoryDao,
         readingPositionDao = readingPositionDao,
+        notifyRepository = notifyRepository,
         clock = System::currentTimeMillis,
         maxBrowseHistory = DEFAULT_MAX_BROWSE_HISTORY,
     )
@@ -326,6 +330,7 @@ class DefaultThreadDetailRepository internal constructor(
             }
         }
         val forumServer = settingsRepository.settings.first().forumServer
+        val accountUidAtStart = authRepository.currentAccount.value?.uid
         val response = try {
             forumHttpClient.postGbkForm(
                 relativePath = buildVotePollPath(fid = fid, tid = normalizedTid),
@@ -356,6 +361,7 @@ class DefaultThreadDetailRepository internal constructor(
                         landedPage.meta.session.isLoggedIn &&
                         landedPage.meta.errorMessage == null
                     ) {
+                        syncUnreadFromPageMeta(accountUidAtStart, landedPage.meta)
                         return PollVoteResult.Success(
                             refreshedPage = landedPage,
                             poll = landedPage.firstFloorPoll(),
@@ -430,6 +436,7 @@ class DefaultThreadDetailRepository internal constructor(
         priority: AccessPriority,
     ): ThreadDetailLoadResult {
         val forumServer = settingsRepository.settings.first().forumServer
+        val accountUidAtStart = authRepository.currentAccount.value?.uid
         val response = try {
             forumHttpClient.getHtml(
                 relativePath = relativePath,
@@ -462,6 +469,7 @@ class DefaultThreadDetailRepository internal constructor(
         if (failure != null) {
             return failure
         }
+        syncUnreadFromPageMeta(accountUidAtStart, parsed.meta)
 
         val resolvedForumName = forumName?.trim()?.takeIf { it.isNotEmpty() }
             ?: extractForumNameFromNav(doc)
@@ -692,6 +700,12 @@ class DefaultThreadDetailRepository internal constructor(
         )
     } else {
         PollVotePostOutcome.Failed(ThreadDetailError.SiteError(message))
+    }
+
+    private fun syncUnreadFromPageMeta(accountUidAtStart: String?, meta: DiscuzPageMeta) {
+        if (accountUidAtStart != null && authRepository.currentAccount.value?.uid == accountUidAtStart &&
+            meta.session.isLoggedIn && (meta.session.uid == null || meta.session.uid == accountUidAtStart)
+        ) notifyRepository.updateFromPageMeta(meta.promptCounts)
     }
 
     private fun isSignedIn(): Boolean = authRepository.currentAccount.value != null

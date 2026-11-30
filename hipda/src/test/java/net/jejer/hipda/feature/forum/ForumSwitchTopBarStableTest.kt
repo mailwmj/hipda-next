@@ -74,6 +74,7 @@ import net.jejer.hipda.data.settings.PaneSplit
 import net.jejer.hipda.data.settings.SettingsRepository
 import net.jejer.hipda.data.settings.ThemeMode
 import net.jejer.hipda.data.threadlist.DefaultThreadListRepository
+import net.jejer.hipda.feature.messages.FakeNotifyRepository
 import net.jejer.hipda.data.threadlist.ThreadListBatchResult
 import net.jejer.hipda.data.threadlist.ThreadListItem
 import net.jejer.hipda.data.threadlist.ThreadListLoadResult
@@ -597,6 +598,7 @@ class ForumSwitchTopBarStableTest {
                 settingsRepository = settingsRepo,
                 blacklistRepository = ProbeBlacklistRepository(),
                 browseHistoryDao = database.browseHistoryDao(),
+                notifyRepository = FakeNotifyRepository(),
             )
             val loadMoreFids = CopyOnWriteArrayList<Int>()
             val countingRepo = object : ThreadListRepository by realThreadListRepo {

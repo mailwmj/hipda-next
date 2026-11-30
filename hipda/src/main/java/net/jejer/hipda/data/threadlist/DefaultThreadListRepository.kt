@@ -18,6 +18,7 @@ import net.jejer.hipda.data.auth.AuthRequiredReason
 import net.jejer.hipda.data.auth.ForumHtmlResponse
 import net.jejer.hipda.data.auth.ForumHttpClient
 import net.jejer.hipda.data.local.BrowseHistoryDao
+import net.jejer.hipda.data.message.NotifyRepository
 import net.jejer.hipda.data.network.access.AccessPriority
 import net.jejer.hipda.data.settings.SettingsRepository
 import net.jejer.hipda.data.user.BlacklistRepository
@@ -36,6 +37,7 @@ class DefaultThreadListRepository @Inject constructor(
     private val settingsRepository: SettingsRepository,
     private val blacklistRepository: BlacklistRepository,
     private val browseHistoryDao: BrowseHistoryDao,
+    private val notifyRepository: NotifyRepository,
 ) : ThreadListRepository {
 
     private val cacheEntries = ConcurrentHashMap<ThreadListQuery, QueryCacheEntry>()
@@ -310,7 +312,8 @@ class DefaultThreadListRepository @Inject constructor(
                 typeId = normalizedTypeId,
                 sortByPostTime = resolvedSortByPostTime,
             )
-            val requireAuth = authRepository.currentAccount.value != null
+            val accountUidAtStart = authRepository.currentAccount.value?.uid
+            val requireAuth = accountUidAtStart != null
             val response = try {
                 forumHttpClient.getHtml(
                     relativePath = relativePath,
@@ -337,6 +340,7 @@ class DefaultThreadListRepository @Inject constructor(
                 }
                 return pageError
             }
+            syncUnreadFromPageMeta(accountUidAtStart, parsed.meta)
 
             pagesFetchedInBatch++
             fetchedPage = currentPage
@@ -406,6 +410,12 @@ class DefaultThreadListRepository @Inject constructor(
             stopReason = stopReason,
             partialError = partialError,
         )
+    }
+
+    private fun syncUnreadFromPageMeta(accountUidAtStart: String?, meta: DiscuzPageMeta) {
+        if (accountUidAtStart != null && authRepository.currentAccount.value?.uid == accountUidAtStart &&
+            meta.session.isLoggedIn && (meta.session.uid == null || meta.session.uid == accountUidAtStart)
+        ) notifyRepository.updateFromPageMeta(meta.promptCounts)
     }
 
     private fun entryFor(canonicalQuery: ThreadListQuery): QueryCacheEntry =

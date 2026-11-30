@@ -111,6 +111,7 @@ import net.jejer.hipda.data.settings.ForumSwitchStyle
 import net.jejer.hipda.data.settings.SettingsRepository
 import net.jejer.hipda.data.settings.ThemeMode
 import net.jejer.hipda.data.threadlist.DefaultThreadListRepository
+import net.jejer.hipda.feature.messages.FakeNotifyRepository
 import net.jejer.hipda.data.threadlist.ThreadListLoadResult
 import net.jejer.hipda.data.threadlist.ThreadListQuery
 import net.jejer.hipda.data.threadlist.ThreadListRepository
@@ -1173,6 +1174,7 @@ class ForumSidebarSwitchTest {
                 settingsRepository = settingsRepo,
                 blacklistRepository = EmptyBlacklistRepository(),
                 browseHistoryDao = database.browseHistoryDao(),
+                notifyRepository = FakeNotifyRepository(),
             )
             val loadMoreFids = CopyOnWriteArrayList<Int>()
             val countingRepo = object : ThreadListRepository by realRepo {

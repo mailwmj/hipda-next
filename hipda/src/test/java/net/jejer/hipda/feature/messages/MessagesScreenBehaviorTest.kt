@@ -94,7 +94,7 @@ class MessagesScreenBehaviorTest {
                 HiTheme(themeMode = HiThemeMode.LIGHT, seed = HiColorPresets.Brand.toSeed()) {
                     CompositionLocalProvider(LocalPaneSnackbarController provides controller) {
                         Box(Modifier.fillMaxSize()) {
-                            renderer.ConversationContent(SmsConversationArgs("20000", "Alice"), true, {}, { _, _ -> }, {}, PaddingValues(0.dp))
+                            renderer.ConversationContent(SmsConversationArgs("20000", "Alice"), true, {}, { _, _, _ -> }, {}, PaddingValues(0.dp))
                             HiSnackbarHost(hostState = snackbarHostState, bottomClearance = 0.dp, modifier = Modifier.align(Alignment.BottomCenter))
                         }
                     }
@@ -161,7 +161,7 @@ class MessagesScreenBehaviorTest {
                 HiTheme(themeMode = HiThemeMode.LIGHT, seed = HiColorPresets.Brand.toSeed()) {
                     CompositionLocalProvider(LocalPaneSnackbarController provides controller) {
                         Box(Modifier.fillMaxSize()) {
-                            renderer.ConversationContent(SmsConversationArgs("20000", "Bob"), true, {}, { _, _ -> }, {}, PaddingValues(0.dp))
+                            renderer.ConversationContent(SmsConversationArgs("20000", "Bob"), true, {}, { _, _, _ -> }, {}, PaddingValues(0.dp))
                             HiSnackbarHost(hostState = snackbarHostState, bottomClearance = 0.dp, modifier = Modifier.align(Alignment.BottomCenter))
                         }
                     }
@@ -232,7 +232,7 @@ class MessagesScreenBehaviorTest {
                 HiTheme(themeMode = HiThemeMode.LIGHT, seed = HiColorPresets.Brand.toSeed()) {
                     CompositionLocalProvider(LocalPaneSnackbarController provides controller) {
                         Box(Modifier.fillMaxSize()) {
-                            renderer.ConversationContent(SmsConversationArgs("20000", "Bob"), true, {}, { _, _ -> }, {}, PaddingValues(0.dp))
+                            renderer.ConversationContent(SmsConversationArgs("20000", "Bob"), true, {}, { _, _, _ -> }, {}, PaddingValues(0.dp))
                             HiSnackbarHost(hostState = snackbarHostState, bottomClearance = 0.dp, modifier = Modifier.align(Alignment.BottomCenter))
                         }
                     }
@@ -283,7 +283,7 @@ class MessagesScreenBehaviorTest {
                     HiTheme(themeMode = HiThemeMode.LIGHT, seed = HiColorPresets.Brand.toSeed()) {
                         CompositionLocalProvider(LocalPaneSnackbarController provides controller) {
                             Box(Modifier.fillMaxSize()) {
-                                SmsConversationScreen(SmsConversationArgs("20000", "Bob"), true, {}, { _, _ -> }, {}, PaddingValues(0.dp), vm)
+                                SmsConversationScreen(SmsConversationArgs("20000", "Bob"), true, {}, { _, _, _ -> }, {}, PaddingValues(0.dp), vm)
                                 HiSnackbarHost(hostState = snackbarHostState, bottomClearance = 0.dp, modifier = Modifier.align(Alignment.BottomCenter))
                             }
                         }
@@ -359,7 +359,7 @@ class MessagesScreenBehaviorTest {
                     HiTheme(themeMode = HiThemeMode.LIGHT, seed = HiColorPresets.Brand.toSeed()) {
                         CompositionLocalProvider(LocalPaneSnackbarController provides controller) {
                             Box(Modifier.fillMaxSize()) {
-                                SmsConversationScreen(SmsConversationArgs("20000", "Bob"), true, {}, { _, _ -> }, {}, PaddingValues(0.dp), vm)
+                                SmsConversationScreen(SmsConversationArgs("20000", "Bob"), true, {}, { _, _, _ -> }, {}, PaddingValues(0.dp), vm)
                                 HiSnackbarHost(hostState = snackbarHostState, bottomClearance = 0.dp, modifier = Modifier.align(Alignment.BottomCenter))
                             }
                         }
@@ -446,7 +446,7 @@ class MessagesScreenBehaviorTest {
                 val listState = rememberLazyListState()
                 HiTheme(themeMode = HiThemeMode.LIGHT, seed = HiColorPresets.Brand.toSeed()) {
                     renderer.ListContent(
-                        ShellSidebarEntry.Sms, isSidebar, false, null, null, {}, {}, {}, { _, _ -> }, { loginClicks++ }, PaddingValues(0.dp), listState,
+                        ShellSidebarEntry.Sms, isSidebar, false, null, null, {}, {}, {}, { _, _, _ -> }, { loginClicks++ }, PaddingValues(0.dp), listState,
                     )
                 }
             }
@@ -512,7 +512,7 @@ class MessagesScreenBehaviorTest {
                     Box(Modifier.width(274.dp)) {
                         renderer.ListContent(
                             ShellSidebarEntry.Sms, isSidebar = true, showBack = false, onBack = null, selectedConversationUid = null,
-                            onSelectMessageEntry = {}, onOpenConversation = {}, onOpenThread = {}, onOpenUserProfile = { _, _ -> }, onOpenLogin = {},
+                            onSelectMessageEntry = {}, onOpenConversation = {}, onOpenThread = {}, onOpenUserProfile = { _, _, _ -> }, onOpenLogin = {},
                             contentPadding = PaddingValues(0.dp), listState = listState,
                         )
                     }
@@ -549,7 +549,7 @@ class MessagesScreenBehaviorTest {
                 val listState = rememberLazyListState()
                 HiTheme(themeMode = HiThemeMode.LIGHT, seed = HiColorPresets.Brand.toSeed()) {
                     renderer.ListContent(
-                        ShellSidebarEntry.Sms, false, false, null, null, {}, {}, {}, { _, _ -> }, {}, PaddingValues(0.dp), listState,
+                        ShellSidebarEntry.Sms, false, false, null, null, {}, {}, {}, { _, _, _ -> }, {}, PaddingValues(0.dp), listState,
                     )
                 }
             }
@@ -587,7 +587,7 @@ class MessagesScreenBehaviorTest {
                     CompositionLocalProvider(LocalPaneSnackbarController provides controller) {
                         Box(Modifier.fillMaxSize()) {
                             renderer.ListContent(
-                                currentEntry, false, false, null, null, { currentEntry = it }, {}, { openedThreads += it }, { _, _ -> }, {}, PaddingValues(0.dp), listState,
+                                currentEntry, false, false, null, null, { currentEntry = it }, {}, { openedThreads += it }, { _, _, _ -> }, {}, PaddingValues(0.dp), listState,
                             )
                             HiSnackbarHost(hostState = snackbarHostState, bottomClearance = 0.dp, modifier = Modifier.align(Alignment.BottomCenter))
                         }
@@ -652,7 +652,7 @@ class MessagesScreenBehaviorTest {
                         },
                         onOpenConversation = {},
                         onOpenThread = {},
-                        onOpenUserProfile = { _, _ -> },
+                        onOpenUserProfile = { _, _, _ -> },
                         onOpenLogin = {},
                         contentPadding = PaddingValues(0.dp),
                         listState = listState,
@@ -721,7 +721,7 @@ class MessagesScreenBehaviorTest {
                         onSelectMessageEntry = {},
                         onOpenConversation = {},
                         onOpenThread = {},
-                        onOpenUserProfile = { _, _ -> },
+                        onOpenUserProfile = { _, _, _ -> },
                         onOpenLogin = {},
                         contentPadding = PaddingValues(0.dp),
                         listState = listState,
@@ -806,7 +806,7 @@ class MessagesScreenBehaviorTest {
                         onSelectMessageEntry = {},
                         onOpenConversation = {},
                         onOpenThread = {},
-                        onOpenUserProfile = { _, _ -> },
+                        onOpenUserProfile = { _, _, _ -> },
                         onOpenLogin = {},
                         contentPadding = PaddingValues(0.dp),
                         listState = listState,

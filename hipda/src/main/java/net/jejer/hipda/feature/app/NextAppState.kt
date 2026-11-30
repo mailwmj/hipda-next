@@ -19,7 +19,7 @@ typealias SettingsGroup = net.jejer.hipda.feature.common.SettingsGroup
 @Immutable
 sealed interface DetailDrilldownEntry {
     @Immutable
-    data class UserProfile(val uid: String, val username: String) : DetailDrilldownEntry
+    data class UserProfile(val uid: String, val username: String, val openThreadsTab: Boolean = false, val navId: Long = 0L) : DetailDrilldownEntry
 
     @Immutable
     data class SmsConversation(val args: SmsConversationArgs) : DetailDrilldownEntry
@@ -89,7 +89,11 @@ val NextAppStateSaver: Saver<NextAppState, Any> = listSaver(
             t?.tid, t?.title, t?.fid, t?.forumName, t?.author, t?.targetPid,
             s.detailDrilldownStack.flatMap { e ->
                 when (e) {
-                    is DetailDrilldownEntry.UserProfile -> listOf("u", e.uid, e.username)
+                    is DetailDrilldownEntry.UserProfile -> listOf(
+                        (if (e.openThreadsTab) "ut" else "u") + if (e.navId == 0L) "" else ":${e.navId}",
+                        e.uid,
+                        e.username,
+                    )
                     is DetailDrilldownEntry.SmsConversation -> listOf("s", e.args.uid, "")
                 }
             },
@@ -113,9 +117,13 @@ val NextAppStateSaver: Saver<NextAppState, Any> = listSaver(
             rawDrilldown.chunked(3).mapNotNull { p ->
                 val uid = p.getOrNull(1)?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
                 val name = p.getOrNull(2).orEmpty()
-                when (p.getOrNull(0)) {
-                    "u" -> DetailDrilldownEntry.UserProfile(uid, name)
-                    "s" -> DetailDrilldownEntry.SmsConversation(SmsConversationArgs(uid, ""))
+                val rawTag = p.getOrNull(0)
+                when {
+                    rawTag == "s" -> DetailDrilldownEntry.SmsConversation(SmsConversationArgs(uid, ""))
+                    rawTag == "u" -> DetailDrilldownEntry.UserProfile(uid, name)
+                    rawTag == "ut" -> DetailDrilldownEntry.UserProfile(uid, name, openThreadsTab = true)
+                    rawTag != null && rawTag.startsWith("u:") -> DetailDrilldownEntry.UserProfile(uid, name, false, rawTag.substring(2).toLongOrNull() ?: 0L)
+                    rawTag != null && rawTag.startsWith("ut:") -> DetailDrilldownEntry.UserProfile(uid, name, true, rawTag.substring(3).toLongOrNull() ?: 0L)
                     else -> null
                 }
             }
