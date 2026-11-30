@@ -1,6 +1,7 @@
 package net.jejer.hipda.parser.threadlist
 
 import net.jejer.hipda.parser.common.DiscuzCommonParser
+import net.jejer.hipda.parser.common.DiscuzStyleParser
 import net.jejer.hipda.parser.common.DiscuzTextDecoder
 import net.jejer.hipda.parser.common.DiscuzUrlHelper
 import net.jejer.hipda.parser.common.firstMatch
@@ -60,7 +61,9 @@ object ThreadListParser {
         val titleLink = subjectTh.firstMatch("span a") ?: return null
         val tid = DiscuzUrlHelper.extractQueryParam(titleLink.attr("href"), "tid").orEmpty()
         val title = DiscuzTextDecoder.decodeDoubleEscapedEntities(titleLink.text())
-        val titleColor = extractTitleColor(titleLink.attr("style"))
+        val titleStyle = titleLink.attr("style")
+        val titleColor = DiscuzStyleParser.extractStyleColor(titleStyle)
+        val isTitleBold = DiscuzStyleParser.isStyleBold(titleStyle)
 
         val typeElements = subjectTh.select("em a")
         val typeName = if (typeElements.isNotEmpty()) {
@@ -113,21 +116,8 @@ object ThreadListParser {
             viewCountText = viewCountText,
             withPic = withPic,
             maxPage = maxPage,
+            isTitleBold = isTitleBold,
         )
-    }
-
-    private fun extractTitleColor(styleAttr: String): String? {
-        if (styleAttr.isBlank()) return null
-        for (declaration in styleAttr.split(';')) {
-            val colonIndex = declaration.indexOf(':')
-            if (colonIndex <= 0) continue
-            val property = declaration.substring(0, colonIndex).trim()
-            if (property.equals("color", ignoreCase = true)) {
-                val value = declaration.substring(colonIndex + 1).trim()
-                if (value.isNotEmpty()) return value
-            }
-        }
-        return null
     }
 
     private fun extractThreadMaxPage(tbody: Element): Int {

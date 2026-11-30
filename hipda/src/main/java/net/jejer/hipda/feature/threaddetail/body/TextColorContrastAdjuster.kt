@@ -22,6 +22,10 @@ object TextColorContrastAdjuster {
     const val MIN_CONTRAST_RATIO: Float = 4.5f
     private const val SEARCH_SAFETY_MARGIN: Float = 0.08f
     private const val ACHROMATIC_CHROMA_EPSILON: Float = 0.002f
+    private const val VISITED_CHROMA_SCALE: Float = 0.65f
+    private const val VISITED_MIN_CHROMA: Float = 0.028f
+    private const val VISITED_LIGHTNESS_BLEND_CHROMATIC: Float = 0.14f
+    private const val VISITED_LIGHTNESS_BLEND_ACHROMATIC: Float = 0.32f
     private val RGB_FUNC_REGEX = Regex("""^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})(?:\s*,\s*[\d.]+)?\s*\)$""")
 
     fun wcagContrastRatio(first: Color, second: Color): Float {
@@ -88,6 +92,28 @@ object TextColorContrastAdjuster {
         }
         val calibrated = colorAtOklch(if (darken) lowL else highL, chroma, cosH, sinH)
         return if (wcagContrastRatio(calibrated, bg) >= minContrastRatio) calibrated else if (darken) Color.Black else Color.White
+    }
+
+    /**
+     * 基于未读已校正高亮色构造已读柔和变体：有彩色在 OKLCH 空间保色相降彩度并向 [background] 轻微收敛明度，
+     * 无彩色向 [background] 收敛明度，最后统一经 [adjustForBackground] 保证 8-bit sRGB 输出严格满足 [minContrastRatio]。
+     */
+    fun softenForVisited(
+        unreadForeground: Color,
+        background: Color,
+        minContrastRatio: Float = MIN_CONTRAST_RATIO,
+    ): Color {
+        val fg = unreadForeground.copy(alpha = 1f)
+        val bg = background.copy(alpha = 1f)
+        val (fgL, fgC, fgH) = fg.toOklch()
+        val (bgL, _, _) = bg.toOklch()
+        val isAchromatic = fgC < ACHROMATIC_CHROMA_EPSILON
+        val blend = if (isAchromatic) VISITED_LIGHTNESS_BLEND_ACHROMATIC else VISITED_LIGHTNESS_BLEND_CHROMATIC
+        val targetL = (fgL + (bgL - fgL) * blend).coerceIn(0f, 1f)
+        val targetC = if (isAchromatic) 0f else (fgC * VISITED_CHROMA_SCALE).coerceAtLeast(min(fgC * 0.85f, VISITED_MIN_CHROMA))
+        val rad = Math.toRadians(fgH.toDouble())
+        val softened = colorAtOklch(targetL, targetC, cos(rad).toFloat(), sin(rad).toFloat())
+        return adjustForBackground(softened, bg, minContrastRatio)
     }
 
     private fun parseHexColor(hex: String): Color? = when (hex.length) {

@@ -12,6 +12,8 @@ data class SearchItem(
     val avatarUrl: String?,
     val time: String?,
     val forumName: String?,
+    val titleColor: String? = null,
+    val isTitleBold: Boolean = false,
 )
 
 data class SearchPage(

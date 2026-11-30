@@ -85,11 +85,22 @@ class HiThemeSettingsAdapterTest {
     @Test
     fun fontStep_mapsZeroIndexedStepsAndClampsOutOfRange() {
         assertEquals(HiFontSizeStep.STEP_1, HiThemeSettingsAdapter.resolveFontSizeStep(-2))
-        assertEquals(HiFontSizeStep.STEP_1, HiThemeSettingsAdapter.resolveFontSizeStep(0))
-        assertEquals(HiFontSizeStep.STEP_2, HiThemeSettingsAdapter.resolveFontSizeStep(1))
-        assertEquals(HiFontSizeStep.STEP_3, HiThemeSettingsAdapter.resolveFontSizeStep(2))
-        assertEquals(HiFontSizeStep.STEP_4, HiThemeSettingsAdapter.resolveFontSizeStep(3))
-        assertEquals(HiFontSizeStep.STEP_5, HiThemeSettingsAdapter.resolveFontSizeStep(4))
-        assertEquals(HiFontSizeStep.STEP_5, HiThemeSettingsAdapter.resolveFontSizeStep(99))
+        val expected = listOf(
+            HiFontSizeStep.STEP_1,
+            HiFontSizeStep.STEP_2,
+            HiFontSizeStep.STEP_3,
+            HiFontSizeStep.STEP_4,
+            HiFontSizeStep.STEP_5,
+            HiFontSizeStep.STEP_6,
+            HiFontSizeStep.STEP_7,
+            HiFontSizeStep.STEP_8,
+            HiFontSizeStep.STEP_9,
+            HiFontSizeStep.STEP_10,
+        )
+        expected.forEachIndexed { index, step ->
+            assertEquals("fontStep=$index 应映射到 $step", step, HiThemeSettingsAdapter.resolveFontSizeStep(index))
+        }
+        assertEquals(HiFontSizeStep.STEP_10, HiThemeSettingsAdapter.resolveFontSizeStep(10))
+        assertEquals(HiFontSizeStep.STEP_10, HiThemeSettingsAdapter.resolveFontSizeStep(99))
     }
 }

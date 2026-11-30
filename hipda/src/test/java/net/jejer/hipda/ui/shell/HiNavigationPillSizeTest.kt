@@ -194,6 +194,14 @@ class HiNavigationPillSizeTest {
     @Test
     @Config(qualifiers = "w411dp-h891dp-xhdpi", fontScale = 1.3f)
     fun largeFont_step5_font130_w411_allFourLabelsUnclippedNoEllipsis_andPillAtLeast56dp() =
+        assertLargeFontBottomPillUnclipped(HiFontSizeStep.STEP_5)
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi", fontScale = 1.3f)
+    fun largeFont_step10_font130_w411_allFourLabelsUnclippedNoEllipsis_andPillAtLeast56dp() =
+        assertLargeFontBottomPillUnclipped(HiFontSizeStep.STEP_10)
+
+    private fun assertLargeFontBottomPillUnclipped(fontSizeStep: HiFontSizeStep) =
         withAnimatorDurationScale(0f) {
             var observedOuterFontScale = 0f
             setContent {
@@ -201,7 +209,7 @@ class HiNavigationPillSizeTest {
                 HiTheme(
                     themeMode = HiThemeMode.LIGHT,
                     seed = HiColorPresets.Brand.toSeed(),
-                    fontSizeStep = HiFontSizeStep.STEP_5,
+                    fontSizeStep = fontSizeStep,
                 ) {
                     HiAdaptiveShell(
                         selected = ShellDestination.Forum,
@@ -216,7 +224,7 @@ class HiNavigationPillSizeTest {
             assertEquals("系统字号缩放应注入为 1.3", 1.3f, observedOuterFontScale, 0.01f)
             val pillBounds = onNodeWithTag(HiShellTestTags.BottomPill).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             val pillHeightDp = with(density) { pillBounds.height.toDp() }
-            assertTrue("最大字号档下胶囊高度应 ≥ 56dp，实际 $pillHeightDp", pillHeightDp >= 56.dp)
+            assertTrue("最大字号档($fontSizeStep)下胶囊高度应 ≥ 56dp，实际 $pillHeightDp", pillHeightDp >= 56.dp)
 
             ShellDestination.entries.forEach { dest ->
                 val label = destinationLabels.getValue(dest)
@@ -294,12 +302,20 @@ class HiNavigationPillSizeTest {
 
     @Test
     @Config(qualifiers = "w411dp-h891dp-xhdpi", fontScale = 1.3f)
-    fun unreadBadge_largeFontStep5_99Plus_fullyVisibleAndUnclipped() = withAnimatorDurationScale(0f) {
+    fun unreadBadge_largeFontStep5_99Plus_fullyVisibleAndUnclipped() =
+        assertLargeFontUnreadBadgeUnclipped(HiFontSizeStep.STEP_5)
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi", fontScale = 1.3f)
+    fun unreadBadge_largeFontStep10_99Plus_fullyVisibleAndUnclipped() =
+        assertLargeFontUnreadBadgeUnclipped(HiFontSizeStep.STEP_10)
+
+    private fun assertLargeFontUnreadBadgeUnclipped(fontSizeStep: HiFontSizeStep) = withAnimatorDurationScale(0f) {
         setContent {
             HiTheme(
                 themeMode = HiThemeMode.LIGHT,
                 seed = HiColorPresets.Brand.toSeed(),
-                fontSizeStep = HiFontSizeStep.STEP_5,
+                fontSizeStep = fontSizeStep,
             ) {
                 HiAdaptiveShell(
                     selected = ShellDestination.Forum,

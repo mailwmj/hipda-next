@@ -138,7 +138,7 @@ internal fun SearchScreenContent(
                     uiState.results, uiState.challengeState, stringResource(R.string.search_empty_results), listState, contentPadding,
                     { "${it.tid.orEmpty()}:${it.pid.orEmpty()}:${it.title}" }, { vm?.refresh() }, { vm?.loadMore() }, { vm?.retry(it) }, onOpenLogin,
                     bodyWidthModifier.weight(1f), emptyAction = if (uiState.hasActiveFilters) HiStateAction(stringResource(R.string.search_action_clear_filters)) { vm?.clearFiltersAndRetry() } else null,
-                ) { item ->
+                ) { item, rowBg ->
                     val navArgs = item.tid?.takeIf(String::isNotBlank)?.let { tid ->
                         ThreadNavArgs(tid, item.title, forumName = item.forumName, author = item.author, targetPid = item.pid?.takeIf(String::isNotBlank))
                     }
@@ -150,6 +150,9 @@ internal fun SearchScreenContent(
                         time = item.time,
                         onLongClickLabel = openLastPageLabel,
                         onLongClick = navArgs?.let { args -> { onOpenThread(args.copy(openLastPage = true)) } },
+                        titleColor = item.titleColor,
+                        isTitleBold = item.isTitleBold,
+                        rowBackground = rowBg,
                     ) {
                         navArgs?.let(onOpenThread)
                     }

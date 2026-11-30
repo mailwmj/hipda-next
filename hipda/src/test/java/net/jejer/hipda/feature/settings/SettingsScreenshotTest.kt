@@ -114,7 +114,7 @@ class SettingsScreenshotTest {
                         AppSettings(
                             themeMode = ThemeMode.LIGHT,
                             themeSeed = AppSettings.THEME_SEED_WALLPAPER,
-                            fontStep = AppSettings.MAX_FONT_STEP,
+                            fontStep = HiFontSizeStep.STEP_5.ordinal,
                         ),
                     )
                 }
