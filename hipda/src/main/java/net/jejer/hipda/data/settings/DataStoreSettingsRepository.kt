@@ -34,6 +34,7 @@ internal object SettingsPreferenceKeys {
 
     // 论坛与发帖
     val FOLLOWED_FORUMS = stringPreferencesKey("followed_forums")
+    val FORUM_SWITCH_STYLE = stringPreferencesKey("forum_switch_style")
     val SHOW_STICKY_THREADS = booleanPreferencesKey("show_sticky_threads")
     val SORT_BY_POST_TIME = stringPreferencesKey("sort_by_post_time")
     val TAIL_ENABLED = booleanPreferencesKey("tail_enabled")
@@ -92,6 +93,9 @@ class DataStoreSettingsRepository(
 
     override suspend fun setFollowedForums(forumIds: List<Int>) =
         setPreference(SettingsPreferenceKeys.FOLLOWED_FORUMS, encodeFollowedForums(forumIds))
+
+    override suspend fun setForumSwitchStyle(style: ForumSwitchStyle) =
+        setPreference(SettingsPreferenceKeys.FORUM_SWITCH_STYLE, style.name)
 
     override suspend fun setShowStickyThreads(show: Boolean) =
         setPreference(SettingsPreferenceKeys.SHOW_STICKY_THREADS, show)
@@ -172,6 +176,11 @@ class DataStoreSettingsRepository(
         ),
         followedForums = decodeFollowedForums(
             prefs.safeString(SettingsPreferenceKeys.FOLLOWED_FORUMS),
+        ),
+        forumSwitchStyle = parseEnumOrDefault(
+            raw = prefs.safeString(SettingsPreferenceKeys.FORUM_SWITCH_STYLE),
+            entries = ForumSwitchStyle.entries,
+            default = ForumSwitchStyle.TABS,
         ),
         showStickyThreads = prefs.safeBoolean(SettingsPreferenceKeys.SHOW_STICKY_THREADS) ?: true,
         sortByPostTime = decodeSortByPostTime(

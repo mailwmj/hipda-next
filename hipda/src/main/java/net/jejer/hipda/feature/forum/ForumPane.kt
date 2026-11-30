@@ -72,7 +72,7 @@ fun ForumPane(
     onNewThreadClick: () -> Unit = {},
     onManageForumsClick: () -> Unit = {},
     viewModel: ForumViewModel = viewModel(),
-    topBarScrollState: ForumTopBarScrollState = rememberForumTopBarScrollState(collapsible = chromeSpec.showForumTabs),
+    topBarScrollState: ForumTopBarScrollState = rememberForumTopBarScrollState(collapsible = chromeSpec.showForumTabs || chromeSpec.onOpenSidebar != null),
 ) {
     LaunchedEffect(source) { viewModel.bindSource(source) }
     val uiState = viewModel.uiState.collectAsStateWithLifecycle().value
@@ -320,6 +320,7 @@ fun ForumPane(
             onNewThreadClick = onNewThreadClick,
             onSelectSortByPostTime = viewModel::setSortByPostTime,
             onManageForumsClick = onManageForumsClick,
+            onOpenSidebar = chromeSpec.onOpenSidebar,
             modifier = Modifier.align(Alignment.TopStart).onSizeChanged { topBarHeightRef[0] = it.height.toFloat() },
             selectedTypeId = if (sourceMatched) uiState.selectedTypeId else null,
             onSelectTypeId = onSelectTypeId,

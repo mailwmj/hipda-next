@@ -68,6 +68,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import net.jejer.hipda.R
+import net.jejer.hipda.data.settings.ForumSwitchStyle
 import net.jejer.hipda.data.settings.PaneSplit
 import net.jejer.hipda.feature.common.DetailChromeSpec
 import net.jejer.hipda.feature.common.ForumChromeSpec
@@ -210,6 +211,8 @@ fun MultiPaneReadingContainer(
     contentPadding: PaddingValues,
     persistedPaneSplit: PaneSplit,
     onPaneSplitChange: (PaneSplit) -> Unit,
+    forumSwitchStyle: ForumSwitchStyle,
+    onOpenSidebarDrawer: (() -> Unit)?,
     modifier: Modifier = Modifier,
     destination: ShellDestination = appState.selectedDestination,
     slotHolder: MultiPaneSlotHolder = rememberMultiPaneSlotHolder(hostViewModel),
@@ -307,12 +310,14 @@ fun MultiPaneReadingContainer(
     val detailPanePadding = remember(paneLayout.layoutMode, contentPadding, navBarsBottom) {
         if (paneLayout.layoutMode == ShellPaneLayoutMode.HingeTwoPane) PaddingValues(bottom = navBarsBottom) else contentPadding
     }
-    val forumChromeSpec = remember(isActiveDestination, paneLayout.isSidebar, paneLayout.layoutMode, shellGlassState, middleGlassState) {
+    val showForumTabs = !paneLayout.isSidebar && forumSwitchStyle == ForumSwitchStyle.TABS
+    val openSidebar = if (isActiveDestination && !paneLayout.isSidebar && forumSwitchStyle == ForumSwitchStyle.SIDEBAR) onOpenSidebarDrawer else null
+    val forumChromeSpec = remember(isActiveDestination, paneLayout.isSidebar, paneLayout.layoutMode, shellGlassState, middleGlassState, showForumTabs, openSidebar) {
         when {
-            !isActiveDestination -> ForumChromeSpec(!paneLayout.isSidebar, useGlassTopBar = false, externalGlassState = null)
-            paneLayout.layoutMode == ShellPaneLayoutMode.HingeTwoPane -> ForumChromeSpec(true, useGlassTopBar = false, externalGlassState = shellGlassState)
-            paneLayout.isSidebar -> ForumChromeSpec(false, useGlassTopBar = true, externalGlassState = middleGlassState)
-            else -> ForumChromeSpec(true, useGlassTopBar = true, externalGlassState = shellGlassState)
+            !isActiveDestination -> ForumChromeSpec(showForumTabs, useGlassTopBar = false, externalGlassState = null, onOpenSidebar = null)
+            paneLayout.layoutMode == ShellPaneLayoutMode.HingeTwoPane -> ForumChromeSpec(showForumTabs, useGlassTopBar = false, externalGlassState = shellGlassState, onOpenSidebar = openSidebar)
+            paneLayout.isSidebar -> ForumChromeSpec(false, useGlassTopBar = true, externalGlassState = middleGlassState, onOpenSidebar = null)
+            else -> ForumChromeSpec(showForumTabs, useGlassTopBar = true, externalGlassState = shellGlassState, onOpenSidebar = openSidebar)
         }
     }
     val fullScreenToggle = remember(paneLayout.hasDetailPane, branchAppState.isFullScreenReading, hostViewModel) {
