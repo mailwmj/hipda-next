@@ -17,9 +17,11 @@ import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
@@ -43,6 +45,7 @@ import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
+import mockwebserver3.SocketEffect
 import net.jejer.hipda.data.account.SavedAccount
 import net.jejer.hipda.data.auth.AuthRepository
 import net.jejer.hipda.data.auth.FakeCredentialsStore
@@ -427,6 +430,124 @@ class M1IndependentProbesTest {
     }
 
     @Test
+    fun failedMessageLoadsDoNotRetryOnReentryUntilUnreadRisesAndPullToRefreshStillWorks() {
+        fun rows(count: Int, summary: String) = List(count) { index ->
+            val peer = PEER.copy(uid = (20_000 + index).toString(), username = "FailureProbePeer$index")
+            SmsRow(peer, "$summary ${index + 1}", unread = true)
+        }
+
+        fun selectTab(label: String) {
+            val tab = compose.onNode(hasText(label) and hasClickAction())
+            tab.performClick()
+            tab.assertIsSelected()
+            settle()
+        }
+
+        fun assertQuietReentries(failure: String, active: String, other: String) {
+            val smsBefore = pmCount("privatepm")
+            val noticeBefore = forum.count("notice.php")
+            val pollBefore = pmCount()
+            val promptsBefore = challengePrompts.get()
+            repeat(10) {
+                leaveMessages()
+                enterMessages()
+                compose.onNode(hasText(active) and hasClickAction()).assertIsSelected()
+                selectTab(other)
+                selectTab(active)
+            }
+            assertEquals("$failure: no automatic SMS requests", smsBefore, pmCount("privatepm"))
+            assertEquals("$failure: no automatic reminder requests", noticeBefore, forum.count("notice.php"))
+            assertEquals("$failure: no additional background checks", pollBefore, pmCount())
+            assertEquals("$failure: no new verification prompt", promptsBefore, challengePrompts.get())
+        }
+
+        fun publishUnread(smsCount: Int, reminderCount: Int) {
+            forum.poll.set { smsPage(ALICE, reminders = reminderCount, rows = rows(smsCount, "Unread")) }
+            assertTrue(runBlocking { unread.pollUnreadCounts(AccessPriority.BackgroundSilent) } is NotificationPollResult.Success)
+            assertEquals(smsCount, unread.smsUnreadCount.value)
+            assertEquals(reminderCount, unread.notifyUnreadCount.value)
+        }
+
+        fun pullToRefresh() {
+            compose.onRoot().performTouchInput {
+                swipeDown(startY = height * 0.27f, endY = height * 0.72f)
+            }
+        }
+
+        activate(ALICE)
+        forum.poll.set { smsPage(ALICE, reminders = 1, rows = rows(1, "Unread")) }
+        forum.notice.set { reminderPage("Initial reminder") }
+        forum.smsFailure = MockResponse.Builder().code(500).build()
+        launchActivity()
+        await("both tabs start with unread") { unread.smsUnreadCount.value == 1 && unread.notifyUnreadCount.value == 1 }
+        enterMessages()
+        waitForText("加载失败")
+        assertEquals("first SMS load got one HTTP 500", 1, pmCount("privatepm"))
+        selectTab("提醒")
+        waitForText("Initial reminder")
+        assertEquals(1, forum.count("notice.php"))
+        selectTab("短消息")
+        assertQuietReentries("HTTP 500 on first load", "短消息", "提醒")
+
+        leaveMessages()
+        forum.smsFailure = null
+        forum.sms.set { smsPage(ALICE, reminders = 1, rows = rows(2, "SMS after HTTP 500")) }
+        publishUnread(smsCount = 2, reminderCount = 1)
+        enterMessages()
+        waitForText("SMS after HTTP 500 2")
+        assertEquals("SMS unread 1 to 2 retriggers exactly once", 2, pmCount("privatepm"))
+
+        selectTab("提醒")
+        leaveMessages()
+        forum.noticeFailure = MockResponse.Builder()
+            .body("Response interrupted before the entire body was sent")
+            .onResponseBody(SocketEffect.CloseSocket())
+            .build()
+        publishUnread(smsCount = 2, reminderCount = 2)
+        enterMessages()
+        waitForText("网络连接失败")
+        assertEquals("reminder reentry received an interrupted response", 2, forum.count("notice.php"))
+        assertQuietReentries("disconnection on reminder reentry", "提醒", "短消息")
+
+        leaveMessages()
+        forum.noticeFailure = null
+        forum.notice.set { reminderPage("Initial reminder", "Second reminder", "Reminder after disconnection") }
+        publishUnread(smsCount = 2, reminderCount = 3)
+        enterMessages()
+        waitForText("Reminder after disconnection")
+        assertEquals("reminder unread 2 to 3 retriggers exactly once", 3, forum.count("notice.php"))
+
+        forum.notice.set { reminderPage("Initial reminder", "Second reminder", "Reminder after manual pull") }
+        pullToRefresh()
+        waitForText("Reminder after manual pull")
+        assertEquals("manual reminder pull with unchanged unread sends one request", 4, forum.count("notice.php"))
+
+        selectTab("短消息")
+        leaveMessages()
+        forum.smsFailure = challengeResponse()
+        publishUnread(smsCount = 3, reminderCount = 3)
+        enterMessages()
+        waitForText("安全验证未完成")
+        assertEquals("one verification was opened and cancelled", 1, challengePrompts.get())
+        assertEquals("one SMS request got the challenge", 3, pmCount("privatepm"))
+        assertQuietReentries("cancelled verification on SMS reentry", "短消息", "提醒")
+
+        leaveMessages()
+        forum.smsFailure = null
+        forum.sms.set { smsPage(ALICE, reminders = 3, rows = rows(4, "SMS after cancelled verification")) }
+        publishUnread(smsCount = 4, reminderCount = 3)
+        enterMessages()
+        waitForText("SMS after cancelled verification 4")
+        assertEquals("SMS unread 3 to 4 retriggers exactly once", 4, pmCount("privatepm"))
+
+        forum.sms.set { smsPage(ALICE, reminders = 3, rows = rows(4, "SMS after manual pull")) }
+        pullToRefresh()
+        waitForText("SMS after manual pull 1")
+        assertEquals("manual SMS pull with unchanged unread sends one request", 5, pmCount("privatepm"))
+        assertEquals("no further verification after cancellation", 1, challengePrompts.get())
+    }
+
+    @Test
     fun onlyRemindersOpensRemindersAndManualSmsChoiceRespectsBothAndNeither() {
         activate(ALICE)
         forum.poll.set { smsPage(ALICE, reminders = 3) }
@@ -638,6 +759,8 @@ private class ProbeForum : Dispatcher() {
     val detail = AtomicReference<() -> String>({ threadPage("thread_detail/thread_p1.html", ALICE, 0, 0) })
     val sms = AtomicReference<() -> String>({ smsPage(ALICE) })
     val notice = AtomicReference<() -> String>({ reminderPage() })
+    @Volatile var smsFailure: MockResponse? = null
+    @Volatile var noticeFailure: MockResponse? = null
     @Volatile var challengePoll = false
     @Volatile private var signedIn: SavedAccount = ALICE
     private val heldResponses = CopyOnWriteArrayList<HeldResponse>()
@@ -668,14 +791,11 @@ private class ProbeForum : Dispatcher() {
             "forumdisplay.php" -> list.get()?.let { html(it()) } ?: MockResponse.Builder().code(500).build()
             "viewthread.php" -> html(detail.get().invoke())
             "pm.php" -> when (filter) {
-                "newpm" -> if (challengePoll) {
-                    MockResponse.Builder().code(403).addHeader("cf-mitigated", "challenge")
-                        .body("<title>Just a moment...</title>").build()
-                } else html(poll.get().invoke())
-                "privatepm" -> html(sms.get().invoke())
+                "newpm" -> if (challengePoll) challengeResponse() else html(poll.get().invoke())
+                "privatepm" -> smsFailure ?: html(sms.get().invoke())
                 else -> html(conversationPage(if (url.queryParameter("uid") == OTHER.uid) OTHER else PEER))
             }
-            "notice.php" -> html(notice.get().invoke())
+            "notice.php" -> noticeFailure ?: html(notice.get().invoke())
             "misc.php" -> if (request.method == "POST" && url.queryParameter("action") == "votepoll") {
                 html(detail.get().invoke())
             } else MockResponse.Builder().code(404).build()
@@ -768,6 +888,12 @@ private fun threadPage(
 
 private fun fixture(path: String): String =
     requireNotNull(M1IndependentProbesTest::class.java.getResource("/samples/$path")).readText()
+
+private fun challengeResponse(): MockResponse = MockResponse.Builder()
+    .code(403)
+    .addHeader("cf-mitigated", "challenge")
+    .body("<title>Just a moment...</title>")
+    .build()
 
 private fun html(body: String): MockResponse = MockResponse.Builder()
     .addHeader("Content-Type", "text/html; charset=GBK")
