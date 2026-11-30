@@ -36,6 +36,14 @@
 
 <br>
 
+<a href="docs/media/hipda-next-demo.mp4">
+  <img src="docs/media/hipda-next-demo.webp" width="92%" alt="HiPDA 25 秒演示：液态玻璃与折叠屏展开三栏">
+</a>
+<br>
+<a href="docs/media/hipda-next-demo.mp4"><strong>▶ 观看 25 秒演示视频</strong></a>
+
+<br>
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/hero-wide-3pane-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/hero-wide-3pane-light.png">
