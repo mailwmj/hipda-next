@@ -332,12 +332,7 @@ fun NextAppRoot(
         mutableStateOf(
             when {
                 appState.isFullScreenReading -> 0.dp
-                currentPaneLayout.isThreePane -> resolveEffectiveMiddlePaneWidthDp(
-                    paneLayout = currentPaneLayout,
-                    hasDetailContent = appState.hasDetailContent,
-                    persistedSplit = persistedSplit,
-                    persistedMiddleWidthDp = persistedMiddleWidthDp,
-                ).dp
+                currentPaneLayout.isThreePane -> resolveEffectiveMiddlePaneWidthDp(currentPaneLayout, appState.hasDetailContent, persistedSplit, persistedMiddleWidthDp).dp
                 else -> currentPaneLayout.middlePaneWidthDp.dp
             },
         )

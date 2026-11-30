@@ -242,12 +242,8 @@ class DataStoreSettingsRepository(
             entries = PaneSplit.entries,
             default = PaneSplit.DEFAULT,
         ),
-        paneMiddleWidthPortraitDp = sanitizePaneMiddleWidthDp(
-            prefs.safeInt(SettingsPreferenceKeys.PANE_MIDDLE_WIDTH_PORTRAIT_DP),
-        ),
-        paneMiddleWidthLandscapeDp = sanitizePaneMiddleWidthDp(
-            prefs.safeInt(SettingsPreferenceKeys.PANE_MIDDLE_WIDTH_LANDSCAPE_DP),
-        ),
+        paneMiddleWidthPortraitDp = sanitizePaneMiddleWidthDp(prefs.safeInt(SettingsPreferenceKeys.PANE_MIDDLE_WIDTH_PORTRAIT_DP)),
+        paneMiddleWidthLandscapeDp = sanitizePaneMiddleWidthDp(prefs.safeInt(SettingsPreferenceKeys.PANE_MIDDLE_WIDTH_LANDSCAPE_DP)),
         sidebarCollapsedPortrait =
             prefs.safeBoolean(SettingsPreferenceKeys.SIDEBAR_COLLAPSED_PORTRAIT) ?: false,
         sidebarCollapsedLandscape =

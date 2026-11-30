@@ -175,7 +175,7 @@ fun rememberFullEditorHostController(
     injectedViewModel: FullEditorViewModel? = null, injectedRequestBus: FullEditorRequestBus? = null,
     emojiPanelSlot: (@Composable (QuickReplyEmojiPanelHost) -> Unit)? = null,
     persistedSplit: PaneSplit = PaneSplit.DEFAULT,
-    persistedMiddleWidthDp: Int? = null,
+    persistedMiddleWidthDp: Int?,
 ): FullEditorHostController {
     val resources = LocalResources.current
     var savedState by rememberSaveable(stateSaver = FullEditorSavedStateSaver) { mutableStateOf(FullEditorSavedState()) }

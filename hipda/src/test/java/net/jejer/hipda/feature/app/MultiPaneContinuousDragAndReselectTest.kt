@@ -6,9 +6,14 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
@@ -61,6 +66,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
@@ -99,8 +105,10 @@ import net.jejer.hipda.feature.common.ForumListSource
 import net.jejer.hipda.feature.common.ForumReselectCommand
 import net.jejer.hipda.feature.common.ThreadNavArgs
 import net.jejer.hipda.feature.forum.ForumViewModel
+import net.jejer.hipda.feature.routing.DeepLinkTarget
 import net.jejer.hipda.feature.threaddetail.ThreadDetailViewModel
 import net.jejer.hipda.parser.threadlist.ThreadSummary
+import net.jejer.hipda.ui.designsystem.HiTheme
 import net.jejer.hipda.ui.designsystem.glass.GlassEnvironmentState
 import net.jejer.hipda.ui.designsystem.glass.ProvideGlassEnvironment
 import net.jejer.hipda.ui.shell.HiShellTestTags
@@ -108,6 +116,7 @@ import net.jejer.hipda.ui.shell.SHELL_MIDDLE_PANE_DRAG_MIN_WIDTH_DP
 import net.jejer.hipda.ui.shell.ShellDestination
 import net.jejer.hipda.ui.shell.ShellPaneLayoutMode
 import net.jejer.hipda.ui.shell.ShellSidebarEntry
+import net.jejer.hipda.ui.shell.calculateShellPaneLayout
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -469,6 +478,126 @@ class MultiPaneContinuousDragAndReselectTest {
         composeRule.waitForIdle()
         assertEquals(PaneSplit.DEFAULT, harness.settingsRepo.settingsFlow.value.paneSplitLandscape)
         assertNotNull(harness.settingsRepo.settingsFlow.value.paneMiddleWidthLandscapeDp)
+    }
+
+    /**
+     * 闭合 R-M2 B1 & S2：
+     * 1. 真实 DataStore + 三栏容器在死区吸附动画中途离开页面（卸载销毁）后再进入，UI 宽度与 DataStore 持久化宽度严格一致；
+     * 2. `PaneDividerController` 过渡协程被取消时绝不吞异常，也不在未持久化前提下强跳 `targetPx` 致 UI 与 DataStore 失步；
+     * 3. 从 `COLLAPSED` 关闭帖子切为空右栏时首帧即落位 `DEFAULT(274dp)`，无 `SideEffect` 1 帧 `220dp` 滞后。
+     */
+    @Test
+    @Config(qualifiers = "w749dp-h559dp-xhdpi")
+    fun continuousDrag_midAnimationLeaveAndDispose_preservesDataStoreConsistency_andNoSingleFrameLagOnEmptyFallback() {
+        val file = File.createTempFile("m2_mid_anim_dispose_", ".preferences_pb")
+        val dsScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val ds = PreferenceDataStoreFactory.create(scope = dsScope) { file }
+            val repo = DataStoreSettingsRepository(ds)
+            runBlocking { repo.setPaneMiddleWidthLandscapeDp(250) }
+            val hostVm = NextAppHostViewModel(repo, null, null, null, 1)
+            hostVm.openThread(ThreadNavArgs("1001", "标题", 2))
+            val mounted = mutableStateOf(true)
+            val layout = calculateShellPaneLayout(749f, 559f, hasDetailContent = true)
+            var capturedScope: CoroutineScope? = null
+
+            composeRule.setContent {
+                capturedScope = rememberCoroutineScope()
+                val settings = repo.settings.collectAsState(initial = AppSettings(paneMiddleWidthLandscapeDp = 250)).value
+                val appState = hostVm.state.collectAsState().value
+                HiTheme {
+                    if (mounted.value) {
+                        MultiPaneReadingContainer(
+                            paneLayout = layout,
+                            appState = appState,
+                            hostViewModel = hostVm,
+                            contentPadding = PaddingValues(0.dp),
+                            persistedPaneSplit = settings.paneSplitLandscape,
+                            persistedMiddleWidthDp = settings.paneMiddleWidthLandscapeDp,
+                            onPaneSplitChange = { hostVm.persistPaneSplit(true, it) },
+                            onMiddleWidthChange = { hostVm.persistPaneMiddleWidth(true, it) },
+                            forumSwitchStyle = ForumSwitchStyle.TABS,
+                            onOpenSidebarDrawer = null,
+                            forumContent = { _, _, _ -> Text("列表正文") },
+                            detailContent = { _, _, _, _, _ -> Text("详情正文") },
+                        )
+                    }
+                }
+            }
+            composeRule.waitForIdle()
+            assertEquals(250f, readPaneWidthDp("列表"), 1f)
+
+            // Part A：死区慢拖至 70dp 松手触发 70dp -> 0dp 收起动画，中途第 2 帧卸载销毁容器，再重新挂载
+            val density = composeRule.density
+            composeRule.mainClock.autoAdvance = false
+            try {
+                composeRule.onNodeWithTag(HiShellTestTags.PaneDivider).performTouchInput {
+                    down(center)
+                    repeat(6) {
+                        moveBy(Offset(with(density) { -30.dp.toPx() }, 0f), delayMillis = 50L)
+                    }
+                    advanceEventTime(220L)
+                    up()
+                }
+                composeRule.mainClock.advanceTimeByFrame()
+                composeRule.mainClock.advanceTimeByFrame()
+                val midW = readPaneWidthDp("列表")
+                assertTrue("收起动画中途应位于 (5dp, 69dp)，实际=$midW", midW > 5f && midW < 69f)
+                assertEquals(250, runBlocking { repo.settings.first().paneMiddleWidthLandscapeDp })
+
+                // 中途离开/销毁容器（显式冲刷快照确保当帧卸载整个三栏容器，取消 rememberCoroutineScope）
+                composeRule.runOnIdle {
+                    mounted.value = false
+                    Snapshot.sendApplyNotifications()
+                }
+                composeRule.mainClock.advanceTimeByFrame()
+                composeRule.onNodeWithTag(HiShellTestTags.PaneDivider).assertDoesNotExist()
+                composeRule.onNode(paneMatcher("列表")).assertDoesNotExist()
+                // 再推 20 帧确认已取消的动画不会偷偷完成并写入 DataStore
+                repeat(20) { composeRule.mainClock.advanceTimeByFrame() }
+                val afterLeave = runBlocking { repo.settings.first() }
+                assertEquals("动画中途离开不得写入未完成的 COLLAPSED", PaneSplit.DEFAULT, afterLeave.paneSplitLandscape)
+                assertEquals("动画中途离开 DataStore 必须保留原宽度 250dp", 250, afterLeave.paneMiddleWidthLandscapeDp)
+
+                // 重新进入容器，UI 渲染宽度必须与 DataStore 一致（250dp）
+                composeRule.runOnIdle {
+                    mounted.value = true
+                    Snapshot.sendApplyNotifications()
+                }
+                repeat(2) { composeRule.mainClock.advanceTimeByFrame() }
+                assertEquals("重新进入页面后 UI 宽度必须与 DataStore 一致（250dp）", 250f, readPaneWidthDp("列表"), 1f)
+
+                // Part B：直接验证 PaneDividerController 协程作用域中途取消时不强跳未持久化的 targetPx
+                val baseScope = requireNotNull(capturedScope)
+                val childJob = Job(baseScope.coroutineContext[Job])
+                val childScope = CoroutineScope(baseScope.coroutineContext + childJob)
+                val controller = PaneDividerController(initialPx = 500f, scope = childScope)
+                var persistedOnComplete: PaneSplit? = null
+                controller.animateTo(targetPx = 0f, reducedMotion = false) { persistedOnComplete = PaneSplit.COLLAPSED }
+                composeRule.mainClock.advanceTimeByFrame()
+                composeRule.mainClock.advanceTimeByFrame()
+                assertTrue("取消前控制器应处于动画中段，widthPx=${controller.widthPx}", controller.isAnimating && controller.widthPx > 10f && controller.widthPx < 495f)
+                childScope.cancel()
+                composeRule.mainClock.advanceTimeByFrame()
+                assertNull("取消后不得触发 onComplete 持久化", persistedOnComplete)
+                assertFalse("取消后 isAnimating 必须归 false", controller.isAnimating)
+                assertTrue("取消后未持久化时不得把 widthPx 强跳至 0f，widthPx=${controller.widthPx}", controller.widthPx > 10f)
+
+                // Part C（S2）：COLLAPSED 下关帖变空右栏，首帧即落 DEFAULT(274dp) 无 1 帧 220dp 滞后
+                runBlocking { repo.setPaneSplitLandscape(PaneSplit.COLLAPSED) }
+                repeat(4) { composeRule.mainClock.advanceTimeByFrame() }
+                composeRule.onNode(paneMatcher("列表")).assertDoesNotExist()
+
+                hostVm.closeThread()
+                composeRule.mainClock.advanceTimeByFrame()
+                assertEquals("空右栏回退首帧即应为 DEFAULT 274dp，无 1 帧 220dp 滞后", 274f, readPaneWidthDp("列表"), 1f)
+            } finally {
+                composeRule.mainClock.autoAdvance = true
+            }
+        } finally {
+            dsScope.cancel()
+            file.delete()
+        }
     }
 
     @Test
@@ -928,6 +1057,17 @@ class MultiPaneContinuousDragAndReselectTest {
             clock.addAndGet(200L)
             pureVm.selectDestination(ShellDestination.Forum, ShellPaneLayoutMode.SinglePane)
             assertEquals(ForumReselectCommand.ScrollToTopAndRefresh, awaitItem())
+            // S1：深链切往短消息对话时须清空双击窗口，400ms 内回论坛再重选不误触发双击刷新
+            clock.addAndGet(100L)
+            pureVm.selectDestination(ShellDestination.Forum, ShellPaneLayoutMode.SinglePane)
+            assertEquals(ForumReselectCommand.ScrollToTop, awaitItem())
+            clock.addAndGet(50L)
+            pureVm.applyDeepLink(DeepLinkTarget.SmsConversation("u42"))
+            clock.addAndGet(50L)
+            pureVm.selectDestination(ShellDestination.Forum, ShellPaneLayoutMode.SinglePane)
+            clock.addAndGet(50L)
+            pureVm.selectDestination(ShellDestination.Forum, ShellPaneLayoutMode.SinglePane)
+            assertEquals(ForumReselectCommand.ScrollToTop, awaitItem())
             expectNoEvents()
         }
         pureVm.forumReselectCommands.test {

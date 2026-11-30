@@ -46,10 +46,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import net.jejer.hipda.R
 import net.jejer.hipda.data.settings.PaneSplit
 import net.jejer.hipda.ui.designsystem.HiShapeTokens
@@ -66,8 +63,9 @@ private val PANE_DIVIDER_VELOCITY_THRESHOLD: Dp = 125.dp
 
 /**
  * 三栏中右分隔线连续宽度控制器（`lesson.md` L45）：
- * 拖拽态使用同步 `mutableFloatStateOf` 逐帧跟手，松手死区回弹/收起与无障碍/键盘切档交由 `Animatable` + `HiMotion.spatialSnap()`，
- * 再次按下以 `CoroutineStart.UNDISPATCHED` 同步打断接管，`try/finally` 保证终态落地。
+ * 单一 `mutableFloatStateOf`（[widthPx]）作为唯一宽度源，拖拽与 [snapTo] 同步赋值零协程；
+ * 仅松手死区回弹/收起与无障碍/键盘切档在非减动效时通过 `Animatable` + `HiMotion.spatialSnap()` 推帧，
+ * 再次按下以 `CoroutineStart.UNDISPATCHED` 同步打断，取消/销毁不吞异常且不与持久化失步。
  */
 @Stable
 internal class PaneDividerController(
@@ -75,45 +73,66 @@ internal class PaneDividerController(
     private val scope: CoroutineScope,
 ) {
     private val anim = Animatable(initialPx)
-    private var useDragPx by mutableStateOf(false)
-    private var dragPx by mutableFloatStateOf(initialPx)
     private var preDragPx = initialPx
     private var activeAnimJob: Job? = null
-    private var seq = 0L
 
+    var widthPx by mutableFloatStateOf(initialPx)
+        private set
     var isGestureDragging by mutableStateOf(false)
         private set
-    val isAnimating: Boolean get() = activeAnimJob?.isActive == true || anim.isRunning
-    val widthPx: Float get() = if (useDragPx) dragPx else anim.value
+    val isAnimating: Boolean get() = activeAnimJob?.isActive == true
 
-    fun beginDrag() {
-        val cur = widthPx
-        seq++
-        preDragPx = cur
-        dragPx = cur
-        useDragPx = true
-        isGestureDragging = true
+    private fun stopAnimation() {
         activeAnimJob?.cancel()
         activeAnimJob = null
-        if (anim.isRunning && scope.isActive) {
+        if (anim.isRunning) {
             scope.launch(start = CoroutineStart.UNDISPATCHED) { anim.stop() }
         }
     }
 
-    fun dragBy(deltaPx: Float, minPx: Float, maxPx: Float) {
-        dragPx = (dragPx + deltaPx).coerceIn(minPx, maxPx)
+    fun beginDrag() {
+        preDragPx = widthPx
+        stopAnimation()
+        isGestureDragging = true
     }
 
-    fun snapTo(targetPx: Float, onComplete: (() -> Unit)? = null) =
-        transitionTo(targetPx, velocity = 0f, reducedMotion = true, onComplete = onComplete)
+    fun dragBy(deltaPx: Float, minPx: Float, maxPx: Float) {
+        widthPx = (widthPx + deltaPx).coerceIn(minPx, maxPx)
+    }
 
-    fun animateTo(targetPx: Float, reducedMotion: Boolean, velocity: Float = 0f, onComplete: (() -> Unit)? = null) =
-        transitionTo(targetPx, velocity = velocity, reducedMotion = reducedMotion, onComplete = onComplete)
+    fun snapTo(targetPx: Float) {
+        stopAnimation()
+        widthPx = targetPx
+    }
 
     fun cancelDrag(minPx: Float, maxPx: Float) {
         if (!isGestureDragging) return
         isGestureDragging = false
         snapTo(preDragPx.coerceIn(minPx, maxPx))
+    }
+
+    fun animateTo(targetPx: Float, reducedMotion: Boolean, velocity: Float = 0f, onComplete: () -> Unit) {
+        val startPx = widthPx
+        stopAnimation()
+        if (reducedMotion || abs(startPx - targetPx) < 0.5f) {
+            widthPx = targetPx
+            onComplete()
+            return
+        }
+        val job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val self = coroutineContext[Job]
+            try {
+                anim.snapTo(startPx)
+                anim.animateTo(targetPx, HiMotion.spatialSnap(), initialVelocity = velocity) {
+                    widthPx = value
+                }
+                widthPx = targetPx
+                onComplete()
+            } finally {
+                if (activeAnimJob === self) activeAnimJob = null
+            }
+        }
+        if (job.isActive) activeAnimJob = job
     }
 
     fun endDrag(
@@ -123,57 +142,15 @@ internal class PaneDividerController(
     ) {
         isGestureDragging = false
         val minPx = dragRangeDp.first * densityPxPerDp
-        val releasedPx = dragPx.coerceIn(if (hasDetailContent) 0f else minPx, dragRangeDp.last * densityPxPerDp)
+        val releasedPx = widthPx.coerceIn(if (hasDetailContent) 0f else minPx, dragRangeDp.last * densityPxPerDp)
         if (releasedPx >= minPx) {
             val widthDp = (releasedPx / densityPxPerDp).roundToInt().coerceIn(dragRangeDp.first, dragRangeDp.last)
-            snapTo(widthDp * densityPxPerDp) { onPersistWidth(widthDp) }
+            snapTo(widthDp * densityPxPerDp)
+            onPersistWidth(widthDp)
         } else {
             val collapse = hasDetailContent && (releasedPx < minPx / 2f || velocityX <= -velocityThresholdPx) && velocityX < velocityThresholdPx
             if (collapse) animateTo(0f, reducedMotion, velocityX) { onPersistSplit(PaneSplit.COLLAPSED) }
             else animateTo(minPx, reducedMotion, velocityX) { onPersistWidth(dragRangeDp.first) }
-        }
-    }
-
-    private fun transitionTo(targetPx: Float, velocity: Float, reducedMotion: Boolean, onComplete: (() -> Unit)? = null) {
-        val startPx = widthPx
-        val token = ++seq
-        activeAnimJob?.cancel()
-        if (!scope.isActive || reducedMotion || abs(startPx - targetPx) < 0.5f) {
-            dragPx = targetPx
-            if (!scope.isActive) {
-                useDragPx = false
-                onComplete?.invoke()
-                return
-            }
-            useDragPx = true
-            activeAnimJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                try {
-                    anim.snapTo(targetPx)
-                } finally {
-                    if (token == seq) useDragPx = false
-                }
-            }
-            onComplete?.invoke()
-            return
-        }
-        dragPx = startPx
-        useDragPx = true
-        activeAnimJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            var completed = false
-            try {
-                if (anim.value != startPx) anim.snapTo(startPx)
-                if (token != seq) return@launch
-                useDragPx = false
-                anim.animateTo(targetPx, HiMotion.spatialSnap(), initialVelocity = velocity)
-                if (token != seq) return@launch
-                completed = true
-                onComplete?.invoke()
-            } finally {
-                if (token == seq) {
-                    useDragPx = false
-                    if (!completed) withContext(NonCancellable) { runCatching { anim.snapTo(targetPx) } }
-                }
-            }
         }
     }
 }
@@ -236,16 +213,7 @@ internal fun Modifier.paneDividerDrag(
                 if (!change.pressed) {
                     settled = true
                     val vx = tracker.calculateVelocity().x.takeIf { it.isFinite() } ?: 0f
-                    controller.endDrag(
-                        velocityX = vx,
-                        dragRangeDp = range,
-                        densityPxPerDp = pxPerDp,
-                        hasDetailContent = hasDetail,
-                        velocityThresholdPx = velocityThresholdPx,
-                        reducedMotion = getReducedMotion(),
-                        onPersistSplit = onPersistSplit,
-                        onPersistWidth = onPersistWidth,
-                    )
+                    controller.endDrag(vx, range, pxPerDp, hasDetail, velocityThresholdPx, getReducedMotion(), onPersistSplit, onPersistWidth)
                     Snapshot.sendApplyNotifications()
                     break
                 }
@@ -269,24 +237,14 @@ internal fun resolveKeyboardTargetSplit(
 ): PaneSplit? {
     if (anchorsDp.isEmpty()) return null
     val ordered = anchorsDp.entries.sortedBy { it.value }
-    return if (activePresetSplit != null) {
-        val idx = ordered.indexOfFirst { it.key == activePresetSplit }.coerceAtLeast(0)
-        val candidate = when (key) {
-            Key.DirectionLeft -> ordered[(idx - 1).coerceAtLeast(0)].key
-            Key.DirectionRight -> ordered[(idx + 1).coerceAtMost(ordered.lastIndex)].key
-            Key.Enter, Key.NumPadEnter, Key.Spacebar -> ordered[(idx + 1) % ordered.size].key
-            else -> return null
-        }
-        candidate.takeIf { it != activePresetSplit }
-    } else {
-        when (key) {
-            Key.DirectionLeft -> ordered.lastOrNull { it.value < currentWidthDp - 0.5f }?.key
-            Key.DirectionRight -> ordered.firstOrNull { it.value > currentWidthDp + 0.5f }?.key
-            Key.Enter, Key.NumPadEnter, Key.Spacebar ->
-                ordered.firstOrNull { it.value > currentWidthDp + 0.5f }?.key ?: ordered.first().key
-            else -> null
-        }
+    val refDp = activePresetSplit?.let { anchorsDp[it]?.toFloat() } ?: currentWidthDp
+    val target = when (key) {
+        Key.DirectionLeft -> ordered.lastOrNull { it.value < refDp - 0.5f }?.key
+        Key.DirectionRight -> ordered.firstOrNull { it.value > refDp + 0.5f }?.key
+        Key.Enter, Key.NumPadEnter, Key.Spacebar -> ordered.firstOrNull { it.value > refDp + 0.5f }?.key ?: ordered.first().key
+        else -> null
     }
+    return target?.takeIf { it != activePresetSplit }
 }
 
 /** 三栏中右 0.5dp 视觉分隔细线（无指针输入与语义，不阻挡任何点击/滚动）。 */

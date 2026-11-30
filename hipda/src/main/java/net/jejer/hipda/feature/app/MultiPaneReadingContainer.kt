@@ -205,7 +205,7 @@ fun MultiPaneReadingContainer(
     persistedPaneSplit: PaneSplit,
     persistedMiddleWidthDp: Int?,
     onPaneSplitChange: (PaneSplit) -> Unit,
-    onMiddleWidthChange: (Int?) -> Unit,
+    onMiddleWidthChange: (Int) -> Unit,
     forumSwitchStyle: ForumSwitchStyle,
     onOpenSidebarDrawer: (() -> Unit)?,
     modifier: Modifier = Modifier,
@@ -401,17 +401,20 @@ fun MultiPaneReadingContainer(
 
         val geometryKey = Triple(paneLayout.contentWidthDp, paneLayout.middlePaneWidthDp, density.density)
         val persistedKey = persistedPaneSplit to persistedMiddleWidthDp
+        val forceExpand = !branchAppState.hasDetailContent && (controller.widthPx < minExpandedPx - 0.5f || localActivePreset == PaneSplit.COLLAPSED)
+        val shouldSnap = forceExpand ||
+            (lastGeometryKey != geometryKey && !controller.isGestureDragging) ||
+            (lastPersistedKey != persistedKey && !controller.isGestureDragging && !controller.isAnimating)
+        val displayedPreset = if (shouldSnap) {
+            if (persistedMiddleWidthDp != null) null else effectiveSplit
+        } else {
+            localActivePreset
+        }
         SideEffect {
-            val forceExpand = !branchAppState.hasDetailContent && (controller.widthPx < minExpandedPx - 0.5f || localActivePreset == PaneSplit.COLLAPSED)
-            val geometryChanged = lastGeometryKey != geometryKey
-            val persistedChanged = lastPersistedKey != persistedKey
             lastGeometryKey = geometryKey
             lastPersistedKey = persistedKey
-            val shouldSnap = forceExpand ||
-                (geometryChanged && !controller.isGestureDragging) ||
-                (persistedChanged && !controller.isGestureDragging && !controller.isAnimating)
             if (shouldSnap) {
-                localActivePreset = if (persistedMiddleWidthDp != null) null else effectiveSplit
+                localActivePreset = displayedPreset
                 controller.snapTo(targetMiddlePx)
             }
         }
@@ -424,7 +427,8 @@ fun MultiPaneReadingContainer(
             }
         }
 
-        val currentMiddlePx = if (branchAppState.isFullScreenReading) 0f else controller.widthPx.coerceIn(dragMinPx, maxExpandedPx)
+        val rawMiddlePx = if (shouldSnap) targetMiddlePx else controller.widthPx
+        val currentMiddlePx = if (branchAppState.isFullScreenReading) 0f else rawMiddlePx.coerceIn(dragMinPx, maxExpandedPx)
         val currentMiddleDp = with(density) { currentMiddlePx.toDp() }
         if (isActiveDestination) SideEffect { onMiddlePaneWidthChanged(currentMiddleDp) }
 
@@ -494,7 +498,7 @@ fun MultiPaneReadingContainer(
                 PaneDividerHandle(
                     anchorsDp = anchorsDp,
                     currentWidthDp = currentMiddleDp.value,
-                    activePresetSplit = localActivePreset,
+                    activePresetSplit = displayedPreset,
                     isDragged = controller.isGestureDragging,
                     visualLineOffsetPx = lineOffsetPx,
                     onFocusedChanged = { isDividerFocused = it },

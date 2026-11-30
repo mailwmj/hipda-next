@@ -245,7 +245,6 @@ class NextAppHostViewModel internal constructor(
 
     fun openMessagesDestination(smsUnreadCount: Int, notifyUnreadCount: Int) {
         cancelDeepLinkResolve()
-        lastForumReselectMs = null
         hasMutatedState = true
         updateReleasingStaleThreads { cur ->
             val changed = cur.selectedDestination != ShellDestination.Messages
@@ -254,17 +253,13 @@ class NextAppHostViewModel internal constructor(
         }
     }
 
-    fun selectDestination(
-        destination: ShellDestination,
-        layoutMode: ShellPaneLayoutMode = ShellPaneLayoutMode.SinglePane,
-    ) {
+    fun selectDestination(destination: ShellDestination, layoutMode: ShellPaneLayoutMode = ShellPaneLayoutMode.SinglePane) {
         cancelDeepLinkResolve()
         hasMutatedState = true
         if (destination == ShellDestination.Forum && _state.value.selectedDestination == ShellDestination.Forum) {
             handleForumReselect(layoutMode)
             return
         }
-        lastForumReselectMs = null
         updateReleasingStaleThreads { cur ->
             val changed = cur.selectedDestination != destination
             val mappedEntry = mapDestinationToSidebarEntry(
@@ -283,10 +278,7 @@ class NextAppHostViewModel internal constructor(
         }
     }
 
-    fun selectSidebarEntry(
-        entry: ShellSidebarEntry,
-        layoutMode: ShellPaneLayoutMode = ShellPaneLayoutMode.CompactThreePane,
-    ) {
+    fun selectSidebarEntry(entry: ShellSidebarEntry, layoutMode: ShellPaneLayoutMode = ShellPaneLayoutMode.CompactThreePane) {
         cancelDeepLinkResolve()
         hasMutatedState = true
         val nextSource = entry.toForumListSourceOrNull()
@@ -296,7 +288,6 @@ class NextAppHostViewModel internal constructor(
             handleForumReselect(layoutMode)
             return
         }
-        lastForumReselectMs = null
         updateReleasingStaleThreads { cur ->
             val changed = cur.selectedSidebarEntry != entry || cur.selectedDestination != entry.toShellDestination()
             val isMineEntry = entry.isMineGroupChild || entry == ShellSidebarEntry.Settings
@@ -313,9 +304,7 @@ class NextAppHostViewModel internal constructor(
     }
 
     private fun handleForumReselect(layoutMode: ShellPaneLayoutMode) {
-        val cur = _state.value
-        if (!layoutMode.isThreePane && cur.hasDetailContent) {
-            lastForumReselectMs = null
+        if (!layoutMode.isThreePane && _state.value.hasDetailContent) {
             updateReleasingStaleThreads { it.clearDetailIf(true) }
             return
         }
@@ -332,7 +321,6 @@ class NextAppHostViewModel internal constructor(
 
     fun selectForumSource(source: ForumListSource) {
         cancelDeepLinkResolve()
-        lastForumReselectMs = null
         hasMutatedState = true
         hasUserSelectedForum = true
         updateReleasingStaleThreads { cur ->
@@ -350,7 +338,6 @@ class NextAppHostViewModel internal constructor(
     /** 导航至「设置」并直达指定分组（例如论坛/侧栏「管理版块」直达 [SettingsGroup.ForumAndPost]，单栏自动进入分组详情）。 */
     fun openSettingsGroup(group: SettingsGroup, openDetailInSinglePane: Boolean = false) {
         cancelDeepLinkResolve()
-        lastForumReselectMs = null
         hasMutatedState = true
         updateReleasingStaleThreads { cur ->
             cur.copy(
@@ -371,7 +358,6 @@ class NextAppHostViewModel internal constructor(
 
     fun returnToMineMenu(keepSubListInRightPane: Boolean = false) {
         cancelDeepLinkResolve()
-        lastForumReselectMs = null
         hasMutatedState = true
         updateReleasingStaleThreads { cur ->
             cur.copy(
@@ -393,7 +379,6 @@ class NextAppHostViewModel internal constructor(
     }
 
     private fun commitOpenThread(args: ThreadNavArgs) {
-        lastForumReselectMs = null
         hasMutatedState = true
         val stampedArgs = args.copy(navSeq = ++threadNavSeq)
         updateReleasingStaleThreads { cur ->
@@ -429,7 +414,6 @@ class NextAppHostViewModel internal constructor(
     /** 中栏短消息列表点开对话，替换右栏根内容并清空下钻栈。 */
     fun openSmsConversation(args: SmsConversationArgs) {
         cancelDeepLinkResolve()
-        lastForumReselectMs = null
         hasMutatedState = true
         updateReleasingStaleThreads { cur ->
             cur.copy(selectedThread = null, selectedSmsConversation = args, detailDrilldownStack = emptyList(), hingeShowingMineMenu = false)
@@ -455,6 +439,7 @@ class NextAppHostViewModel internal constructor(
     /** 统一应用外部链接、桌面快捷方式与系统通知解析结果。 */
     fun applyDeepLink(target: DeepLinkTarget) {
         cancelDeepLinkResolve()
+        lastForumReselectMs = null
         when (target) {
             DeepLinkTarget.TodayNew -> {
                 selectForumSource(ForumListSource.TodayNew)
@@ -611,7 +596,6 @@ class NextAppHostViewModel internal constructor(
 
     fun closeThread() {
         cancelDeepLinkResolve()
-        lastForumReselectMs = null
         hasMutatedState = true
         updateReleasingStaleThreads { it.clearDetailIf(true) }
     }
@@ -652,7 +636,6 @@ class NextAppHostViewModel internal constructor(
         val action = resolveMultiPaneBackAction(_state.value, layoutMode)
         if (action == MultiPaneBackAction.PassToSystem) return false
         cancelDeepLinkResolve()
-        lastForumReselectMs = null
         hasMutatedState = true
         updateReleasingStaleThreads { cur -> applyMultiPaneBackAction(cur, action) }
         return true
@@ -675,7 +658,7 @@ class NextAppHostViewModel internal constructor(
         }
     }
 
-    fun persistPaneMiddleWidth(isLandscape: Boolean, widthDp: Int?) {
+    fun persistPaneMiddleWidth(isLandscape: Boolean, widthDp: Int) {
         val repo = settingsRepository ?: return
         viewModelScope.launch {
             if (isLandscape) repo.setPaneMiddleWidthLandscapeDp(widthDp) else repo.setPaneMiddleWidthPortraitDp(widthDp)
@@ -690,6 +673,7 @@ class NextAppHostViewModel internal constructor(
     }
 
     private fun updateReleasingStaleThreads(transform: (NextAppState) -> NextAppState) {
+        lastForumReselectMs = null
         var staleTids: Set<String> = emptySet()
         _state.update { cur ->
             val next = transform(cur)
