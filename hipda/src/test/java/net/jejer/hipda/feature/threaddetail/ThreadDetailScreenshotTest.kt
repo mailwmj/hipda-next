@@ -42,6 +42,7 @@ import net.jejer.hipda.parser.threaddetail.TextFormat
 import net.jejer.hipda.parser.threaddetail.ThreadDetailPage
 import net.jejer.hipda.ui.designsystem.HiColorPresets
 import net.jejer.hipda.ui.designsystem.HiFontSizeStep
+import net.jejer.hipda.ui.designsystem.HiLightBackground
 import net.jejer.hipda.ui.designsystem.HiTheme
 import net.jejer.hipda.ui.designsystem.HiThemeMode
 import net.jejer.hipda.ui.designsystem.captureHiSnapshot
@@ -165,6 +166,26 @@ class ThreadDetailScreenshotTest {
 
     @Test
     @Config(qualifiers = FeatureScreenshotQualifiers.PHONE_411_891)
+    fun thread_detail_w411_step10_scale13_light() = captureDetail(
+        name = "thread_detail_w411_step10_scale13_light",
+        themeMode = HiThemeMode.LIGHT,
+        fontSizeStep = HiFontSizeStep.STEP_10,
+        fontScale = 1.3f,
+        startAuthorOnly = true,
+    )
+
+    @Test
+    @Config(qualifiers = FeatureScreenshotQualifiers.NARROW_340_800)
+    fun thread_detail_w340_step10_scale13_light() = captureDetail(
+        name = "thread_detail_w340_step10_scale13_light",
+        themeMode = HiThemeMode.LIGHT,
+        fontSizeStep = HiFontSizeStep.STEP_10,
+        fontScale = 1.3f,
+        startAuthorOnly = true,
+    )
+
+    @Test
+    @Config(qualifiers = FeatureScreenshotQualifiers.PHONE_411_891)
     fun thread_detail_w411_empty_filter_light() = captureDetail(
         name = "thread_detail_w411_empty_filter_light",
         themeMode = HiThemeMode.LIGHT,
@@ -216,10 +237,20 @@ class ThreadDetailScreenshotTest {
         holdLoading = true,
     )
 
+    @Test
+    @Config(qualifiers = FeatureScreenshotQualifiers.PHONE_411_891)
+    fun thread_detail_w411_light_warm_paper() = captureDetail(
+        name = "thread_detail_w411_light_warm_paper",
+        themeMode = HiThemeMode.LIGHT,
+        lightBackground = HiLightBackground.WARM_PAPER,
+        scrolled = true,
+    )
+
     private fun captureDetail(
         name: String,
         themeMode: HiThemeMode,
         pureBlack: Boolean = false,
+        lightBackground: HiLightBackground = HiLightBackground.STANDARD,
         fontSizeStep: HiFontSizeStep = HiFontSizeStep.STEP_3,
         fontScale: Float = 1.0f,
         chromeSpec: DetailChromeSpec = DetailChromeSpec(showBack = true),
@@ -260,6 +291,7 @@ class ThreadDetailScreenshotTest {
                     seed = HiColorPresets.Brand.toSeed(),
                     fontSizeStep = fontSizeStep,
                     motionDurationScale = staticScale,
+                    lightBackground = lightBackground,
                 ) {
                     ProvideGlassEnvironment(state = GlassEnvironmentState.RefractionAndBlur) {
                         val listState = rememberLazyListState(

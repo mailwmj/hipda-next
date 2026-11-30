@@ -35,6 +35,9 @@ import net.jejer.hipda.data.favorite.FavoriteError
 import net.jejer.hipda.data.network.access.*
 import net.jejer.hipda.feature.common.*
 import net.jejer.hipda.feature.forum.formatThreadTime
+import net.jejer.hipda.feature.forum.resolveHighlightedThreadTitleColor
+import net.jejer.hipda.feature.forum.resolveThreadRowZebraBackground
+import net.jejer.hipda.feature.forum.resolveThreadTitleFontWeight
 import net.jejer.hipda.ui.challenge.*
 import net.jejer.hipda.ui.designsystem.*
 import net.jejer.hipda.ui.designsystem.feedback.*
@@ -172,7 +175,7 @@ internal fun <T> MinePaginatedList(
     listState: LazyListState, contentPadding: PaddingValues, itemKey: (T) -> Any,
     onRefresh: () -> Unit, onLoadMore: () -> Unit, onRetry: (AccessPriority) -> Unit, onOpenLogin: () -> Unit,
     modifier: Modifier = Modifier, isSignedIn: Boolean = true, emptyAction: HiStateAction? = null,
-    itemContent: @Composable (T) -> Unit,
+    itemContent: @Composable (T, Color) -> Unit,
 ) {
     val listBottomPadding = rememberListBottomPadding(contentPadding)
     Box(modifier.fillMaxSize()) {
@@ -226,11 +229,18 @@ internal fun <T> MinePaginatedList(
                     }
                 }
                 PullToRefreshBox(isRefreshing = tabState.isRefreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
+                    val pureBlack = HiTheme.state.pureBlack
                     LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = listBottomPadding) {
-                        items(items = tabState.items, key = itemKey) { item ->
-                            Column(Modifier.animateItem(HiMotion.effectsDefault(), HiMotion.spatialDefault(), HiMotion.exit(HiMotion.effectsDefault()))) {
-                                itemContent(item)
-                                MineThreadDivider()
+                        itemsIndexed(items = tabState.items, key = { _, item -> itemKey(item) }) { index, item ->
+                            val rowBg = resolveThreadRowZebraBackground(MaterialTheme.colorScheme, index, pureBlack)
+                            Column(
+                                Modifier
+                                    .animateItem(HiMotion.effectsDefault(), HiMotion.spatialDefault(), HiMotion.exit(HiMotion.effectsDefault()))
+                                    .fillMaxWidth()
+                                    .background(rowBg),
+                            ) {
+                                itemContent(item, rowBg)
+                                if (pureBlack) MineThreadDivider()
                             }
                         }
                         item("mine_footer") {
@@ -283,9 +293,21 @@ internal fun MineThreadRow(
     onLongClick: (() -> Unit)? = null,
     referenceDate: LocalDate = LocalDate.now(),
     enabled: Boolean = true,
+    titleColor: String? = null,
+    isTitleBold: Boolean = false,
+    rowBackground: Color = MaterialTheme.colorScheme.background,
     onClick: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
+    val darkTheme = HiTheme.state.darkTheme
+    val resolvedTitleColor = remember(cs, titleColor, rowBackground, darkTheme) {
+        resolveHighlightedThreadTitleColor(cs, titleColor, rowBackground, isVisited = false, darkTheme = darkTheme)
+    }
+    val baseTitleStyle = HiTheme.typography.threadTitle
+    val titleWeight = resolveThreadTitleFontWeight(isVisited = false, isTitleBold = isTitleBold)
+    val titleStyle = remember(baseTitleStyle, titleWeight) {
+        if (baseTitleStyle.fontWeight == titleWeight) baseTitleStyle else baseTitleStyle.copy(fontWeight = titleWeight)
+    }
     val rowInt = remember { MutableInteractionSource() }
     val hasDismiss = dismissDesc != null && onDismiss != null
     val yesterdayLabel = stringResource(R.string.forum_time_yesterday)
@@ -319,7 +341,7 @@ internal fun MineThreadRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(title, style = HiTheme.typography.threadTitle, color = cs.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(title, style = titleStyle, color = resolvedTitleColor, maxLines = 2, overflow = TextOverflow.Ellipsis)
             preview?.trim()?.takeIf(String::isNotEmpty)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis) }
             if (meta.isNotEmpty() || timeText.isNotEmpty()) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {

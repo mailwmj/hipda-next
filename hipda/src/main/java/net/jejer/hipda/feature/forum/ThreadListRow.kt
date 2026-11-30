@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -26,6 +27,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.*
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -36,6 +38,7 @@ import java.time.LocalDate
 import net.jejer.hipda.R
 import net.jejer.hipda.data.threadlist.ThreadListItem
 import net.jejer.hipda.feature.common.currentHiImageLoader
+import net.jejer.hipda.feature.threaddetail.body.TextColorContrastAdjuster
 import net.jejer.hipda.ui.designsystem.HiShapeTokens
 import net.jejer.hipda.ui.designsystem.HiTheme
 import net.jejer.hipda.ui.designsystem.feedback.hiListItemPressIndication
@@ -69,13 +72,57 @@ fun resolveThreadTitleColor(colorScheme: ColorScheme, isVisited: Boolean, darkTh
     else -> colorScheme.onSurfaceVariant
 }
 
+/**
+ * 解析帖子标题最终前景色（支持版主 CSS 高亮色）：
+ * [rowBackground] 必须是已合成的不透明底色；无效或空 [rawTitleColor] 直接回退 [resolveThreadTitleColor]。
+ */
+fun resolveHighlightedThreadTitleColor(
+    colorScheme: ColorScheme,
+    rawTitleColor: String?,
+    rowBackground: Color,
+    isVisited: Boolean,
+    darkTheme: Boolean,
+): Color {
+    require(rowBackground.alpha >= 0.999f) { "rowBackground must be an already-composited opaque color" }
+    val parsed = TextColorContrastAdjuster.parseCssColor(rawTitleColor)
+        ?: return resolveThreadTitleColor(colorScheme, isVisited, darkTheme)
+    val unread = TextColorContrastAdjuster.adjustForBackground(
+        foreground = parsed,
+        background = rowBackground,
+        minContrastRatio = TextColorContrastAdjuster.MIN_CONTRAST_RATIO,
+    )
+    return if (isVisited) {
+        TextColorContrastAdjuster.softenForVisited(
+            unreadForeground = unread,
+            background = rowBackground,
+            minContrastRatio = TextColorContrastAdjuster.MIN_CONTRAST_RATIO,
+        )
+    } else {
+        unread
+    }
+}
+
+fun resolveThreadTitleFontWeight(isVisited: Boolean, isTitleBold: Boolean): FontWeight = when {
+    isTitleBold && !isVisited -> FontWeight.Bold
+    isTitleBold -> FontWeight.SemiBold
+    !isVisited -> FontWeight.Medium
+    else -> FontWeight.Normal
+}
+
 fun resolveThreadRowBackground(colorScheme: ColorScheme, selected: Boolean): Color =
     if (selected) colorScheme.secondaryContainer.copy(alpha = THREAD_ROW_SELECTED_ALPHA) else colorScheme.surface
 
-/** 论坛帖子列表项：去色块噪音、内联置顶图钉、作者全宽不截断、精简绝对时间与内缩圆角选中底。 */
+fun resolveThreadRowZebraBackground(
+    colorScheme: ColorScheme,
+    index: Int,
+    pureBlack: Boolean,
+): Color = if (!pureBlack && (index and 1) == 1) colorScheme.surfaceContainer else colorScheme.background
+
+/** 论坛帖子列表项：满宽斑马交替、内联置顶图钉、作者全宽不截断、精简绝对时间与内缩圆角选中底。 */
 @Composable
 fun ThreadListRow(
     item: ThreadListItem,
+    rowIndex: Int,
     selected: Boolean,
     compactLayout: Boolean,
     onClick: () -> Unit,
@@ -84,7 +131,9 @@ fun ThreadListRow(
     referenceDate: LocalDate? = null,
 ) {
     val cs = MaterialTheme.colorScheme
-    val darkTheme = HiTheme.state.darkTheme
+    val themeState = HiTheme.state
+    val darkTheme = themeState.darkTheme
+    val pureBlack = themeState.pureBlack
     val interaction = remember { MutableInteractionSource() }
     val haptics = LocalHapticFeedback.current
     val longClickLabel = if (onLongClick != null) stringResource(R.string.common_action_open_last_page) else null
@@ -92,8 +141,16 @@ fun ThreadListRow(
     val pollLabel = stringResource(R.string.forum_badge_poll)
     val yesterdayLabel = stringResource(R.string.forum_time_yesterday)
     val summary = item.summary
-    val titleColor = resolveThreadTitleColor(cs, item.isVisited, darkTheme)
-    val titleStyle = if (item.isVisited) HiTheme.typography.threadTitleRead else HiTheme.typography.threadTitle
+    val rowBg = if (selected) cs.background else resolveThreadRowZebraBackground(cs, rowIndex, pureBlack)
+    val effectiveRowBg = if (selected) resolveThreadRowBackground(cs, true).compositeOver(cs.background) else rowBg
+    val titleColor = remember(cs, summary.titleColor, effectiveRowBg, item.isVisited, darkTheme) {
+        resolveHighlightedThreadTitleColor(cs, summary.titleColor, effectiveRowBg, item.isVisited, darkTheme)
+    }
+    val baseTitleStyle = if (item.isVisited) HiTheme.typography.threadTitleRead else HiTheme.typography.threadTitle
+    val titleWeight = resolveThreadTitleFontWeight(item.isVisited, summary.isTitleBold)
+    val titleStyle = remember(baseTitleStyle, titleWeight) {
+        if (baseTitleStyle.fontWeight == titleWeight) baseTitleStyle else baseTitleStyle.copy(fontWeight = titleWeight)
+    }
     val bodySmall = MaterialTheme.typography.bodySmall
     val metaNumericStyle = remember(bodySmall) { bodySmall.copy(fontFeatureSettings = "tnum") }
 
@@ -127,12 +184,16 @@ fun ThreadListRow(
         if (referenceDate != null) formatThreadTime(rawTimeText, referenceDate, yesterdayLabel) else rawTimeText.trim()
     }
 
-    Box(modifier = modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp)) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(rowBg)
+            .then(if (selected) Modifier.padding(horizontal = 8.dp, vertical = 2.dp) else Modifier),
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(HiShapeTokens.Medium)
-                .background(if (selected) resolveThreadRowBackground(cs, true) else Color.Transparent)
+                .then(if (selected) Modifier.clip(HiShapeTokens.Medium).background(resolveThreadRowBackground(cs, true)) else Modifier)
                 .combinedClickable(
                     interactionSource = interaction,
                     indication = hiListItemPressIndication(),
@@ -140,7 +201,7 @@ fun ThreadListRow(
                     onLongClickLabel = longClickLabel,
                     onLongClick = onLongClick?.let { cb -> { haptics.performHapticFeedback(HapticFeedbackType.LongPress); cb() } },
                 )
-                .padding(horizontal = 8.dp, vertical = 10.dp),
+                .padding(horizontal = if (selected) 8.dp else 16.dp, vertical = if (selected) 10.dp else 12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Text(

@@ -45,21 +45,20 @@ object UiErrorMapper {
         )
         is LoginResult.ChallengeRequired -> mapChallenge(result.rejected, false, result.cooldownUntilMs)
         is LoginResult.NetworkError -> UiError(R.string.common_error_network, buildDetails(result.message, result.cause?.let(::formatThrowable)), UiErrorAction.Retry)
-        is LoginResult.Failure -> when (val reason = result.reason) {
-            LoginFailureReason.UnrecognizedSubmitResponse -> UiError(
-                messageRes = R.string.login_error_unrecognized_response,
-                details = result.message.trim().ifEmpty { null },
-            )
-            LoginFailureReason.SessionNotConfirmed -> UiError(
-                messageRes = R.string.login_error_session_not_confirmed,
-                details = result.message.trim().ifEmpty { null },
-            )
-            is LoginFailureReason.HttpStatus -> UiError(
-                messageRes = R.string.login_error_http_status,
-                details = buildDetails("HTTP ${reason.code}", result.message),
-                formatArgs = listOf(reason.code),
-            )
-            LoginFailureReason.Other -> mapLoadFailed(result.message)
+        is LoginResult.Failure -> {
+            val details = result.message.trim().ifEmpty { null }
+            when (val reason = result.reason) {
+                LoginFailureReason.SiteMessage -> normalizeLoginSiteSummary(result.message, stripLoginFailPrefix = true).let { s ->
+                    if (s.isNotEmpty()) UiError(R.string.login_error_site_message, details, formatArgs = listOf(s)) else UiError(R.string.login_error_failed, details)
+                }
+                LoginFailureReason.InvalidServerAddress -> UiError(R.string.login_error_invalid_server, details)
+                LoginFailureReason.UnrecognizedSubmitResponse -> normalizeLoginSiteSummary(result.message).let { s ->
+                    if (s.isNotEmpty()) UiError(R.string.login_error_unrecognized_response_with_summary, details, formatArgs = listOf(s)) else UiError(R.string.login_error_unrecognized_response, details)
+                }
+                LoginFailureReason.SessionNotConfirmed -> UiError(R.string.login_error_session_not_confirmed, details)
+                is LoginFailureReason.HttpStatus -> UiError(R.string.login_error_http_status, buildDetails("HTTP ${reason.code}", result.message), formatArgs = listOf(reason.code))
+                LoginFailureReason.Other -> UiError(R.string.login_error_failed, details)
+            }
         }
     }
 
@@ -93,6 +92,23 @@ object UiErrorMapper {
     private fun formatThrowable(t: Throwable): String = t.message?.trim().orEmpty().let { m -> val n = t::class.java.simpleName.ifBlank { t::class.java.name }; if (m.isEmpty()) n else "$n: $m" }
     private fun buildDetails(vararg parts: String?): String? = parts.mapNotNull { it?.trim()?.takeIf(String::isNotEmpty) }.distinct().joinToString("\n").ifEmpty { null }
 
+    private fun normalizeLoginSiteSummary(raw: String, stripLoginFailPrefix: Boolean = false): String {
+        var s = WHITESPACE_REGEX.replace(raw, " ").trim()
+        if (stripLoginFailPrefix) {
+            s = LOGIN_FAIL_PREFIX_REGEX.replaceFirst(s, "").trim()
+        }
+        return s.trimEnd('。', '.', '！', '!', ' ')
+            .replace(FULLWIDTH_EXCLAMATION_REGEX, "，")
+            .replace(HALFWIDTH_EXCLAMATION_REGEX, ",")
+            .take(MAX_LOGIN_SITE_SUMMARY_CHARS)
+            .trimEnd('。', '.', '，', ',', ' ')
+    }
+
+    private const val MAX_LOGIN_SITE_SUMMARY_CHARS = 120
+    private val WHITESPACE_REGEX = Regex("""\s+""")
+    private val LOGIN_FAIL_PREFIX_REGEX = Regex("""^登录失败(?:[\s:：,，、—-]+|(?=[。\.！!]*$))""")
+    private val FULLWIDTH_EXCLAMATION_REGEX = Regex("""！+\s*""")
+    private val HALFWIDTH_EXCLAMATION_REGEX = Regex("""!+""")
     private val PERMISSION_KEYWORDS = listOf("无权", "权限", "不允许访问", "等级不够")
     private val NOT_FOUND_KEYWORDS = listOf("不存在", "已被删除", "已删除", "找不到")
     private val SECURITY_ANSWER_KEYWORDS = listOf("安全提问", "提问回答", "回答错误")

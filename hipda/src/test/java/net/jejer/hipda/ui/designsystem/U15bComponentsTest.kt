@@ -627,30 +627,7 @@ class U15bComponentsTest {
         override suspend fun resolveForumLink(rawInput: String): ResolvedForumLink? = null
     }
 
-    private class StubSettingsRepository : SettingsRepository {
-        override val settings: Flow<AppSettings> = MutableStateFlow(AppSettings())
-        override suspend fun setThemeMode(themeMode: ThemeMode) = Unit
-        override suspend fun setPureBlack(enabled: Boolean) = Unit
-        override suspend fun setThemeSeed(themeSeed: String) = Unit
-        override suspend fun setFontStep(step: Int) = Unit
-        override suspend fun setLineSpacing(lineSpacing: LineSpacing) = Unit
-        override suspend fun setFollowedForums(forumIds: List<Int>) = Unit
-        override suspend fun setShowStickyThreads(show: Boolean) = Unit
-        override suspend fun setSortByPostTime(fid: Int, sortByPostTime: Boolean) = Unit
-        override suspend fun setTailEnabled(enabled: Boolean) = Unit
-        override suspend fun setTailText(text: String) = Unit
-        override suspend fun setTailUrl(url: String) = Unit
-        override suspend fun setNotificationsEnabled(enabled: Boolean) = Unit
-        override suspend fun setSilentModeEnabled(enabled: Boolean) = Unit
-        override suspend fun setSilentBeginMinutes(minutes: Int) = Unit
-        override suspend fun setSilentEndMinutes(minutes: Int) = Unit
-        override suspend fun setForumServer(server: String) = Unit
-        override suspend fun setImageCacheLimitMb(limitMb: Int) = Unit
-        override suspend fun setPaneSplitPortrait(split: PaneSplit) = Unit
-        override suspend fun setPaneSplitLandscape(split: PaneSplit) = Unit
-        override suspend fun setSidebarCollapsedPortrait(collapsed: Boolean) = Unit
-        override suspend fun setSidebarCollapsedLandscape(collapsed: Boolean) = Unit
-    }
+    private class StubSettingsRepository : net.jejer.hipda.data.settings.FakeSettingsRepository()
 
     private class StubAuthRepository : AuthRepository {
         private val account = SavedAccount("1001", "linus_hi", "0".repeat(32), lastLoginAt = 1L)

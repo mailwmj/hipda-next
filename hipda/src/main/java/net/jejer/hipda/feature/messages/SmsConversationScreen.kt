@@ -67,7 +67,7 @@ private val BUBBLE_MAX_WIDTH = 296.dp
 @Composable
 fun SmsConversationScreen(
     args: SmsConversationArgs, showBack: Boolean, onBack: () -> Unit,
-    onOpenUserProfile: (uid: String, username: String) -> Unit, onOpenLogin: () -> Unit,
+    onOpenUserProfile: (uid: String, username: String, openThreadsTab: Boolean) -> Unit, onOpenLogin: () -> Unit,
     contentPadding: PaddingValues, viewModel: SmsConversationViewModel, modifier: Modifier = Modifier,
     emojiPanelSlot: (@Composable (QuickReplyEmojiPanelHost) -> Unit)? = null,
 ) {
@@ -114,6 +114,7 @@ fun SmsConversationScreen(
     val isScrolled by remember(listState) { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0 } }
     var showClearDialog by remember { mutableStateOf(false) }
     val layoutDir = LocalLayoutDirection.current
+    val peerUid = uiState.peerUid.trim().ifEmpty { args.uid.trim() }
     val peerName = uiState.peerUsername.ifBlank { args.username }
     val cs = MaterialTheme.colorScheme
     val canShowInputBar = uiState.error?.action != UiErrorAction.Login
@@ -132,7 +133,7 @@ fun SmsConversationScreen(
             var menuExpanded by remember { mutableStateOf(false) }
             MessagesSolidTopBarFrame(
                 title = peerName, showBack = showBack, onBack = onBack, isScrolled = isScrolled,
-                onTitleClick = if (args.uid.isNotBlank()) ({ onOpenUserProfile(args.uid, peerName) }) else null,
+                onTitleClick = if (peerUid.isNotEmpty()) ({ onOpenUserProfile(peerUid, peerName, false) }) else null,
                 actions = {
                     if (args.uid.isNotBlank() && !uiState.isClearing) {
                         Box {
@@ -161,8 +162,11 @@ fun SmsConversationScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             items(uiState.messages, key = { it.id }) { bubble ->
+                                val avatarName = peerName.ifBlank { bubble.author }
                                 SmsBubbleRow(
                                     item = bubble,
+                                    avatarName = avatarName,
+                                    onPeerAvatarClick = if (peerUid.isNotEmpty()) ({ onOpenUserProfile(peerUid, avatarName, true) }) else null,
                                     onLinkClick = onSafeLinkClick,
                                     onCopy = {
                                         val copiedLabel = resources.getString(R.string.messages_action_copy)
@@ -278,7 +282,10 @@ fun copySmsBubblePlainTextToClipboard(context: Context, label: String, content: 
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SmsBubbleRow(item: SmsBubbleUiItem, onLinkClick: (String) -> Unit, onCopy: () -> Unit, onResend: () -> Unit, onDelete: () -> Unit, modifier: Modifier = Modifier) {
+private fun SmsBubbleRow(
+    item: SmsBubbleUiItem, avatarName: String, onPeerAvatarClick: (() -> Unit)?,
+    onLinkClick: (String) -> Unit, onCopy: () -> Unit, onResend: () -> Unit, onDelete: () -> Unit, modifier: Modifier = Modifier,
+) {
     val cs = MaterialTheme.colorScheme
     val haptic = LocalHapticFeedback.current
     val bubbleBg = if (item.isMine) cs.primaryContainer else cs.surfaceContainerHigh
@@ -291,7 +298,7 @@ private fun SmsBubbleRow(item: SmsBubbleUiItem, onLinkClick: (String) -> Unit, o
     val canCopy = remember(rawContent, isPlainText) { extractSmsBubblePlainText(rawContent, isPlainText).isNotEmpty() }
 
     Row(modifier.fillMaxWidth(), horizontalArrangement = if (item.isMine) Arrangement.End else Arrangement.Start, verticalAlignment = Alignment.Bottom) {
-        if (!item.isMine) MessageAvatar(item.avatarUrl, item.author, 32.dp, Modifier.padding(end = 8.dp))
+        if (!item.isMine) MessageAvatar(item.avatarUrl, avatarName, 32.dp, Modifier.padding(end = 8.dp), onClick = onPeerAvatarClick)
         else SmsDeliveryStatusSlot(item.deliveryStatus, onResend, onDelete)
         Column(horizontalAlignment = if (item.isMine) Alignment.End else Alignment.Start, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Box {

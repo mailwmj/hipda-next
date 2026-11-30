@@ -44,6 +44,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.window.layout.WindowLayoutInfo
 import kotlinx.coroutines.flow.MutableStateFlow
+import net.jejer.hipda.data.settings.ForumSwitchStyle
 import net.jejer.hipda.data.settings.PaneSplit
 import net.jejer.hipda.feature.common.ForumListSource
 import net.jejer.hipda.feature.common.ThreadNavArgs
@@ -273,6 +274,8 @@ class MultiPaneStateMigrationTest {
                                     contentPadding = contentPadding,
                                     persistedPaneSplit = PaneSplit.DEFAULT,
                                     onPaneSplitChange = {},
+                                    forumSwitchStyle = ForumSwitchStyle.TABS,
+                                    onOpenSidebarDrawer = null,
                                     destination = destination,
                                     slotHolder = slotHolder,
                                     shellGlassState = shellGlassState,
@@ -411,6 +414,8 @@ class MultiPaneStateMigrationTest {
                     contentPadding = PaddingValues(0.dp),
                     persistedPaneSplit = PaneSplit.DEFAULT,
                     onPaneSplitChange = {},
+                    forumSwitchStyle = ForumSwitchStyle.TABS,
+                    onOpenSidebarDrawer = null,
                     forumContent = { _, _, _ -> Text("列表") },
                     detailContent = { args, _, _, _, _ ->
                         var unkeyedMem by remember { mutableIntStateOf(0) }
@@ -457,6 +462,8 @@ class MultiPaneStateMigrationTest {
                     contentPadding = PaddingValues(0.dp),
                     persistedPaneSplit = PaneSplit.DEFAULT,
                     onPaneSplitChange = {},
+                    forumSwitchStyle = ForumSwitchStyle.TABS,
+                    onOpenSidebarDrawer = null,
                     forumContent = { _, _, _ -> Text("列表") },
                     detailContent = { args, _, _, _, _ ->
                         var savedCount by rememberSaveable { mutableIntStateOf(0) }
@@ -513,6 +520,8 @@ class MultiPaneStateMigrationTest {
                     contentPadding = PaddingValues(0.dp),
                     persistedPaneSplit = PaneSplit.DEFAULT,
                     onPaneSplitChange = {},
+                    forumSwitchStyle = ForumSwitchStyle.TABS,
+                    onOpenSidebarDrawer = null,
                     forumContent = { _, _, _ -> Text("列表") },
                     detailContent = { args, _, _, _, _ ->
                         var savedCount by rememberSaveable { mutableIntStateOf(0) }
@@ -575,6 +584,8 @@ class MultiPaneStateMigrationTest {
                     contentPadding = PaddingValues(0.dp),
                     persistedPaneSplit = PaneSplit.DEFAULT,
                     onPaneSplitChange = {},
+                    forumSwitchStyle = ForumSwitchStyle.TABS,
+                    onOpenSidebarDrawer = null,
                     forumContent = { _, _, _ -> Text("列表") },
                     detailContent = { args, _, _, _, _ ->
                         var savedCount by rememberSaveable { mutableIntStateOf(0) }
@@ -717,6 +728,8 @@ class MultiPaneStateMigrationTest {
                                     contentPadding = contentPadding,
                                     persistedPaneSplit = PaneSplit.DEFAULT,
                                     onPaneSplitChange = {},
+                                    forumSwitchStyle = ForumSwitchStyle.TABS,
+                                    onOpenSidebarDrawer = null,
                                     destination = destination,
                                     slotHolder = slotHolder,
                                     shellGlassState = shellGlassState,

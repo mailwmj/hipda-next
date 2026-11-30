@@ -11,6 +11,7 @@ data class HiThemeConfig(
     val seed: HiThemeSeed,
     val fontSizeStep: HiFontSizeStep,
     val lineHeightPreset: HiLineHeightPreset,
+    val lightBackground: HiLightBackground = HiLightBackground.STANDARD,
 )
 
 /** 无损适配层：将 [AppSettings] 映射到设计系统 `HiTheme` 参数。 */
@@ -29,6 +30,12 @@ object HiThemeSettingsAdapter {
             LineSpacing.STANDARD -> HiLineHeightPreset.STANDARD
             LineSpacing.LOOSE -> HiLineHeightPreset.RELAXED
         },
+        lightBackground = when (settings.lightBackground) {
+            LightBackground.STANDARD -> HiLightBackground.STANDARD
+            LightBackground.PURE_WHITE -> HiLightBackground.PURE_WHITE
+            LightBackground.WARM_PAPER -> HiLightBackground.WARM_PAPER
+            LightBackground.PALE_GREEN -> HiLightBackground.PALE_GREEN
+        },
     )
 
     fun resolveThemeSeed(themeSeed: String): HiThemeSeed {
@@ -37,7 +44,7 @@ object HiThemeSettingsAdapter {
         return HiColorPresets.findById(trimmed)?.toSeed() ?: HiColorPresets.Brand.toSeed()
     }
 
-    /** `AppSettings.fontStep` 为 0..4（默认 2），映射至 `HiFontSizeStep.level` 1..5（默认 STEP_3）。 */
+    /** `AppSettings.fontStep` 为 0..9（默认 2），映射至 `HiFontSizeStep.level` 1..10（默认 STEP_3）。 */
     fun resolveFontSizeStep(fontStep: Int): HiFontSizeStep =
         HiFontSizeStep.fromLevel(fontStep.coerceIn(AppSettings.MIN_FONT_STEP, AppSettings.MAX_FONT_STEP) + 1)
 }

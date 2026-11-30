@@ -170,7 +170,7 @@ class EmojiPanelScreenshotTest {
                             args = SmsConversationArgs("20001", "linus_cn"),
                             showBack = true,
                             onBack = {},
-                            onOpenUserProfile = { _, _ -> },
+                            onOpenUserProfile = { _, _, _ -> },
                             onOpenLogin = {},
                             contentPadding = PaddingValues(0.dp),
                             viewModel = vm,

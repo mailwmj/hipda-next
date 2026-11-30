@@ -55,7 +55,7 @@ fun MessagesListScreen(
     entry: ShellSidebarEntry, isSidebar: Boolean, showBack: Boolean, onBack: (() -> Unit)?,
     selectedConversationUid: String?, onSelectMessageEntry: (ShellSidebarEntry) -> Unit,
     onOpenConversation: (SmsConversationArgs) -> Unit, onOpenThread: (ThreadNavArgs) -> Unit,
-    onOpenUserProfile: (uid: String, username: String) -> Unit, onOpenLogin: () -> Unit,
+    onOpenUserProfile: (uid: String, username: String, openThreadsTab: Boolean) -> Unit, onOpenLogin: () -> Unit,
     contentPadding: PaddingValues, listState: LazyListState, viewModel: MessagesListViewModel,
     modifier: Modifier = Modifier,
     referenceDate: LocalDate = LocalDate.now(),
@@ -137,6 +137,7 @@ fun MessagesListScreen(
                                     SmsConversationRow(
                                         item, isSelected, compact, uiState.sms.clearingUid == item.uid, referenceDate,
                                         { viewModel.markConversationLocallyRead(item.uid); onOpenConversation(SmsConversationArgs(item.uid, item.author)) },
+                                        { uid, username -> onOpenUserProfile(uid, username, true) },
                                         { clearDialogTarget = item },
                                     )
                                     if (!isSelected && !nextIsSelected) {
@@ -280,7 +281,7 @@ internal fun MessagePaneStateBox(
 @Composable
 private fun SmsConversationRow(
     item: SmsConversationItem, selected: Boolean, compact: Boolean, isClearing: Boolean, referenceDate: LocalDate,
-    onClick: () -> Unit, onClearClick: () -> Unit,
+    onClick: () -> Unit, onOpenPeerThreads: (uid: String, username: String) -> Unit, onClearClick: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
@@ -292,6 +293,7 @@ private fun SmsConversationRow(
     val authorStyle = if (item.isNew) HiTheme.typography.threadTitle.copy(fontWeight = FontWeight.SemiBold) else HiTheme.typography.threadTitleRead
     val timeText = remember(item.time, referenceDate, yesterdayLabel) { formatThreadTime(item.time, referenceDate, yesterdayLabel) }
     val summaryText = remember(item.summary) { item.summary.trim() }
+    val avatarClick: (() -> Unit)? = item.uid.trim().takeIf(String::isNotEmpty)?.let { uid -> { onOpenPeerThreads(uid, item.author) } }
 
     Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp)) {
         Row(
@@ -310,10 +312,10 @@ private fun SmsConversationRow(
                 .padding(horizontal = 8.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (!compact) MessageAvatar(item.avatarUrl, item.author, 40.dp)
+            if (!compact) MessageAvatar(item.avatarUrl, item.author, 40.dp, onClick = avatarClick)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (compact) MessageAvatar(item.avatarUrl, item.author, 20.dp)
+                    if (compact) MessageAvatar(item.avatarUrl, item.author, 20.dp, onClick = avatarClick)
                     Text(item.author, style = authorStyle, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     if (isClearing) {
                         HiLoadingSpinner(Modifier.size(16.dp), strokeWidth = 2.dp)
@@ -414,14 +416,22 @@ internal fun ClearConversationConfirmDialog(username: String, onDismiss: () -> U
 }
 
 @Composable
-internal fun MessageAvatar(avatarUrl: String?, name: String, size: Dp, modifier: Modifier = Modifier) {
+internal fun MessageAvatar(
+    avatarUrl: String?, name: String, size: Dp, modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+) {
     val cs = MaterialTheme.colorScheme
     val initial = remember(name) { name.trim().firstOrNull()?.uppercase() ?: "?" }
     val safeUrl = remember(avatarUrl) { sanitizeMessageImageUrl(avatarUrl) }
     val sizePx = with(LocalDensity.current) { size.roundToPx() }
     val context = LocalContext.current
     val imageLoader = currentHiImageLoader()
-    Box(modifier.size(size).clip(HiShapeTokens.Full).background(cs.secondaryContainer), Alignment.Center) {
+    val clickMod = if (onClick != null) {
+        val desc = stringResource(R.string.profile_avatar_content_desc)
+        val cd = name.trim().let { if (it.isNotEmpty()) "$it $desc" else desc }
+        Modifier.semantics { contentDescription = cd }.clickable(role = Role.Button, onClickLabel = stringResource(R.string.profile_tab_threads), onClick = onClick)
+    } else Modifier
+    Box(modifier.size(size).clip(HiShapeTokens.Full).background(cs.secondaryContainer).then(clickMod), Alignment.Center) {
         Text(initial, style = if (size >= 32.dp) MaterialTheme.typography.labelLarge else MaterialTheme.typography.labelSmall, color = cs.onSecondaryContainer, maxLines = 1, softWrap = false)
         if (safeUrl != null) AsyncImage(remember(context, safeUrl, sizePx) { ImageRequest.Builder(context).data(safeUrl).size(sizePx).build() }, null, imageLoader, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
     }
@@ -445,9 +455,9 @@ internal fun MessagesListSkeleton(compact: Boolean, contentPadding: PaddingValue
     }
 }
 
-private fun dispatchNotificationTarget(entry: NotifyEntry, onOpenThread: (ThreadNavArgs) -> Unit, onOpenUserProfile: (uid: String, username: String) -> Unit) {
+private fun dispatchNotificationTarget(entry: NotifyEntry, onOpenThread: (ThreadNavArgs) -> Unit, onOpenUserProfile: (uid: String, username: String, openThreadsTab: Boolean) -> Unit) {
     val item = entry.item
     val tid = item.tid?.trim()?.takeIf { it.isNotEmpty() }
     if (tid != null) onOpenThread(ThreadNavArgs(tid = tid, title = item.title, author = item.author, targetPid = item.pid?.trim()?.takeIf { it.isNotEmpty() }))
-    else if (item.kind == NotifyKind.FRIEND) item.authorUid?.trim()?.takeIf { it.isNotEmpty() }?.let { onOpenUserProfile(it, item.author.orEmpty()) }
+    else if (item.kind == NotifyKind.FRIEND) item.authorUid?.trim()?.takeIf { it.isNotEmpty() }?.let { onOpenUserProfile(it, item.author.orEmpty(), false) }
 }

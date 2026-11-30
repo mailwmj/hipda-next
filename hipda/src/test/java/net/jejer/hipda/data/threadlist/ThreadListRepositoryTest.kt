@@ -57,6 +57,7 @@ import net.jejer.hipda.data.settings.SettingsRepository
 import net.jejer.hipda.data.settings.ThemeMode
 import net.jejer.hipda.data.user.BlacklistMutationResult
 import net.jejer.hipda.data.user.BlacklistRepository
+import net.jejer.hipda.feature.messages.FakeNotifyRepository
 import net.jejer.hipda.data.user.BlacklistSnapshot
 import net.jejer.hipda.data.user.BlacklistSyncResult
 import net.jejer.hipda.di.ThreadListModule
@@ -163,6 +164,7 @@ class ThreadListRepositoryTest {
             settingsRepository = settingsRepository,
             blacklistRepository = blacklistRepository,
             browseHistoryDao = browseHistoryDao,
+            notifyRepository = FakeNotifyRepository(),
         )
     }
 
@@ -971,34 +973,7 @@ private class FakeBlacklistRepository(
 
 private class FakeThreadListSettingsRepository(
     initial: AppSettings = AppSettings(),
-) : SettingsRepository {
-    private val _settings = MutableStateFlow(initial)
-    override val settings: Flow<AppSettings> = _settings.asStateFlow()
-
-    override suspend fun setThemeMode(themeMode: ThemeMode) { _settings.update { it.copy(themeMode = themeMode) } }
-    override suspend fun setPureBlack(enabled: Boolean) { _settings.update { it.copy(pureBlack = enabled) } }
-    override suspend fun setThemeSeed(themeSeed: String) { _settings.update { it.copy(themeSeed = themeSeed) } }
-    override suspend fun setFontStep(step: Int) { _settings.update { it.copy(fontStep = step) } }
-    override suspend fun setLineSpacing(lineSpacing: LineSpacing) { _settings.update { it.copy(lineSpacing = lineSpacing) } }
-    override suspend fun setFollowedForums(forumIds: List<Int>) { _settings.update { it.copy(followedForums = forumIds) } }
-    override suspend fun setShowStickyThreads(show: Boolean) { _settings.update { it.copy(showStickyThreads = show) } }
-    override suspend fun setSortByPostTime(fid: Int, sortByPostTime: Boolean) {
-        _settings.update { it.copy(sortByPostTime = it.sortByPostTime + (fid to sortByPostTime)) }
-    }
-    override suspend fun setTailEnabled(enabled: Boolean) { _settings.update { it.copy(tailEnabled = enabled) } }
-    override suspend fun setTailText(text: String) { _settings.update { it.copy(tailText = text) } }
-    override suspend fun setTailUrl(url: String) { _settings.update { it.copy(tailUrl = url) } }
-    override suspend fun setNotificationsEnabled(enabled: Boolean) { _settings.update { it.copy(notificationsEnabled = enabled) } }
-    override suspend fun setSilentModeEnabled(enabled: Boolean) { _settings.update { it.copy(silentModeEnabled = enabled) } }
-    override suspend fun setSilentBeginMinutes(minutes: Int) { _settings.update { it.copy(silentBeginMinutes = minutes) } }
-    override suspend fun setSilentEndMinutes(minutes: Int) { _settings.update { it.copy(silentEndMinutes = minutes) } }
-    override suspend fun setForumServer(server: String) { _settings.update { it.copy(forumServer = server) } }
-    override suspend fun setImageCacheLimitMb(limitMb: Int) { _settings.update { it.copy(imageCacheLimitMb = limitMb) } }
-    override suspend fun setPaneSplitPortrait(split: PaneSplit) { _settings.update { it.copy(paneSplitPortrait = split) } }
-    override suspend fun setPaneSplitLandscape(split: PaneSplit) { _settings.update { it.copy(paneSplitLandscape = split) } }
-    override suspend fun setSidebarCollapsedPortrait(collapsed: Boolean) { _settings.update { it.copy(sidebarCollapsedPortrait = collapsed) } }
-    override suspend fun setSidebarCollapsedLandscape(collapsed: Boolean) { _settings.update { it.copy(sidebarCollapsedLandscape = collapsed) } }
-}
+) : net.jejer.hipda.data.settings.FakeSettingsRepository(initial)
 
 private class FakeThreadListAuthRepository(
     initialAccount: SavedAccount? = null,

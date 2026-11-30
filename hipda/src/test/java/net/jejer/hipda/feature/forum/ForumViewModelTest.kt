@@ -52,6 +52,7 @@ import net.jejer.hipda.data.settings.PaneSplit
 import net.jejer.hipda.data.settings.SettingsRepository
 import net.jejer.hipda.data.settings.ThemeMode
 import net.jejer.hipda.data.threadlist.DefaultThreadListRepository
+import net.jejer.hipda.feature.messages.FakeNotifyRepository
 import net.jejer.hipda.data.threadlist.ThreadListBackfillStopReason
 import net.jejer.hipda.data.threadlist.ThreadListBatchResult
 import net.jejer.hipda.data.threadlist.ThreadListError
@@ -430,6 +431,7 @@ class ForumViewModelTest {
                 settingsRepository = settingsRepo,
                 blacklistRepository = blacklistRepo,
                 browseHistoryDao = db.browseHistoryDao(),
+                notifyRepository = FakeNotifyRepository(),
             )
             val newPostsCallCount = AtomicInteger(0)
             val searchRepo = TestSearchRepository { page, _ ->
@@ -815,31 +817,9 @@ class ForumViewModelTest {
         override suspend fun trySilentRelogin(failedEpoch: Long, priority: AccessPriority) = SilentReloginResult.NotLoggedIn
     }
 
-    private class TestSettingsRepository(initial: AppSettings = AppSettings()) : SettingsRepository {
-        val settingsFlow = MutableStateFlow(initial)
-        override val settings: Flow<AppSettings> = settingsFlow
-        override suspend fun setThemeMode(themeMode: ThemeMode) = settingsFlow.update { it.copy(themeMode = themeMode) }
-        override suspend fun setPureBlack(enabled: Boolean) = settingsFlow.update { it.copy(pureBlack = enabled) }
-        override suspend fun setThemeSeed(themeSeed: String) = settingsFlow.update { it.copy(themeSeed = themeSeed) }
-        override suspend fun setFontStep(step: Int) = settingsFlow.update { it.copy(fontStep = step) }
-        override suspend fun setLineSpacing(lineSpacing: LineSpacing) = settingsFlow.update { it.copy(lineSpacing = lineSpacing) }
-        override suspend fun setFollowedForums(forumIds: List<Int>) = settingsFlow.update { it.copy(followedForums = forumIds) }
-        override suspend fun setShowStickyThreads(show: Boolean) = settingsFlow.update { it.copy(showStickyThreads = show) }
-        override suspend fun setSortByPostTime(fid: Int, sortByPostTime: Boolean) =
-            settingsFlow.update { it.copy(sortByPostTime = it.sortByPostTime + (fid to sortByPostTime)) }
-        override suspend fun setTailEnabled(enabled: Boolean) = Unit
-        override suspend fun setTailText(text: String) = Unit
-        override suspend fun setTailUrl(url: String) = Unit
-        override suspend fun setNotificationsEnabled(enabled: Boolean) = Unit
-        override suspend fun setSilentModeEnabled(enabled: Boolean) = Unit
-        override suspend fun setSilentBeginMinutes(minutes: Int) = Unit
-        override suspend fun setSilentEndMinutes(minutes: Int) = Unit
-        override suspend fun setForumServer(server: String) = Unit
-        override suspend fun setImageCacheLimitMb(limitMb: Int) = Unit
-        override suspend fun setPaneSplitPortrait(split: PaneSplit) = Unit
-        override suspend fun setPaneSplitLandscape(split: PaneSplit) = Unit
-        override suspend fun setSidebarCollapsedPortrait(collapsed: Boolean) = Unit
-        override suspend fun setSidebarCollapsedLandscape(collapsed: Boolean) = Unit
+    private class TestSettingsRepository(initial: AppSettings = AppSettings()) :
+        net.jejer.hipda.data.settings.FakeSettingsRepository(initial) {
+        val settingsFlow: MutableStateFlow<AppSettings> get() = state
     }
 
     private class TestBlacklistRepository : BlacklistRepository {

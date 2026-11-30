@@ -15,9 +15,16 @@
     <string name="settings_theme_dark">深色</string>
     <string name="settings_pure_black_title">纯黑深色背景</string>
     <string name="settings_pure_black_summary">深色模式下使用纯黑背景，适合 OLED 屏幕</string>
+    <string name="settings_light_background_title">护眼背景</string>
+    <string name="settings_light_background_standard">标准</string>
+    <string name="settings_light_background_pure_white">纯白</string>
+    <string name="settings_light_background_warm_paper">暖纸</string>
+    <string name="settings_light_background_pale_green">淡绿</string>
     <string name="settings_theme_color_title">主题色</string>
     <string name="settings_theme_color_wallpaper">跟随壁纸</string>
     <string name="settings_font_size_title">字号</string>
+    <string name="settings_font_size_decrease">减小字号</string>
+    <string name="settings_font_size_increase">增大字号</string>
     <string name="settings_font_preview_title">字号与行距预览</string>
     <string name="settings_font_preview_body">读得舒服，找得快，回得顺手。调整字号与行距时，这里的排版效果会实时变化。</string>
     <string name="settings_line_spacing_title">行距</string>
@@ -33,6 +40,9 @@
     <string name="settings_manage_forums_move_down">下移</string>
     <string name="settings_manage_forums_remove">移除</string>
     <string name="settings_manage_forums_add">添加</string>
+    <string name="settings_forum_switch_title">版块切换</string>
+    <string name="settings_forum_switch_tabs">标签行</string>
+    <string name="settings_forum_switch_sidebar">侧边栏</string>
     <string name="settings_show_sticky_title">显示置顶帖</string>
     <string name="settings_tail_title">小尾巴</string>
     <string name="settings_tail_text_title">尾巴文字</string>

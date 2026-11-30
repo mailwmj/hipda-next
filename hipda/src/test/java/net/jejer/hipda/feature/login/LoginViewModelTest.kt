@@ -25,6 +25,8 @@ import net.jejer.hipda.data.network.access.AccessPriority
 import net.jejer.hipda.data.network.access.ChallengeSolver
 import net.jejer.hipda.data.network.access.SiteAccessGateway
 import net.jejer.hipda.data.network.access.SolveResult
+import net.jejer.hipda.parser.auth.LoginParser
+import net.jejer.hipda.parser.auth.LoginSubmitResult
 import net.jejer.hipda.ui.challenge.ChallengeFailureKind
 import okhttp3.OkHttpClient
 import org.junit.After
@@ -239,15 +241,39 @@ class LoginViewModelTest {
         vm.onUsernameChange("alice")
         vm.onPasswordChange("secret")
 
-        // 1) UnrecognizedSubmitResponse
-        repo.nextLoginResult = LoginResult.Failure("unknown body", LoginFailureReason.UnrecognizedSubmitResponse)
+        // 1a) UnrecognizedSubmitResponse without readable summary -> fallback copy
+        repo.nextLoginResult = LoginResult.Failure("", LoginFailureReason.UnrecognizedSubmitResponse)
         vm.submit()
         advanceUntilIdle()
         assertEquals(R.string.login_error_unrecognized_response, vm.uiState.value.generalErrorRes)
         assertTrue(vm.uiState.value.generalErrorArgs.isEmpty())
         assertTrue(vm.uiState.value.generalErrorRes != R.string.common_error_load_failed)
 
-        // 2) SessionNotConfirmed
+        // 1b) UnrecognizedSubmitResponse with readable summary -> formatted copy with summary
+        repo.nextLoginResult = LoginResult.Failure("安全提问选择错误，请重新填写。", LoginFailureReason.UnrecognizedSubmitResponse)
+        vm.submit()
+        advanceUntilIdle()
+        assertEquals(R.string.login_error_unrecognized_response_with_summary, vm.uiState.value.generalErrorRes)
+        assertEquals(listOf("安全提问选择错误，请重新填写"), vm.uiState.value.generalErrorArgs)
+        assertTrue(vm.uiState.value.generalErrorRes != R.string.common_error_load_failed)
+
+        // 2) SiteMessage
+        repo.nextLoginResult = LoginResult.Failure("密码错误次数过多，请 15 分钟后再试。", LoginFailureReason.SiteMessage)
+        vm.submit()
+        advanceUntilIdle()
+        assertEquals(R.string.login_error_site_message, vm.uiState.value.generalErrorRes)
+        assertEquals(listOf("密码错误次数过多，请 15 分钟后再试"), vm.uiState.value.generalErrorArgs)
+        assertTrue(vm.uiState.value.generalErrorRes != R.string.common_error_load_failed)
+
+        // 3) InvalidServerAddress
+        repo.nextLoginResult = LoginResult.Failure("论坛服务器地址无效", LoginFailureReason.InvalidServerAddress)
+        vm.submit()
+        advanceUntilIdle()
+        assertEquals(R.string.login_error_invalid_server, vm.uiState.value.generalErrorRes)
+        assertTrue(vm.uiState.value.generalErrorArgs.isEmpty())
+        assertTrue(vm.uiState.value.generalErrorRes != R.string.common_error_load_failed)
+
+        // 4) SessionNotConfirmed
         repo.nextLoginResult = LoginResult.Failure("no umenu", LoginFailureReason.SessionNotConfirmed)
         vm.submit()
         advanceUntilIdle()
@@ -255,13 +281,31 @@ class LoginViewModelTest {
         assertTrue(vm.uiState.value.generalErrorArgs.isEmpty())
         assertTrue(vm.uiState.value.generalErrorRes != R.string.common_error_load_failed)
 
-        // 3) HttpStatus(code)
+        // 5) HttpStatus(code)
         repo.nextLoginResult = LoginResult.Failure("HTTP 502", LoginFailureReason.HttpStatus(502))
         vm.submit()
         advanceUntilIdle()
         assertEquals(R.string.login_error_http_status, vm.uiState.value.generalErrorRes)
         assertEquals(listOf(502), vm.uiState.value.generalErrorArgs)
         assertTrue(vm.uiState.value.generalErrorRes != R.string.common_error_load_failed)
+
+        // 6) Other (missing formhash / conflicting session) -> login_error_failed, NEVER common_error_load_failed
+        repo.nextLoginResult = LoginResult.Failure("无法获取登录凭据", LoginFailureReason.Other)
+        vm.submit()
+        advanceUntilIdle()
+        assertEquals(R.string.login_error_failed, vm.uiState.value.generalErrorRes)
+        assertNull(vm.uiState.value.generalError?.action)
+        assertTrue(vm.uiState.value.generalErrorRes != R.string.common_error_load_failed)
+
+        // 7) Security question failure parsed without "次" focuses SecurityAnswer instead of Password
+        val parsedSecFail = LoginParser.parseLoginSubmitResponse(
+            """<?xml version="1.0" encoding="gbk"?><root><![CDATA[登录失败，安全提问回答错误]]></root>""",
+        ) as LoginSubmitResult.Failed
+        repo.nextLoginResult = LoginResult.InvalidCredentials(parsedSecFail.message, parsedSecFail.remainingAttempts)
+        vm.submit()
+        advanceUntilIdle()
+        assertEquals(LoginFieldError(LoginField.SecurityAnswer, R.string.common_error_login_security_answer), vm.uiState.value.fieldError)
+        assertEquals(LoginField.SecurityAnswer, vm.uiState.value.focusRequest?.field)
 
         // Editing input clears both generalErrorRes and generalErrorArgs
         vm.onPasswordChange("secret2")

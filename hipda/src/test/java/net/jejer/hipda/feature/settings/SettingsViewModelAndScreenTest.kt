@@ -4,10 +4,16 @@ import android.Manifest
 import android.app.Application
 import android.content.ClipboardManager
 import android.content.Intent
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
@@ -15,8 +21,14 @@ import androidx.compose.runtime.saveable.SaveableStateRegistry
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.test.core.app.ApplicationProvider
 import dagger.Binds
@@ -24,16 +36,16 @@ import dagger.Module
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.update
 import net.jejer.hipda.data.settings.*
 import net.jejer.hipda.di.SettingsProfileUiModule
 import net.jejer.hipda.feature.common.*
 import net.jejer.hipda.service.NotificationScheduler
 import net.jejer.hipda.testing.withAnimatorDurationScale
 import net.jejer.hipda.ui.designsystem.HiColorPresets
+import net.jejer.hipda.ui.designsystem.HiLightBackground
 import net.jejer.hipda.ui.designsystem.HiTheme
+import net.jejer.hipda.ui.designsystem.assertColorSchemeEquals
+import net.jejer.hipda.ui.designsystem.hiColorSchemeFromSeed
 import net.jejer.hipda.ui.designsystem.feedback.HiSnackbarHost
 import net.jejer.hipda.ui.designsystem.glass.assertGlassSurfaceCountAtMost
 import org.junit.Assert.*
@@ -67,7 +79,14 @@ class SettingsViewModelAndScreenTest {
         setContent {
             val uiState by vm.uiState.collectAsStateWithLifecycle()
             val cfg = HiThemeSettingsAdapter.toThemeConfig(uiState.settings)
-            HiTheme(cfg.themeMode, cfg.pureBlack, cfg.seed, cfg.fontSizeStep, cfg.lineHeightPreset) {
+            HiTheme(
+                cfg.themeMode,
+                cfg.pureBlack,
+                cfg.seed,
+                cfg.fontSizeStep,
+                cfg.lineHeightPreset,
+                lightBackground = cfg.lightBackground,
+            ) {
                 val token = remember { Any() }
                 rememberedToken = token
                 DisposableEffect(Unit) { onDispose { disposeCount++ } }
@@ -98,19 +117,21 @@ class SettingsViewModelAndScreenTest {
         waitForIdle()
         assertTrue(repo.state.value.pureBlack)
 
-        onNodeWithContentDescription(HiColorPresets.Red.label).performClick()
+        onNodeWithContentDescription(HiColorPresets.Red.label).performScrollTo().performClick()
         waitForIdle()
         assertEquals(HiColorPresets.Red.id, repo.state.value.themeSeed)
 
-        onNodeWithText("跟随壁纸").assertIsDisplayed().performClick()
+        onNodeWithText("跟随壁纸").performScrollTo().assertIsDisplayed().performClick()
         waitForIdle()
         assertEquals(AppSettings.THEME_SEED_WALLPAPER, repo.state.value.themeSeed)
 
-        onNodeWithText("跟随壁纸").performClick()
+        onNodeWithText("跟随壁纸").performScrollTo().performClick()
         waitForIdle()
         assertEquals(HiColorPresets.Brand.id, repo.state.value.themeSeed)
 
-        onNodeWithText("18").performClick()
+        onNodeWithContentDescription("增大字号").performScrollTo().performClick()
+        waitForIdle()
+        onNodeWithContentDescription("增大字号").performClick()
         waitForIdle()
         assertEquals(4, repo.state.value.fontStep)
 
@@ -124,6 +145,107 @@ class SettingsViewModelAndScreenTest {
         assertSame(initialToken, rememberedToken)
         assertEquals(0, disposeCount)
     }
+
+    @Test
+    fun lightBackgroundSegmentedControl_persistsUpdatesColorSchemeWithoutRecreatingPreservingScrollAndFocus() =
+        withAnimatorDurationScale(0f) {
+            val repo = FakeSettingsRepository(
+                AppSettings(
+                    themeMode = ThemeMode.LIGHT,
+                    themeSeed = HiColorPresets.Brand.id,
+                ),
+            )
+            val vm = SettingsViewModel(repo, RecordingNotificationScheduler(), FakeCacheManager(), SettingsErrorLogStore { "" })
+            var disposeCount = 0
+            var rememberedToken: Any? = null
+            var observedScheme: ColorScheme? = null
+            val focusRequester = FocusRequester()
+            var anchorFocused = false
+
+            setContent {
+                val uiState by vm.uiState.collectAsStateWithLifecycle()
+                val cfg = HiThemeSettingsAdapter.toThemeConfig(uiState.settings)
+                HiTheme(
+                    cfg.themeMode,
+                    cfg.pureBlack,
+                    cfg.seed,
+                    cfg.fontSizeStep,
+                    cfg.lineHeightPreset,
+                    lightBackground = cfg.lightBackground,
+                ) {
+                    val token = remember { Any() }
+                    rememberedToken = token
+                    val cs = MaterialTheme.colorScheme
+                    SideEffect { observedScheme = cs }
+                    DisposableEffect(Unit) { onDispose { disposeCount++ } }
+                    Column(Modifier.fillMaxSize()) {
+                        Box(
+                            Modifier
+                                .size(1.dp)
+                                .focusRequester(focusRequester)
+                                .onFocusChanged { anchorFocused = it.isFocused }
+                                .focusable(),
+                        )
+                        SettingsDetailPane(
+                            group = SettingsGroup.Appearance,
+                            viewModel = vm,
+                            onOpenSystemNotificationSettings = { true },
+                            showBack = true,
+                            onBack = {},
+                            onOpenThread = {},
+                            blacklistContent = { _, _ -> },
+                            contentPadding = PaddingValues(0.dp),
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+            waitForIdle()
+            val initialToken = requireNotNull(rememberedToken)
+
+            // 向下微滚一点并建立焦点，验证四档切换不重置滚动位置与焦点、不重建页面
+            onNodeWithText("护眼背景").assertIsDisplayed()
+            val topBefore = onNodeWithText("护眼背景").fetchSemanticsNode().boundsInRoot.top
+            runOnIdle { focusRequester.requestFocus() }
+            waitForIdle()
+            assertTrue("切换前焦点锚点应处于聚焦态", anchorFocused)
+
+            val steps = listOf(
+                Triple("纯白", LightBackground.PURE_WHITE, HiLightBackground.PURE_WHITE),
+                Triple("暖纸", LightBackground.WARM_PAPER, HiLightBackground.WARM_PAPER),
+                Triple("淡绿", LightBackground.PALE_GREEN, HiLightBackground.PALE_GREEN),
+                Triple("标准", LightBackground.STANDARD, HiLightBackground.STANDARD),
+            )
+            steps.forEach { (label, expectedSetting, expectedThemeBg) ->
+                if (label == "标准") {
+                    // 护眼背景位于行距之前，取首项精准命中护眼背景分段条中的「标准」
+                    onAllNodesWithText("标准").onFirst().performClick()
+                } else {
+                    onNodeWithText(label).performClick()
+                }
+                waitForIdle()
+                assertEquals("点击「$label」必须写入仓库", expectedSetting, repo.state.value.lightBackground)
+                val expectedScheme = hiColorSchemeFromSeed(
+                    seedColor = HiColorPresets.Brand.color,
+                    darkTheme = false,
+                    lightBackground = expectedThemeBg,
+                )
+                assertColorSchemeEquals(
+                    "点击「$label」后 MaterialTheme.colorScheme 应实时生效",
+                    expectedScheme,
+                    requireNotNull(observedScheme),
+                )
+                assertSame("点击「$label」不得重建组合树", initialToken, rememberedToken)
+                assertEquals("点击「$label」不得触发 onDispose", 0, disposeCount)
+                assertEquals(
+                    "点击「$label」不得改变设置列表滚动位置",
+                    topBefore,
+                    onNodeWithText("护眼背景").fetchSemanticsNode().boundsInRoot.top,
+                    1f,
+                )
+                assertTrue("点击「$label」不得丢失焦点", anchorFocused)
+            }
+        }
 
     @Test
     fun forumNotificationNetworkAndAboutGroups_interactValidateAndSanitizeViewCopyShare() = withAnimatorDurationScale(0f) {
@@ -381,6 +503,205 @@ class SettingsViewModelAndScreenTest {
     }
 
     @Test
+    fun fontSizeControls_stepButtonsAndSliderHitAllTenStepsIncludingFloatBoundaryAndRespectBounds() =
+        withAnimatorDurationScale(0f) {
+            val expectedSpByStep = listOf(14, 15, 16, 17, 18, 20, 22, 24, 27, 30)
+            val repo = InMemorySettingsRepository(AppSettings(themeMode = ThemeMode.LIGHT))
+            val vm = SettingsViewModel(repo, RecordingNotificationScheduler(), FakeCacheManager(), SettingsErrorLogStore { "" })
+            var containerWidthDp by mutableStateOf(411.dp)
+
+            setContent {
+                val uiState by vm.uiState.collectAsStateWithLifecycle()
+                val cfg = HiThemeSettingsAdapter.toThemeConfig(uiState.settings)
+                HiTheme(
+                    cfg.themeMode,
+                    cfg.pureBlack,
+                    cfg.seed,
+                    cfg.fontSizeStep,
+                    cfg.lineHeightPreset,
+                    lightBackground = cfg.lightBackground,
+                ) {
+                    Box(Modifier.width(containerWidthDp)) {
+                        SettingsDetailPane(
+                            group = SettingsGroup.Appearance,
+                            viewModel = vm,
+                            onOpenSystemNotificationSettings = { true },
+                            showBack = true,
+                            onBack = {},
+                            onOpenThread = {},
+                            blacklistContent = { _, _ -> },
+                            contentPadding = PaddingValues(0.dp),
+                        )
+                    }
+                }
+            }
+            waitForIdle()
+
+            val sliderMatcher = SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)
+            val decNode = onNodeWithContentDescription("减小字号").performScrollTo()
+            val incNode = onNodeWithContentDescription("增大字号").performScrollTo()
+            val sliderNode = onNode(sliderMatcher).performScrollTo()
+            waitForIdle()
+
+            // 1. 全部控件触控区 >= 48dp
+            val decBounds = decNode.assertIsDisplayed().assertIsEnabled().fetchSemanticsNode().boundsInRoot
+            val incBounds = incNode.assertIsDisplayed().assertIsEnabled().fetchSemanticsNode().boundsInRoot
+            val sliderBounds = sliderNode.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            assertTrue("减小字号触控宽应 >= 48dp", with(density) { decBounds.width.toDp() } >= 48.dp)
+            assertTrue("减小字号触控高应 >= 48dp", with(density) { decBounds.height.toDp() } >= 48.dp)
+            assertTrue("增大字号触控宽应 >= 48dp", with(density) { incBounds.width.toDp() } >= 48.dp)
+            assertTrue("增大字号触控高应 >= 48dp", with(density) { incBounds.height.toDp() } >= 48.dp)
+            assertTrue("字号滑块触控高应 >= 48dp", with(density) { sliderBounds.height.toDp() } >= 48.dp)
+
+            fun assertAtStep(step: Int) {
+                val expectedSp = expectedSpByStep[step]
+                val expectedLabel = "${expectedSp}sp"
+                assertEquals("仓库 fontStep 应为 $step", step, repo.state.value.fontStep)
+                onNodeWithText(expectedLabel).assertIsDisplayed()
+                assertEquals(
+                    "滑块 stateDescription 应为 $expectedLabel",
+                    expectedLabel,
+                    onNode(sliderMatcher).fetchSemanticsNode().config[SemanticsProperties.StateDescription],
+                )
+                val titleLayouts = mutableListOf<TextLayoutResult>()
+                onNodeWithText("字号与行距预览").performScrollTo()
+                    .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(titleLayouts) }
+                assertEquals("预览标题字号应同步到 $expectedLabel", expectedSp.sp, titleLayouts.single().layoutInput.style.fontSize)
+
+                val bodyLayouts = mutableListOf<TextLayoutResult>()
+                onNodeWithText("读得舒服，找得快，回得顺手。调整字号与行距时，这里的排版效果会实时变化。")
+                    .performScrollTo()
+                    .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(bodyLayouts) }
+                assertEquals("预览正文字号应同步到 $expectedLabel", expectedSp.sp, bodyLayouts.single().layoutInput.style.fontSize)
+            }
+
+            // 2. 通过步进按钮先回退至最小档 0（14sp），验证边界禁用，再逐档升至最大档 9（30sp）
+            assertAtStep(2)
+            decNode.performScrollTo().performClick()
+            waitForIdle()
+            assertAtStep(1)
+            decNode.performScrollTo().performClick()
+            waitForIdle()
+            assertAtStep(0)
+            decNode.performScrollTo().assertIsNotEnabled()
+            incNode.performScrollTo().assertIsEnabled()
+
+            for (step in 1..9) {
+                incNode.performScrollTo().performClick()
+                waitForIdle()
+                assertAtStep(step)
+            }
+            incNode.performScrollTo().assertIsNotEnabled()
+            decNode.performScrollTo().assertIsEnabled()
+
+            // 3. 通过 SetProgress 逐档命中全部 0..9 与浮点边界值（如 7.9999995f -> 8）
+            onNode(sliderMatcher).performScrollTo()
+            for (step in 9 downTo 0) {
+                onNode(sliderMatcher).performSemanticsAction(SemanticsActions.SetProgress) { it(step.toFloat()) }
+                waitForIdle()
+                assertAtStep(step)
+            }
+            val floatBoundaryCases = listOf(
+                0.99999994f to 1,
+                1.9999999f to 2,
+                3.9999998f to 4,
+                7.9999995f to 8,
+                8.999999f to 9,
+            )
+            floatBoundaryCases.forEach { (rawProgress, expectedStep) ->
+                assertEquals(
+                    "resolveFontStepFromSliderValue($rawProgress) 必须四舍五入命中第 $expectedStep 档（严禁 toInt 截断）",
+                    expectedStep,
+                    resolveFontStepFromSliderValue(rawProgress),
+                )
+                onNode(sliderMatcher).performSemanticsAction(SemanticsActions.SetProgress) { it(rawProgress) }
+                waitForIdle()
+                assertEquals("SetProgress($rawProgress) 必须精确命中第 $expectedStep 档", expectedStep, repo.state.value.fontStep)
+            }
+            assertEquals(0, resolveFontStepFromSliderValue(-0.5f))
+            assertEquals(9, resolveFontStepFromSliderValue(9.5f))
+
+            // 4. 在真实滑块轨道上按步进刻度点击，覆盖 IEEE-754 轨道反算产生 < n 浮点值（如 7.9999995f）的宽度，防止 toInt() 截断错档
+            val probeWidths = listOf(310.dp, 340.dp, 364.dp, 411.dp)
+            for (w in probeWidths) {
+                containerWidthDp = w
+                waitForIdle()
+                onNode(sliderMatcher).performScrollTo()
+                waitForIdle()
+                val edgeInsetPx = with(density) { 12.dp.toPx() }
+                for (targetStep in listOf(1, 2, 4, 8, 9, 0)) {
+                    onNode(sliderMatcher).performScrollTo()
+                    waitForIdle()
+                    onNode(sliderMatcher).performTouchInput {
+                        val span = (width - edgeInsetPx * 2f).coerceAtLeast(1f)
+                        val x = edgeInsetPx + span * (targetStep / 9f)
+                        click(Offset(x, centerY))
+                    }
+                    waitForIdle()
+                    assertEquals(
+                        "宽 $w 触摸滑块刻度 $targetStep/9 必须精确命中第 $targetStep 档（不得因 toInt() 截断错档）",
+                        targetStep,
+                        repo.state.value.fontStep,
+                    )
+                }
+            }
+        }
+
+    @Test
+    @Config(qualifiers = FeatureScreenshotQualifiers.NARROW_340_800, fontScale = 1.3f)
+    fun fontSizeControls_w340_step10_scale130_unclippedAndTouchTargetsAtLeast48dp() =
+        withAnimatorDurationScale(0f) {
+            val repo = InMemorySettingsRepository(AppSettings(themeMode = ThemeMode.LIGHT, fontStep = AppSettings.MAX_FONT_STEP))
+            val vm = SettingsViewModel(repo, RecordingNotificationScheduler(), FakeCacheManager(), SettingsErrorLogStore { "" })
+
+            setContent {
+                val uiState by vm.uiState.collectAsStateWithLifecycle()
+                val cfg = HiThemeSettingsAdapter.toThemeConfig(uiState.settings)
+                HiTheme(
+                    cfg.themeMode,
+                    cfg.pureBlack,
+                    cfg.seed,
+                    cfg.fontSizeStep,
+                    cfg.lineHeightPreset,
+                    lightBackground = cfg.lightBackground,
+                ) {
+                    SettingsDetailPane(
+                        group = SettingsGroup.Appearance,
+                        viewModel = vm,
+                        onOpenSystemNotificationSettings = { true },
+                        showBack = true,
+                        onBack = {},
+                        onOpenThread = {},
+                        blacklistContent = { _, _ -> },
+                        contentPadding = PaddingValues(0.dp),
+                    )
+                }
+            }
+            waitForIdle()
+
+            val rootBounds = onRoot().fetchSemanticsNode().boundsInRoot
+            val sliderMatcher = SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)
+            val titleBounds = onNodeWithText("字号").performScrollTo().assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val valueBounds = onNodeWithText("30sp").performScrollTo().assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            assertTrue("字号标题与 30sp 值不得重叠", titleBounds.right <= valueBounds.left + 1f)
+            assertTrue("字号标题不得越出 340dp 根边界", titleBounds.left >= rootBounds.left - 0.5f && valueBounds.right <= rootBounds.right + 0.5f)
+
+            val decBounds = onNodeWithContentDescription("减小字号").performScrollTo().assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val sliderBounds = onNode(sliderMatcher).performScrollTo().assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val incBounds = onNodeWithContentDescription("增大字号").performScrollTo().assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+
+            listOf("减小字号" to decBounds, "字号滑块" to sliderBounds, "增大字号" to incBounds).forEach { (name, b) ->
+                assertTrue("$name 不得越出 340dp 根边界：$b vs $rootBounds", b.left >= rootBounds.left - 0.5f && b.right <= rootBounds.right + 0.5f)
+                assertTrue("$name 高度应 >= 48dp", with(density) { b.height.toDp() } >= 48.dp)
+            }
+            assertTrue("减小字号宽应 >= 48dp", with(density) { decBounds.width.toDp() } >= 48.dp)
+            assertTrue("增大字号宽应 >= 48dp", with(density) { incBounds.width.toDp() } >= 48.dp)
+            assertTrue("滑块宽度应充裕（>= 120dp）", with(density) { sliderBounds.width.toDp() } >= 120.dp)
+            assertTrue("减小字号与滑块不得重叠：$decBounds vs $sliderBounds", decBounds.right <= sliderBounds.left + 1f)
+            assertTrue("滑块与增大字号不得重叠：$sliderBounds vs $incBounds", sliderBounds.right <= incBounds.left + 1f)
+        }
+
+    @Test
     fun settingsGroupsPane_displaysAllFiveGroupsAndNotifiesSelection() = withAnimatorDurationScale(0f) {
         val clicked = mutableListOf<SettingsGroup>()
         setContent {
@@ -416,31 +737,7 @@ class SettingsViewModelAndScreenTest {
         assertEquals(SettingsProfilePaneRenderer::class.java, bindMethod.returnType)
     }
 
-    private class InMemorySettingsRepository(initial: AppSettings = AppSettings()) : SettingsRepository {
-        val state = MutableStateFlow(initial)
-        override val settings: Flow<AppSettings> = state
-        override suspend fun setThemeMode(themeMode: ThemeMode) = state.update { it.copy(themeMode = themeMode) }
-        override suspend fun setPureBlack(enabled: Boolean) = state.update { it.copy(pureBlack = enabled) }
-        override suspend fun setThemeSeed(themeSeed: String) = state.update { it.copy(themeSeed = themeSeed) }
-        override suspend fun setFontStep(step: Int) = state.update { it.copy(fontStep = step) }
-        override suspend fun setLineSpacing(lineSpacing: LineSpacing) = state.update { it.copy(lineSpacing = lineSpacing) }
-        override suspend fun setFollowedForums(forumIds: List<Int>) = state.update { it.copy(followedForums = forumIds) }
-        override suspend fun setShowStickyThreads(show: Boolean) = state.update { it.copy(showStickyThreads = show) }
-        override suspend fun setSortByPostTime(fid: Int, sortByPostTime: Boolean) = state.update { it.copy(sortByPostTime = it.sortByPostTime + (fid to sortByPostTime)) }
-        override suspend fun setTailEnabled(enabled: Boolean) = state.update { it.copy(tailEnabled = enabled) }
-        override suspend fun setTailText(text: String) = state.update { it.copy(tailText = text) }
-        override suspend fun setTailUrl(url: String) = state.update { it.copy(tailUrl = url) }
-        override suspend fun setNotificationsEnabled(enabled: Boolean) = state.update { it.copy(notificationsEnabled = enabled) }
-        override suspend fun setSilentModeEnabled(enabled: Boolean) = state.update { it.copy(silentModeEnabled = enabled) }
-        override suspend fun setSilentBeginMinutes(minutes: Int) = state.update { it.copy(silentBeginMinutes = minutes) }
-        override suspend fun setSilentEndMinutes(minutes: Int) = state.update { it.copy(silentEndMinutes = minutes) }
-        override suspend fun setForumServer(server: String) = state.update { it.copy(forumServer = server) }
-        override suspend fun setImageCacheLimitMb(limitMb: Int) = state.update { it.copy(imageCacheLimitMb = limitMb) }
-        override suspend fun setPaneSplitPortrait(split: PaneSplit) = state.update { it.copy(paneSplitPortrait = split) }
-        override suspend fun setPaneSplitLandscape(split: PaneSplit) = state.update { it.copy(paneSplitLandscape = split) }
-        override suspend fun setSidebarCollapsedPortrait(collapsed: Boolean) = state.update { it.copy(sidebarCollapsedPortrait = collapsed) }
-        override suspend fun setSidebarCollapsedLandscape(collapsed: Boolean) = state.update { it.copy(sidebarCollapsedLandscape = collapsed) }
-    }
+    private class InMemorySettingsRepository(initial: AppSettings = AppSettings()) : FakeSettingsRepository(initial)
 
     private class RecordingNotificationScheduler : NotificationScheduler {
         val syncedValues = mutableListOf<Boolean>()

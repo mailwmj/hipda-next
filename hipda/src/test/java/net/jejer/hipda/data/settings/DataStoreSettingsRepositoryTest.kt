@@ -65,6 +65,7 @@ class DataStoreSettingsRepositoryTest {
             // 外观与阅读
             assertEquals(ThemeMode.SYSTEM, settings.themeMode)
             assertFalse(settings.pureBlack)
+            assertEquals(LightBackground.STANDARD, settings.lightBackground)
             assertEquals(AppSettings.THEME_SEED_WALLPAPER, settings.themeSeed)
             assertEquals(2, settings.fontStep)
             assertEquals(LineSpacing.STANDARD, settings.lineSpacing)
@@ -114,6 +115,18 @@ class DataStoreSettingsRepositoryTest {
 
             repository.setPureBlack(true)
             assertTrue(awaitItem().pureBlack)
+
+            repository.setLightBackground(LightBackground.PURE_WHITE)
+            assertEquals(LightBackground.PURE_WHITE, awaitItem().lightBackground)
+
+            repository.setLightBackground(LightBackground.WARM_PAPER)
+            assertEquals(LightBackground.WARM_PAPER, awaitItem().lightBackground)
+
+            repository.setLightBackground(LightBackground.PALE_GREEN)
+            assertEquals(LightBackground.PALE_GREEN, awaitItem().lightBackground)
+
+            repository.setLightBackground(LightBackground.STANDARD)
+            assertEquals(LightBackground.STANDARD, awaitItem().lightBackground)
 
             repository.setThemeSeed("ocean_blue")
             assertEquals("ocean_blue", awaitItem().themeSeed)
@@ -228,6 +241,7 @@ class DataStoreSettingsRepositoryTest {
 
             repo1.setThemeMode(ThemeMode.DARK)
             repo1.setPureBlack(true)
+            repo1.setLightBackground(LightBackground.WARM_PAPER)
             repo1.setThemeSeed("emerald")
             repo1.setFontStep(3)
             repo1.setLineSpacing(LineSpacing.LOOSE)
@@ -261,6 +275,7 @@ class DataStoreSettingsRepositoryTest {
             val repo2: SettingsRepository = DataStoreSettingsRepository(createDataStore(file, scope2))
             val restored = repo2.settings.first()
             assertEquals(expected, restored)
+            assertEquals(LightBackground.WARM_PAPER, restored.lightBackground)
             assertEquals(listOf(60, 7, 59, 2), restored.followedForums)
             assertEquals(mapOf(2 to true, 7 to false), restored.sortByPostTime)
             assertEquals(PaneSplit.COLLAPSED, restored.paneSplitPortrait)
@@ -305,11 +320,20 @@ class DataStoreSettingsRepositoryTest {
         repository.settings.test {
             assertEquals(2, awaitItem().fontStep)
 
+            // 覆盖 0..9 全 10 档（14..30sp）无损写入与回读
+            for (step in AppSettings.MIN_FONT_STEP..AppSettings.MAX_FONT_STEP) {
+                if (step == 2) continue
+                repository.setFontStep(step)
+                assertEquals(step, awaitItem().fontStep)
+            }
+            repository.setFontStep(2)
+            assertEquals(2, awaitItem().fontStep)
+
             repository.setFontStep(-5)
             assertEquals(0, awaitItem().fontStep)
 
             repository.setFontStep(99)
-            assertEquals(4, awaitItem().fontStep)
+            assertEquals(9, awaitItem().fontStep)
 
             repository.setFontStep(1)
             assertEquals(1, awaitItem().fontStep)
@@ -319,7 +343,7 @@ class DataStoreSettingsRepositoryTest {
             assertEquals(0, awaitItem().fontStep)
 
             dataStore.edit { prefs -> prefs[SettingsPreferenceKeys.FONT_STEP] = 42 }
-            assertEquals(4, awaitItem().fontStep)
+            assertEquals(9, awaitItem().fontStep)
 
             cancelAndIgnoreRemainingEvents()
         }
@@ -330,6 +354,7 @@ class DataStoreSettingsRepositoryTest {
         val dataStore = createDataStore(newSettingsFile(), backgroundScope)
         dataStore.edit { prefs ->
             prefs[SettingsPreferenceKeys.THEME_MODE] = "SEPIA_MODE"
+            prefs[SettingsPreferenceKeys.LIGHT_BACKGROUND] = "BEAN_PASTE_GREEN"
             prefs[SettingsPreferenceKeys.LINE_SPACING] = "EXTRA_WIDE"
             prefs[SettingsPreferenceKeys.PANE_SPLIT_PORTRAIT] = "UNKNOWN_SPLIT"
             prefs[SettingsPreferenceKeys.PANE_SPLIT_LANDSCAPE] = "FULLSCREEN"
@@ -339,6 +364,7 @@ class DataStoreSettingsRepositoryTest {
         val settings = repository.settings.first()
 
         assertEquals(ThemeMode.SYSTEM, settings.themeMode)
+        assertEquals(LightBackground.STANDARD, settings.lightBackground)
         assertEquals(LineSpacing.STANDARD, settings.lineSpacing)
         assertEquals(PaneSplit.DEFAULT, settings.paneSplitPortrait)
         assertEquals(PaneSplit.DEFAULT, settings.paneSplitLandscape)
@@ -359,6 +385,7 @@ class DataStoreSettingsRepositoryTest {
             prefs[stringPreferencesKey(SettingsPreferenceKeys.FONT_STEP.name)] = "corrupt_int"
             prefs[intPreferencesKey(SettingsPreferenceKeys.THEME_MODE.name)] = 999
             prefs[stringPreferencesKey(SettingsPreferenceKeys.PURE_BLACK.name)] = "true"
+            prefs[intPreferencesKey(SettingsPreferenceKeys.LIGHT_BACKGROUND.name)] = 42
             prefs[stringPreferencesKey(SettingsPreferenceKeys.SIDEBAR_COLLAPSED_PORTRAIT.name)] = "yes"
             prefs[intPreferencesKey(SettingsPreferenceKeys.SIDEBAR_COLLAPSED_LANDSCAPE.name)] = 1
         }

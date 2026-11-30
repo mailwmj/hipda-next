@@ -48,6 +48,7 @@ data class ForumChromeSpec(
     val showForumTabs: Boolean,
     val useGlassTopBar: Boolean,
     val externalGlassState: HiGlassState? = null,
+    val onOpenSidebar: (() -> Unit)? = null,
 )
 
 @Immutable

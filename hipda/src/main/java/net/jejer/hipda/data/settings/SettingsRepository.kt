@@ -16,12 +16,14 @@ interface SettingsRepository {
     // 外观与阅读
     suspend fun setThemeMode(themeMode: ThemeMode)
     suspend fun setPureBlack(enabled: Boolean)
+    suspend fun setLightBackground(background: LightBackground)
     suspend fun setThemeSeed(themeSeed: String)
     suspend fun setFontStep(step: Int)
     suspend fun setLineSpacing(lineSpacing: LineSpacing)
 
     // 论坛与发帖
     suspend fun setFollowedForums(forumIds: List<Int>)
+    suspend fun setForumSwitchStyle(style: ForumSwitchStyle)
     suspend fun setShowStickyThreads(show: Boolean)
     suspend fun setSortByPostTime(fid: Int, sortByPostTime: Boolean)
     suspend fun setTailEnabled(enabled: Boolean)

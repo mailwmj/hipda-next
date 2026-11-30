@@ -36,6 +36,7 @@ import kotlinx.coroutines.withContext
 import net.jejer.hipda.R
 import net.jejer.hipda.data.network.access.AccessPriority
 import net.jejer.hipda.feature.common.*
+import net.jejer.hipda.feature.forum.resolveThreadRowZebraBackground
 import net.jejer.hipda.feature.mine.ListLoadMoreButton
 import net.jejer.hipda.feature.mine.MineThreadDivider
 import net.jejer.hipda.feature.mine.MineThreadRow
@@ -328,23 +329,30 @@ private fun ProfileThreadsTab(uiState: UserProfileUiState, listState: LazyListSt
         }
         LaunchedEffect(shouldLoadMore) { if (shouldLoadMore) latestOnLoadMore() }
 
+        val pureBlack = HiTheme.state.pureBlack
         val openLastPageLabel = stringResource(R.string.common_action_open_last_page)
         LazyColumn(state = listState, contentPadding = PaddingValues(top = 4.dp, bottom = contentPadding.calculateBottomPadding() + 24.dp), modifier = Modifier.fillMaxSize()) {
-            itemsIndexed(items, key = { idx, it -> "${idx}:${it.tid.orEmpty()}:${it.pid.orEmpty()}" }) { _, item ->
+            itemsIndexed(items, key = { idx, it -> "${idx}:${it.tid.orEmpty()}:${it.pid.orEmpty()}" }) { index, item ->
                 val tid = item.tid?.trim().orEmpty()
                 val navArgs = ThreadNavArgs(tid, item.title, forumName = item.forumName, author = item.author ?: uiState.displayUsername.ifBlank { null }, targetPid = item.pid)
-                MineThreadRow(
-                    title = item.title,
-                    forumName = item.forumName,
-                    author = navArgs.author,
-                    time = item.time,
-                    enabled = tid.isNotEmpty(),
-                    onLongClickLabel = openLastPageLabel,
-                    onLongClick = { onOpenThread(navArgs.copy(openLastPage = true)) },
-                ) {
-                    onOpenThread(navArgs)
+                val rowBg = resolveThreadRowZebraBackground(MaterialTheme.colorScheme, index, pureBlack)
+                Column(Modifier.fillMaxWidth().background(rowBg)) {
+                    MineThreadRow(
+                        title = item.title,
+                        forumName = item.forumName,
+                        author = navArgs.author,
+                        time = item.time,
+                        enabled = tid.isNotEmpty(),
+                        onLongClickLabel = openLastPageLabel,
+                        onLongClick = { onOpenThread(navArgs.copy(openLastPage = true)) },
+                        titleColor = item.titleColor,
+                        isTitleBold = item.isTitleBold,
+                        rowBackground = rowBg,
+                    ) {
+                        onOpenThread(navArgs)
+                    }
+                    if (pureBlack) MineThreadDivider()
                 }
-                MineThreadDivider()
             }
             item("threads_footer") {
                 when {

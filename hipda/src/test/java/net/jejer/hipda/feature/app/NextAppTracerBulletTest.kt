@@ -96,6 +96,7 @@ import net.jejer.hipda.data.search.ResolvedForumLink
 import net.jejer.hipda.data.search.SearchRepository
 import net.jejer.hipda.data.search.SearchResult
 import net.jejer.hipda.data.settings.AppSettings
+import net.jejer.hipda.data.settings.ForumSwitchStyle
 import net.jejer.hipda.data.settings.LineSpacing
 import net.jejer.hipda.data.settings.PaneSplit
 import net.jejer.hipda.data.settings.SettingsRepository
@@ -284,6 +285,8 @@ class NextAppTracerBulletTest {
                         contentPadding = PaddingValues(0.dp),
                         persistedPaneSplit = PaneSplit.DEFAULT,
                         onPaneSplitChange = {},
+                        forumSwitchStyle = ForumSwitchStyle.TABS,
+                        onOpenSidebarDrawer = null,
                         forumContent = { chromeSpec, padding, _ ->
                             val token = remember { Any() }
                             latestForumToken = token
@@ -904,32 +907,10 @@ class NextAppTracerBulletTest {
         }
     }
 
-    class FakeSettingsRepository(initial: AppSettings = AppSettings()) : SettingsRepository {
-        val settingsFlow = MutableStateFlow(initial)
-        override val settings: Flow<AppSettings> = settingsFlow
-        fun updateSettings(next: AppSettings) { settingsFlow.value = next }
-        override suspend fun setThemeMode(themeMode: ThemeMode) = settingsFlow.update { it.copy(themeMode = themeMode) }
-        override suspend fun setPureBlack(enabled: Boolean) = settingsFlow.update { it.copy(pureBlack = enabled) }
-        override suspend fun setThemeSeed(themeSeed: String) = settingsFlow.update { it.copy(themeSeed = themeSeed) }
-        override suspend fun setFontStep(step: Int) = settingsFlow.update { it.copy(fontStep = step) }
-        override suspend fun setLineSpacing(lineSpacing: LineSpacing) = settingsFlow.update { it.copy(lineSpacing = lineSpacing) }
-        override suspend fun setFollowedForums(forumIds: List<Int>) = settingsFlow.update { it.copy(followedForums = forumIds) }
-        override suspend fun setShowStickyThreads(show: Boolean) = settingsFlow.update { it.copy(showStickyThreads = show) }
-        override suspend fun setSortByPostTime(fid: Int, sortByPostTime: Boolean) =
-            settingsFlow.update { it.copy(sortByPostTime = it.sortByPostTime + (fid to sortByPostTime)) }
-        override suspend fun setTailEnabled(enabled: Boolean) = Unit
-        override suspend fun setTailText(text: String) = Unit
-        override suspend fun setTailUrl(url: String) = Unit
-        override suspend fun setNotificationsEnabled(enabled: Boolean) = Unit
-        override suspend fun setSilentModeEnabled(enabled: Boolean) = Unit
-        override suspend fun setSilentBeginMinutes(minutes: Int) = Unit
-        override suspend fun setSilentEndMinutes(minutes: Int) = Unit
-        override suspend fun setForumServer(server: String) = Unit
-        override suspend fun setImageCacheLimitMb(limitMb: Int) = Unit
-        override suspend fun setPaneSplitPortrait(split: PaneSplit) = Unit
-        override suspend fun setPaneSplitLandscape(split: PaneSplit) = Unit
-        override suspend fun setSidebarCollapsedPortrait(collapsed: Boolean) = Unit
-        override suspend fun setSidebarCollapsedLandscape(collapsed: Boolean) = Unit
+    class FakeSettingsRepository(initial: AppSettings = AppSettings()) :
+        net.jejer.hipda.data.settings.FakeSettingsRepository(initial) {
+        val settingsFlow: MutableStateFlow<AppSettings> get() = state
+        fun updateSettings(next: AppSettings) { state.value = next }
     }
 
     class FakeAuthRepository : AuthRepository {

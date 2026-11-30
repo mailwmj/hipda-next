@@ -17,7 +17,7 @@ const val HI_CHROME_MAX_FONT_SCALE: Float = 1.25f
 /** 帖子列表标题行高倍率（product-design.md §5）。 */
 const val HI_LIST_TITLE_LINE_HEIGHT_MULTIPLIER: Float = 1.4f
 
-/** 正文与列表标题的 5 档字号（14–18sp，默认第 3 档 16sp，product-design.md §4.1）。 */
+/** 正文与列表标题的 10 档字号（14–30sp，默认第 3 档 16sp，兼容原 0..4 档并满足适老化 30sp 上限，product-design.md §4.1）。 */
 enum class HiFontSizeStep(
     val level: Int,
     val baseSp: Float,
@@ -26,7 +26,12 @@ enum class HiFontSizeStep(
     STEP_2(level = 2, baseSp = 15f),
     STEP_3(level = 3, baseSp = 16f),
     STEP_4(level = 4, baseSp = 17f),
-    STEP_5(level = 5, baseSp = 18f);
+    STEP_5(level = 5, baseSp = 18f),
+    STEP_6(level = 6, baseSp = 20f),
+    STEP_7(level = 7, baseSp = 22f),
+    STEP_8(level = 8, baseSp = 24f),
+    STEP_9(level = 9, baseSp = 27f),
+    STEP_10(level = 10, baseSp = 30f);
 
     val deltaSp: Float
         get() = baseSp - DEFAULT.baseSp
@@ -68,6 +73,8 @@ fun hiTypographyTokens(
 ): HiTypographyTokens {
     val base = fontSizeStep.baseSp
     val delta = fontSizeStep.deltaSp
+    val chromeDelta = delta.coerceIn(-2f, 2f)
+    val cappedBase = HiFontSizeStep.DEFAULT.baseSp + chromeDelta
     val threadTitleStyle = TextStyle(
         fontFamily = FontFamily.Default,
         fontWeight = FontWeight.Medium,
@@ -85,40 +92,50 @@ fun hiTypographyTokens(
         headlineMedium = TextStyle(
             fontFamily = FontFamily.Default,
             fontWeight = FontWeight.SemiBold,
-            fontSize = (24f + delta).sp,
-            lineHeight = ((24f + delta) * 1.3f).sp,
+            fontSize = (24f + chromeDelta).sp,
+            lineHeight = ((24f + chromeDelta) * 1.3f).sp,
         ),
         headlineSmall = TextStyle(
             fontFamily = FontFamily.Default,
             fontWeight = FontWeight.SemiBold,
-            fontSize = (20f + delta).sp,
-            lineHeight = ((20f + delta) * 1.35f).sp,
+            fontSize = (20f + chromeDelta).sp,
+            lineHeight = ((20f + chromeDelta) * 1.35f).sp,
         ),
         titleLarge = TextStyle(
             fontFamily = FontFamily.Default,
             fontWeight = FontWeight.Medium,
-            fontSize = (18f + delta).sp,
-            lineHeight = ((18f + delta) * 1.35f).sp,
+            fontSize = (18f + chromeDelta).sp,
+            lineHeight = ((18f + chromeDelta) * 1.35f).sp,
         ),
-        titleMedium = threadTitleStyle,
+        titleMedium = TextStyle(
+            fontFamily = FontFamily.Default,
+            fontWeight = FontWeight.Medium,
+            fontSize = cappedBase.sp,
+            lineHeight = (cappedBase * HI_LIST_TITLE_LINE_HEIGHT_MULTIPLIER).sp,
+        ),
         titleSmall = TextStyle(
             fontFamily = FontFamily.Default,
             fontWeight = FontWeight.Medium,
-            fontSize = (14f + delta).sp,
-            lineHeight = ((14f + delta) * 1.4f).sp,
+            fontSize = (14f + chromeDelta).sp,
+            lineHeight = ((14f + chromeDelta) * 1.4f).sp,
         ),
-        bodyLarge = postBodyStyle,
+        bodyLarge = TextStyle(
+            fontFamily = FontFamily.Default,
+            fontWeight = FontWeight.Normal,
+            fontSize = cappedBase.sp,
+            lineHeight = (cappedBase * lineHeightPreset.multiplier).sp,
+        ),
         bodyMedium = TextStyle(
             fontFamily = FontFamily.Default,
             fontWeight = FontWeight.Normal,
-            fontSize = (14f + delta).sp,
-            lineHeight = ((14f + delta) * 1.5f).sp,
+            fontSize = (14f + chromeDelta).sp,
+            lineHeight = ((14f + chromeDelta) * 1.5f).sp,
         ),
         bodySmall = TextStyle(
             fontFamily = FontFamily.Default,
             fontWeight = FontWeight.Normal,
-            fontSize = (12f + delta * 0.5f).sp,
-            lineHeight = ((12f + delta * 0.5f) * 1.4f).sp,
+            fontSize = (12f + chromeDelta * 0.5f).sp,
+            lineHeight = ((12f + chromeDelta * 0.5f) * 1.4f).sp,
         ),
         labelLarge = TextStyle(
             fontFamily = FontFamily.Default,

@@ -27,12 +27,14 @@ internal object SettingsPreferenceKeys {
     // 外观与阅读
     val THEME_MODE = stringPreferencesKey("theme_mode")
     val PURE_BLACK = booleanPreferencesKey("pure_black")
+    val LIGHT_BACKGROUND = stringPreferencesKey("light_background")
     val THEME_SEED = stringPreferencesKey("theme_seed")
     val FONT_STEP = intPreferencesKey("font_step")
     val LINE_SPACING = stringPreferencesKey("line_spacing")
 
     // 论坛与发帖
     val FOLLOWED_FORUMS = stringPreferencesKey("followed_forums")
+    val FORUM_SWITCH_STYLE = stringPreferencesKey("forum_switch_style")
     val SHOW_STICKY_THREADS = booleanPreferencesKey("show_sticky_threads")
     val SORT_BY_POST_TIME = stringPreferencesKey("sort_by_post_time")
     val TAIL_ENABLED = booleanPreferencesKey("tail_enabled")
@@ -77,6 +79,9 @@ class DataStoreSettingsRepository(
     override suspend fun setPureBlack(enabled: Boolean) =
         setPreference(SettingsPreferenceKeys.PURE_BLACK, enabled)
 
+    override suspend fun setLightBackground(background: LightBackground) =
+        setPreference(SettingsPreferenceKeys.LIGHT_BACKGROUND, background.name)
+
     override suspend fun setThemeSeed(themeSeed: String) =
         setPreference(SettingsPreferenceKeys.THEME_SEED, sanitizeThemeSeed(themeSeed))
 
@@ -88,6 +93,9 @@ class DataStoreSettingsRepository(
 
     override suspend fun setFollowedForums(forumIds: List<Int>) =
         setPreference(SettingsPreferenceKeys.FOLLOWED_FORUMS, encodeFollowedForums(forumIds))
+
+    override suspend fun setForumSwitchStyle(style: ForumSwitchStyle) =
+        setPreference(SettingsPreferenceKeys.FORUM_SWITCH_STYLE, style.name)
 
     override suspend fun setShowStickyThreads(show: Boolean) =
         setPreference(SettingsPreferenceKeys.SHOW_STICKY_THREADS, show)
@@ -152,6 +160,11 @@ class DataStoreSettingsRepository(
             default = ThemeMode.SYSTEM,
         ),
         pureBlack = prefs.safeBoolean(SettingsPreferenceKeys.PURE_BLACK) ?: false,
+        lightBackground = parseEnumOrDefault(
+            raw = prefs.safeString(SettingsPreferenceKeys.LIGHT_BACKGROUND),
+            entries = LightBackground.entries,
+            default = LightBackground.STANDARD,
+        ),
         themeSeed = sanitizeThemeSeed(prefs.safeString(SettingsPreferenceKeys.THEME_SEED)),
         fontStep = clampFontStep(
             prefs.safeInt(SettingsPreferenceKeys.FONT_STEP) ?: AppSettings.DEFAULT_FONT_STEP,
@@ -163,6 +176,11 @@ class DataStoreSettingsRepository(
         ),
         followedForums = decodeFollowedForums(
             prefs.safeString(SettingsPreferenceKeys.FOLLOWED_FORUMS),
+        ),
+        forumSwitchStyle = parseEnumOrDefault(
+            raw = prefs.safeString(SettingsPreferenceKeys.FORUM_SWITCH_STYLE),
+            entries = ForumSwitchStyle.entries,
+            default = ForumSwitchStyle.TABS,
         ),
         showStickyThreads = prefs.safeBoolean(SettingsPreferenceKeys.SHOW_STICKY_THREADS) ?: true,
         sortByPostTime = decodeSortByPostTime(

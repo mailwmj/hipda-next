@@ -10,12 +10,30 @@ enum class ThemeMode {
 }
 
 /**
+ * Light-mode eye-care background surface preset (product-design §5, §7.10).
+ */
+enum class LightBackground {
+    STANDARD,
+    PURE_WHITE,
+    WARM_PAPER,
+    PALE_GREEN,
+}
+
+/**
  * Reading body line spacing presets (product-design §5, §7.10).
  */
 enum class LineSpacing(val multiplier: Float) {
     COMPACT(1.5f),
     STANDARD(1.65f),
     LOOSE(1.8f),
+}
+
+/**
+ * Narrow-screen forum switching style preference (product-design §3.1, §7.10).
+ */
+enum class ForumSwitchStyle {
+    TABS,
+    SIDEBAR,
 }
 
 /**
@@ -35,11 +53,13 @@ data class AppSettings(
     // 外观与阅读
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val pureBlack: Boolean = false,
+    val lightBackground: LightBackground = LightBackground.STANDARD,
     val themeSeed: String = THEME_SEED_WALLPAPER,
     val fontStep: Int = DEFAULT_FONT_STEP,
     val lineSpacing: LineSpacing = LineSpacing.STANDARD,
     // 论坛与发帖
     val followedForums: List<Int> = DEFAULT_FOLLOWED_FORUMS,
+    val forumSwitchStyle: ForumSwitchStyle = ForumSwitchStyle.TABS,
     val showStickyThreads: Boolean = true,
     val sortByPostTime: Map<Int, Boolean> = emptyMap(),
     val tailEnabled: Boolean = false,
@@ -65,7 +85,7 @@ data class AppSettings(
         const val THEME_SEED_WALLPAPER: String = "WALLPAPER"
 
         const val MIN_FONT_STEP: Int = 0
-        const val MAX_FONT_STEP: Int = 4
+        const val MAX_FONT_STEP: Int = 9
         const val DEFAULT_FONT_STEP: Int = 2
 
         /**

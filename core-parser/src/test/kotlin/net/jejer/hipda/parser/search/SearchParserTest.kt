@@ -3,6 +3,7 @@ package net.jejer.hipda.parser.search
 import net.jejer.hipda.parser.SampleFixtures
 import org.jsoup.Jsoup
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -34,6 +35,14 @@ class SearchParserTest {
         assertEquals("000/63/81/99_avatar_middle.jpg", first.avatarUrl)
         assertEquals("2026-11-25", first.time)
         assertEquals("Buy & Sell 交易服务区", first.forumName)
+        assertNull(first.titleColor)
+        assertFalse(first.isTitleBold)
+
+        // 真机样本第 1000 行版主高亮：style="font-weight: bold;color: #3C9D40"
+        val highlightedItem = page.items.firstOrNull { it.tid == "3477742" }
+        assertTrue(highlightedItem != null, "Expected highlighted thread 3477742 in search_result.html")
+        assertEquals("#3C9D40", highlightedItem!!.titleColor)
+        assertTrue(highlightedItem.isTitleBold)
 
         // 真机样本第 944 行双重转义补充平面 Emoji：&amp;#127822; -> 🍎
         val emojiItem = page.items.firstOrNull { it.tid == "3477944" }
@@ -166,6 +175,109 @@ class SearchParserTest {
         assertEquals("444", parsed.items[0].tid)
         assertEquals("555", parsed.items[0].pid)
         assertNull(parsed.items[0].snippet)
+        assertNull(parsed.items[0].titleColor)
+        assertFalse(parsed.items[0].isTitleBold)
+    }
+
+    @Test
+    fun parseTitleAndFullTextSearch_parsesHighlightStyleAndBoundariesWithoutMutatingDom() {
+        val titleHtml = """
+            <html><body><table>
+              <tbody><tr>
+                <th class="subject"><a href="viewthread.php?tid=501" style="font-weight: 700; color: #EE1B2E !important">数值 700 红字</a></th>
+                <td class="author"><cite><a href="space.php?uid=1">u1</a></cite><em>2026-11-30</em></td>
+                <td class="forum">Discovery</td>
+              </tr></tbody>
+              <tbody><tr>
+                <th class="subject"><a href="viewthread.php?tid=502" style="font-weight: 600; color: #3C9D40">数值 600 绿字</a></th>
+                <td class="author"><cite><a href="space.php?uid=2">u2</a></cite><em>2026-11-30</em></td>
+                <td class="forum">Discovery</td>
+              </tr></tbody>
+              <tbody><tr>
+                <th class="subject"><a href="viewthread.php?tid=503" style="FONT-WEIGHT: bolder; COLOR: #2B65B7">bolder 蓝字</a></th>
+                <td class="author"><cite><a href="space.php?uid=3">u3</a></cite><em>2026-11-30</em></td>
+                <td class="forum">Discovery</td>
+              </tr></tbody>
+              <tbody><tr>
+                <th class="subject"><a href="viewthread.php?tid=504" style="font-weight: bold !important">仅加粗 important</a></th>
+                <td class="author"><cite><a href="space.php?uid=4">u4</a></cite><em>2026-11-30</em></td>
+                <td class="forum">Discovery</td>
+              </tr></tbody>
+              <tbody><tr>
+                <th class="subject"><a href="viewthread.php?tid=505" style="font-weight: normal; color: #8F2A90">normal 不加粗</a></th>
+                <td class="author"><cite><a href="space.php?uid=5">u5</a></cite><em>2026-11-30</em></td>
+                <td class="forum">Discovery</td>
+              </tr></tbody>
+              <tbody><tr>
+                <th class="subject"><a href="viewthread.php?tid=506" style="font-weight: 400; color: ">400 与空色</a></th>
+                <td class="author"><cite><a href="space.php?uid=6">u6</a></cite><em>2026-11-30</em></td>
+                <td class="forum">Discovery</td>
+              </tr></tbody>
+              <tbody><tr>
+                <th class="subject"><a href="viewthread.php?tid=507" style=";;;bad-style">畸形样式</a></th>
+                <td class="author"><cite><a href="space.php?uid=7">u7</a></cite><em>2026-11-30</em></td>
+                <td class="forum">Discovery</td>
+              </tr></tbody>
+            </table></body></html>
+        """.trimIndent()
+        val titleDoc = Jsoup.parse(titleHtml)
+        val titleBefore = titleDoc.outerHtml()
+        val titlePage = SearchParser.parseTitleSearch(titleDoc)
+        assertEquals(titleBefore, titleDoc.outerHtml(), "SearchParser.parseTitleSearch must not mutate Document")
+        val titleByTid = titlePage.items.associateBy { it.tid }
+
+        assertEquals("#EE1B2E", titleByTid.getValue("501").titleColor)
+        assertTrue(titleByTid.getValue("501").isTitleBold)
+        assertEquals("#3C9D40", titleByTid.getValue("502").titleColor)
+        assertTrue(titleByTid.getValue("502").isTitleBold)
+        assertEquals("#2B65B7", titleByTid.getValue("503").titleColor)
+        assertTrue(titleByTid.getValue("503").isTitleBold)
+        assertNull(titleByTid.getValue("504").titleColor)
+        assertTrue(titleByTid.getValue("504").isTitleBold)
+        assertEquals("#8F2A90", titleByTid.getValue("505").titleColor)
+        assertFalse(titleByTid.getValue("505").isTitleBold)
+        assertNull(titleByTid.getValue("506").titleColor)
+        assertFalse(titleByTid.getValue("506").isTitleBold)
+        assertNull(titleByTid.getValue("507").titleColor)
+        assertFalse(titleByTid.getValue("507").isTitleBold)
+
+        val fullTextHtml = """
+            <html><body>
+              <table class="datatable">
+                <tr><td>
+                  <div class="sp_title"><a href="gotopost.php?pid=8001&amp;tid=9001" style="font-weight: bold !important; color: #EE1B2E !important">全文高亮红字加粗</a></div>
+                  <div class="sp_content">摘要一</div>
+                  <div class="sp_theard">
+                    <span>版块: <a href="forumdisplay.php?fid=2">Discovery</a></span>
+                    <span>作者: <a href="space.php?uid=11">alice</a></span>
+                    <span>查看: 10</span>
+                    <span>回复: 2</span>
+                    <span>最后发表: 2026-11-30 12:00</span>
+                  </div>
+                </td></tr>
+                <tr><td>
+                  <div class="sp_title"><a href="gotopost.php?pid=8002&amp;tid=9002" style="font-weight: 400; color: #3C9D40">全文绿字常规字重</a></div>
+                  <div class="sp_content">摘要二</div>
+                  <div class="sp_theard">
+                    <span>版块: <a href="forumdisplay.php?fid=2">Discovery</a></span>
+                    <span>作者: <a href="space.php?uid=12">bob</a></span>
+                    <span>查看: 10</span>
+                    <span>回复: 2</span>
+                    <span>最后发表: 2026-11-30 12:01</span>
+                  </div>
+                </td></tr>
+              </table>
+            </body></html>
+        """.trimIndent()
+        val fullDoc = Jsoup.parse(fullTextHtml)
+        val fullBefore = fullDoc.outerHtml()
+        val fullPage = SearchParser.parseFullTextSearch(fullDoc)
+        assertEquals(fullBefore, fullDoc.outerHtml(), "SearchParser.parseFullTextSearch must not mutate Document")
+        assertEquals(2, fullPage.items.size)
+        assertEquals("#EE1B2E", fullPage.items[0].titleColor)
+        assertTrue(fullPage.items[0].isTitleBold)
+        assertEquals("#3C9D40", fullPage.items[1].titleColor)
+        assertFalse(fullPage.items[1].isTitleBold)
     }
 
     companion object {

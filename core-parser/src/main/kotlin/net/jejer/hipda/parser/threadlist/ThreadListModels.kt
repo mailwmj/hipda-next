@@ -26,6 +26,7 @@ data class ThreadSummary(
     val viewCountText: String,
     val withPic: Boolean,
     val maxPage: Int,
+    val isTitleBold: Boolean = false,
 ) {
     /** 容错整数回复数（如 `"-"` 返回 `null`）。 */
     val replyCount: Int?

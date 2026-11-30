@@ -76,6 +76,8 @@ class UnsupportedDeepLinkDurationTest {
             override fun UserProfileContent(
                 uid: String,
                 username: String,
+                openThreadsTab: Boolean,
+                navId: Long,
                 showBack: Boolean,
                 onBack: () -> Unit,
                 onOpenThread: (ThreadNavArgs) -> Unit,

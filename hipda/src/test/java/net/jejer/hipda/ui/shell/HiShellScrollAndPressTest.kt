@@ -899,7 +899,16 @@ class HiShellScrollAndPressTest {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Config(qualifiers = "w411dp-h891dp-xhdpi", fontScale = 1.3f)
-    fun contentPadding_bottomPill_fontScale130_lastItemAboveGrownPill() = withAnimatorDurationScale(1f) {
+    fun contentPadding_bottomPill_fontScale130_lastItemAboveGrownPill() =
+        assertLargeFontLastItemAboveGrownPill(HiFontSizeStep.STEP_5)
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w411dp-h891dp-xhdpi", fontScale = 1.3f)
+    fun contentPadding_bottomPill_step10_fontScale130_lastItemAboveGrownPill() =
+        assertLargeFontLastItemAboveGrownPill(HiFontSizeStep.STEP_10)
+
+    private fun assertLargeFontLastItemAboveGrownPill(fontSizeStep: HiFontSizeStep) = withAnimatorDurationScale(1f) {
         var listState: LazyListState? = null
         var scope: CoroutineScope? = null
         setContent {
@@ -907,7 +916,7 @@ class HiShellScrollAndPressTest {
             HiTheme(
                 themeMode = HiThemeMode.LIGHT,
                 seed = HiColorPresets.Brand.toSeed(),
-                fontSizeStep = HiFontSizeStep.STEP_5,
+                fontSizeStep = fontSizeStep,
             ) {
                 HiAdaptiveShell(
                     selected = ShellDestination.Forum,
@@ -924,7 +933,7 @@ class HiShellScrollAndPressTest {
         val pillBounds = onNodeWithTag(HiShellTestTags.BottomPill).fetchSemanticsNode().boundsInRoot
         val pillHeightDp = with(density) { pillBounds.height.toDp() }
         assertTrue(
-            "fontScale=1.3 下胶囊应长高超过 64dp 最小高度以验证 onSizeChanged，实际 $pillHeightDp",
+            "fontScale=1.3($fontSizeStep) 下胶囊应长高超过 56dp 最小高度以验证 onSizeChanged，实际 $pillHeightDp",
             pillHeightDp > HiNavigationPillMinHeight,
         )
 

@@ -54,6 +54,7 @@ import kotlinx.coroutines.launch
 import net.jejer.hipda.R
 import net.jejer.hipda.data.account.SavedAccount
 import net.jejer.hipda.data.settings.AppSettings
+import net.jejer.hipda.data.settings.ForumSwitchStyle
 import net.jejer.hipda.feature.common.AttachmentDownloadHandler
 import net.jejer.hipda.feature.common.ForumListSource
 import net.jejer.hipda.feature.common.HiThemeSettingsAdapter
@@ -107,6 +108,7 @@ import net.jejer.hipda.ui.designsystem.state.HiStateAction
 import net.jejer.hipda.ui.shell.HiAdaptiveShell
 import net.jejer.hipda.ui.shell.HiSidebarAccount
 import net.jejer.hipda.ui.shell.HiSidebarState
+import net.jejer.hipda.ui.shell.ShellDestination
 import net.jejer.hipda.ui.shell.ShellPaneLayoutMode
 import net.jejer.hipda.ui.shell.ShellSidebarEntry
 import net.jejer.hipda.ui.shell.currentShellPaneLayout
@@ -378,7 +380,7 @@ fun NextAppRoot(
         persistedSplit = persistedSplit,
     )
 
-    HiTheme(themeConfig.themeMode, themeConfig.pureBlack, themeConfig.seed, themeConfig.fontSizeStep, themeConfig.lineHeightPreset) {
+    HiTheme(themeConfig.themeMode, themeConfig.pureBlack, themeConfig.seed, themeConfig.fontSizeStep, themeConfig.lineHeightPreset, lightBackground = themeConfig.lightBackground) {
         SyncHiEdgeToEdge(darkTheme = HiTheme.state.darkTheme || isImageViewerOpen)
         val forumTopBarScrollState = rememberForumTopBarScrollState(collapsible = !currentPaneLayout.isSidebar)
         CompositionLocalProvider(
@@ -394,7 +396,13 @@ fun NextAppRoot(
                 CompositionLocalProvider(LocalHiGlassSuspended provides (isImageViewerOpen || editorHost.isFullScreen)) {
                 HiAdaptiveShell(
                     selected = appState.selectedDestination,
-                    onSelect = hostViewModel::selectDestination,
+                    onSelect = { destination ->
+                        if (destination == ShellDestination.Messages) {
+                            hostViewModel.openMessagesDestination(smsUnread, notifyUnread)
+                        } else {
+                            hostViewModel.selectDestination(destination)
+                        }
+                    },
                     sidebarState = sidebarState,
                     onSelectSidebarEntry = hostViewModel::selectSidebarEntry,
                     onToggleSidebarCollapsed = { next -> hostViewModel.persistSidebarCollapsed(isLandscape, next) },
@@ -402,6 +410,7 @@ fun NextAppRoot(
                     onManageForumsClick = openManageForums,
                     hasDetailContent = appState.hasDetailContent,
                     hideBottomNavigation = appState.isSinglePaneSecondary,
+                    allowNarrowModalSidebar = settings.forumSwitchStyle == ForumSwitchStyle.SIDEBAR,
                     messagesUnreadCount = sidebarState.totalUnreadCount,
                     managesGlassSource = { true },
                 ) { destination, contentPadding ->
@@ -417,6 +426,8 @@ fun NextAppRoot(
                         contentPadding = contentPadding,
                         persistedPaneSplit = persistedSplit,
                         onPaneSplitChange = { next -> hostViewModel.persistPaneSplit(isLandscape, next) },
+                        forumSwitchStyle = settings.forumSwitchStyle,
+                        onOpenSidebarDrawer = onOpenSidebarDrawer,
                         destination = destination,
                         slotHolder = slotHolder,
                         shellGlassState = shellGlassState,
@@ -528,7 +539,7 @@ fun NextAppRoot(
                         userProfileContent = { profile, showBack, onBack, padding ->
                             if (settingsProfilePaneRenderer != null) {
                                 settingsProfilePaneRenderer.UserProfileContent(
-                                    profile.uid, profile.username, showBack, onBack,
+                                    profile.uid, profile.username, profile.openThreadsTab, profile.navId, showBack, onBack,
                                     hostViewModel::openThread, hostViewModel::pushSmsConversation, openLogin, padding,
                                 )
                             } else {

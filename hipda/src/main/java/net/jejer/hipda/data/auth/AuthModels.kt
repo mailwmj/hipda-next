@@ -19,6 +19,8 @@ sealed interface AuthState {
 
 /** Categorized non-credential failure reason for [LoginResult.Failure]. */
 sealed interface LoginFailureReason {
+    data object SiteMessage : LoginFailureReason
+    data object InvalidServerAddress : LoginFailureReason
     data object UnrecognizedSubmitResponse : LoginFailureReason
     data object SessionNotConfirmed : LoginFailureReason
     data class HttpStatus(val code: Int) : LoginFailureReason

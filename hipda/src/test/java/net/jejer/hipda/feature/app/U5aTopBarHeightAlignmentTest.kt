@@ -100,6 +100,7 @@ class U5aTopBarHeightAlignmentTest {
                             onNewThreadClick = {},
                             onSelectSortByPostTime = {},
                             onManageForumsClick = {},
+                            onOpenSidebar = null,
                         )
                     }
                     1 -> Box(Modifier.fillMaxWidth().testTag("top_bar_box")) {
