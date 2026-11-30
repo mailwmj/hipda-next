@@ -201,7 +201,7 @@ fun ForumPane(
                         (chromeSpec.externalGlassState ?: topBarGlassState)?.let(Modifier::hiGlassSource) ?: Modifier
                     }
                     val latestUiState by rememberUpdatedState(uiState)
-                    LaunchedEffect(listState, uiState.source) {
+                    LaunchedEffect(listState, uiState.source, topBarScrollState) {
                         var pausedAnchor: Pair<Int, Int>? = null
                         var lastTriggeredCount: Int? = null
                         snapshotFlow {
@@ -223,10 +223,11 @@ fun ForumPane(
                                 return@collect
                             }
                             if (s.isLoadingMore) return@collect
+                            val atInitialTop = pos.first == 0 && pos.second <= topBarScrollState.maxCollapseOffsetPx.roundToInt()
                             if (s.autoLoadMorePaused) {
                                 val anchor = pausedAnchor ?: return@collect
-                                if ((pos.first == 0 && pos.second == 0) || !isScrolledPast(pos, anchor)) return@collect
-                            } else if (canScrollForward && pos.first == 0 && pos.second == 0) {
+                                if (atInitialTop || !isScrolledPast(pos, anchor)) return@collect
+                            } else if (canScrollForward && atInitialTop) {
                                 return@collect
                             }
                             val nearBottom = lastVisible != null && lastVisible >= s.items.size - FORUM_PREFETCH_THRESHOLD + 1

@@ -4,38 +4,60 @@ import android.app.Application
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalViewConfiguration
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.HasDefaultViewModelProviderFactory
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import java.nio.charset.Charset
 import java.time.LocalDate
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
+import mockwebserver3.Dispatcher
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
 import net.jejer.hipda.data.account.SavedAccount
 import net.jejer.hipda.data.auth.AuthRepository
 import net.jejer.hipda.data.auth.AuthState
+import net.jejer.hipda.data.auth.ForumHttpClient
 import net.jejer.hipda.data.auth.LoginResult
 import net.jejer.hipda.data.auth.SilentReloginResult
+import net.jejer.hipda.data.local.HiDatabase
 import net.jejer.hipda.data.network.ChallengeDetector
+import net.jejer.hipda.data.network.HttpClientModule
+import net.jejer.hipda.data.network.InMemorySiteCookieStore
+import net.jejer.hipda.data.network.TransportInterceptor
+import net.jejer.hipda.data.network.UserAgentProvider
 import net.jejer.hipda.data.network.access.AccessPriority
 import net.jejer.hipda.data.network.access.ChallengeSolver
 import net.jejer.hipda.data.network.access.SiteAccessGateway
@@ -51,17 +73,26 @@ import net.jejer.hipda.data.settings.LineSpacing
 import net.jejer.hipda.data.settings.PaneSplit
 import net.jejer.hipda.data.settings.SettingsRepository
 import net.jejer.hipda.data.settings.ThemeMode
+import net.jejer.hipda.data.threadlist.DefaultThreadListRepository
 import net.jejer.hipda.data.threadlist.ThreadListBatchResult
 import net.jejer.hipda.data.threadlist.ThreadListItem
 import net.jejer.hipda.data.threadlist.ThreadListLoadResult
 import net.jejer.hipda.data.threadlist.ThreadListLoadState
 import net.jejer.hipda.data.threadlist.ThreadListQuery
 import net.jejer.hipda.data.threadlist.ThreadListRepository
+import net.jejer.hipda.data.user.BlacklistMutationResult
+import net.jejer.hipda.data.user.BlacklistRepository
+import net.jejer.hipda.data.user.BlacklistSnapshot
+import net.jejer.hipda.data.user.BlacklistSyncResult
 import net.jejer.hipda.feature.app.NextAppHostViewModel
 import net.jejer.hipda.feature.app.NextAppRoot
+import net.jejer.hipda.feature.app.OfflineAuthRepository
+import net.jejer.hipda.feature.app.OfflineSearchRepository
 import net.jejer.hipda.feature.app.OfflineTestImageLoader
 import net.jejer.hipda.feature.app.OfflineThreadDetailRepository
+import net.jejer.hipda.feature.app.RecordingSettingsRepository
 import net.jejer.hipda.feature.common.ForumListSource
+import net.jejer.hipda.feature.threaddetail.ThreadDetailViewModel
 import net.jejer.hipda.parser.common.DiscuzPageMeta
 import net.jejer.hipda.parser.common.DiscuzSessionInfo
 import net.jejer.hipda.parser.common.PromptCounts
@@ -71,13 +102,16 @@ import net.jejer.hipda.parser.threadlist.ThreadSummary
 import net.jejer.hipda.testing.withAnimatorDurationScale
 import net.jejer.hipda.ui.designsystem.glass.GlassEnvironmentState
 import net.jejer.hipda.ui.designsystem.glass.ProvideGlassEnvironment
+import okhttp3.OkHttp
 import okhttp3.OkHttpClient
+import okio.Buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLooper
 
 /**
  * U19（第 2 版）验收测试：窄屏论坛左右切换版块时顶栏上行保持切换前的收起/展开状态，
@@ -468,7 +502,380 @@ class ForumSwitchTopBarStableTest {
         assertTrue("部分收起态切版块应捕获到版块 B 第一条帖子", sawBOnFirstFrame)
     }
 
+    /** B1 回归（V-U19 probe5b 对照组）：展开态切入第 1 页 14 条版块 B，仅请求 page=1，不触发自动续载。 */
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun probe5b_control_expandedTopBar_switchToBWith14Items_onlyRequestsPage1ForB() = withAnimatorDurationScale(1f) {
+        runMockServerRequestCapProbe(forumBItemCount = 14, collapseTopBarOnA = false)
+    }
+
+    /** B1 回归（V-U19 probe5b）：收起态切入第 1 页 14 条版块 B，首帧对齐 (0, collapsePx) 不得触发第 2 页自动续载。 */
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun probe5b_mockWebServer_nearBottomA_switchToBWith14Items_onlyRequestsPage1ForB() = withAnimatorDurationScale(1f) {
+        runMockServerRequestCapProbe(forumBItemCount = 14, collapseTopBarOnA = true)
+    }
+
+    /** B1 回归（V-U19 probe5c 对照组）：展开态切入第 1 页 15 条版块 B，仅请求 page=1，不触发自动续载。 */
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun probe5c_control_expandedTopBar_switchToBWith15Items_onlyRequestsPage1ForB() = withAnimatorDurationScale(1f) {
+        runMockServerRequestCapProbe(forumBItemCount = 15, collapseTopBarOnA = false)
+    }
+
+    /** B1 回归（V-U19 probe5c）：收起态切入第 1 页 15 条版块 B，首帧对齐 (0, collapsePx) 不得触发第 2 页自动续载。 */
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun probe5c_mockWebServer_nearBottomA_switchToBWith15Items_onlyRequestsPage1ForB() = withAnimatorDurationScale(1f) {
+        runMockServerRequestCapProbe(forumBItemCount = 15, collapseTopBarOnA = true)
+    }
+
+    /** B1 回归：收起态切入 14 条版块 B 初始不续载，随后用户真实向下拖动超过上行高度，第 2 页正常续载（守卫未永久堵死）。 */
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun collapsedSwitchToBWith14Items_manualDragPastTitleRowHeight_loadsPage2Normally() = withAnimatorDurationScale(1f) {
+        runMockServerRequestCapProbe(
+            forumBItemCount = 14,
+            collapseTopBarOnA = true,
+            verifyManualDragLoadsPage2 = true,
+        )
+    }
+
+    private fun androidx.compose.ui.test.ComposeUiTest.runMockServerRequestCapProbe(
+        forumBItemCount: Int,
+        collapseTopBarOnA: Boolean,
+        verifyManualDragLoadsPage2: Boolean = false,
+    ) {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        OkHttp.initialize(context)
+        val database = Room.inMemoryDatabaseBuilder(context, HiDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val server = MockWebServer()
+        val requestedTargets = CopyOnWriteArrayList<String>()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        var clientToClose: OkHttpClient? = null
+
+        try {
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val target = request.target
+                    requestedTargets += target
+                    val fid = Regex("fid=(\\d+)").find(target)?.groupValues?.get(1)?.toIntOrNull() ?: 2
+                    val page = Regex("page=(\\d+)").find(target)?.groupValues?.get(1)?.toIntOrNull() ?: 1
+                    val count = if (fid == 6 && page == 1) forumBItemCount else 30
+                    val base = fid * 10000 + page * 100
+                    val rows = (1..count).map { idx ->
+                        val tid = base + idx
+                        syntheticRowHtml(fid = fid, tid = tid, title = "MWS帖子_${fid}_p${page}_$idx")
+                    }
+                    return gbkHtmlResponse(syntheticForumHtml(fid = fid, rows = rows, currentPage = page, lastPage = 3))
+                }
+            }
+            server.start()
+
+            val serverUrl = "${server.url("").toString().trimEnd('/')}/forum"
+            val settingsRepo = RecordingSettingsRepository(AppSettings(forumServer = serverUrl))
+            val authRepo = OfflineAuthRepository()
+            val client = HttpClientModule.provideOkHttpClient(
+                siteCookieStore = InMemorySiteCookieStore(clock = { 1_700_000_000_000L }),
+                userAgentProvider = UserAgentProvider { TEST_UA },
+                transportInterceptor = TransportInterceptor(delegateFactory = { null }, isMainThread = { false }),
+            ).also { clientToClose = it }
+            val gateway = SiteAccessGateway(
+                client = client,
+                detector = ChallengeDetector(),
+                solver = ChallengeSolver { SolveResult.Cancelled },
+                clock = { 1_700_000_000_000L },
+                gatewayScope = scope,
+                solveTimeout = 5.seconds,
+            )
+            val forumHttpClient = ForumHttpClient(gateway, settingsRepo, authRepo)
+            val realThreadListRepo = DefaultThreadListRepository(
+                forumHttpClient = forumHttpClient,
+                authRepository = authRepo,
+                settingsRepository = settingsRepo,
+                blacklistRepository = ProbeBlacklistRepository(),
+                browseHistoryDao = database.browseHistoryDao(),
+            )
+            val loadMoreFids = CopyOnWriteArrayList<Int>()
+            val countingRepo = object : ThreadListRepository by realThreadListRepo {
+                override suspend fun loadMore(
+                    query: ThreadListQuery,
+                    minVisibleItems: Int,
+                    maxAutoBackfillPages: Int,
+                    priority: AccessPriority,
+                ): ThreadListLoadResult {
+                    loadMoreFids += query.fid
+                    return realThreadListRepo.loadMore(query, minVisibleItems, maxAutoBackfillPages, priority)
+                }
+            }
+            val detailRepo = OfflineThreadDetailRepository()
+            val hostVm = NextAppHostViewModel(settingsRepo, detailRepo)
+            val searchRepo = OfflineSearchRepository()
+            val forumVm = ForumViewModel(
+                countingRepo,
+                searchRepo,
+                settingsRepo,
+                authRepo,
+                gateway,
+                todayProvider = { LocalDate.of(2026, 11, 25) },
+            )
+            val vmFactory = object : ViewModelProvider.Factory {
+                @Suppress("UNCHECKED_CAST")
+                override fun <T : ViewModel> create(modelClass: Class<T>): T = when {
+                    modelClass.isAssignableFrom(NextAppHostViewModel::class.java) -> hostVm as T
+                    modelClass.isAssignableFrom(ForumViewModel::class.java) -> forumVm as T
+                    modelClass.isAssignableFrom(ThreadDetailViewModel::class.java) -> ThreadDetailViewModel(detailRepo, gateway) as T
+                    else -> throw IllegalArgumentException("Unexpected VM: $modelClass")
+                }
+            }
+            val owner: ViewModelStoreOwner = object : ViewModelStoreOwner, HasDefaultViewModelProviderFactory {
+                override val viewModelStore: ViewModelStore = ViewModelStore()
+                override val defaultViewModelProviderFactory: ViewModelProvider.Factory = vmFactory
+            }
+
+            setContent {
+                ProvideGlassEnvironment(GlassEnvironmentState.RefractionAndBlur) {
+                    CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
+                        NextAppRoot(
+                            settingsFlow = settingsRepo.settings,
+                            currentAccountFlow = authRepo.currentAccount,
+                            smsUnreadCountFlow = MutableStateFlow(0).asStateFlow(),
+                            notifyUnreadCountFlow = MutableStateFlow(0).asStateFlow(),
+                            imageLoader = OfflineTestImageLoader,
+                            hostViewModel = hostVm,
+                            forumViewModel = forumVm,
+                        )
+                    }
+                }
+            }
+            waitUntil(timeoutMillis = 5_000L) {
+                ShadowLooper.idleMainLooper()
+                onAllNodesWithText("MWS帖子_2_p1_1").fetchSemanticsNodes().isNotEmpty()
+            }
+            waitForIdle()
+
+            val titleRowHeightPx = with(density) { FORUM_TOP_BAR_TITLE_ROW_HEIGHT.toPx() }
+            val expandedTabTop = onNode(tabMatcher("今日新帖")).fetchSemanticsNode().boundsInRoot.top
+
+            // 把 A 滚到接近底部；若对照组要求展开上行，再略微向下轻拖重新展开上行（仍在 A 下半段）
+            touchDragVerticalOnList(deltaY = -420f, steps = 10)
+            waitForIdle()
+            scrollFirstListBy(4500f)
+            if (!collapseTopBarOnA) {
+                touchDragVerticalOnList(deltaY = 140f, steps = 6, stopFling = true)
+                waitForIdle()
+            }
+            mainClock.advanceTimeBy(500L)
+            ShadowLooper.idleMainLooper()
+            waitForIdle()
+
+            waitUntil(timeoutMillis = 5_000L) {
+                ShadowLooper.idleMainLooper()
+                requestedTargets.any { it.contains("fid=2&page=2") }
+            }
+            waitForIdle()
+
+            val curTabTop = onNode(tabMatcher("今日新帖")).fetchSemanticsNode().boundsInRoot.top
+            if (collapseTopBarOnA) {
+                assertTrue("A 上行应已收起", expandedTabTop - curTabTop >= 90f)
+            } else {
+                assertEquals("对照组 A 上行应保持展开", expandedTabTop, curTabTop, 2f)
+            }
+            assertTrue(
+                "A 滚到接近底部应已触发自身第 2 页加载，实际=$requestedTargets",
+                requestedTargets.any { it.contains("fid=2&page=2") },
+            )
+            assertTrue(
+                "切到 B 前还没有对 fid=6 发过请求，实际=$requestedTargets",
+                requestedTargets.none { it.contains("fid=6") },
+            )
+
+            // 左滑切到未访问的 B (fid=6)
+            swipeListHorizontally(startXFraction = 0.85f, endXFraction = 0.10f)
+            waitUntil(timeoutMillis = 5_000L) {
+                ShadowLooper.idleMainLooper()
+                onAllNodesWithText("MWS帖子_6_p1_1").fetchSemanticsNodes().isNotEmpty()
+            }
+            waitForIdle()
+            repeat(10) {
+                mainClock.advanceTimeByFrame()
+                ShadowLooper.idleMainLooper()
+            }
+            waitUntil(timeoutMillis = 5_000L) {
+                ShadowLooper.idleMainLooper()
+                val s = forumVm.uiState.value
+                !s.isLoading && !s.isLoadingMore
+            }
+            waitForIdle()
+
+            val fid6LoadMoreCount = loadMoreFids.count { it == 6 }
+            val fid6Requests = requestedTargets.filter { it.contains("fid=6") }
+            assertEquals(
+                "B (items=$forumBItemCount, collapse=$collapseTopBarOnA) 切入并完成首帧对齐后不得触发自动续载 (loadMoreCount=$fid6LoadMoreCount, requests=$fid6Requests)",
+                listOf("/forum/forumdisplay.php?fid=6&page=1"),
+                fid6Requests,
+            )
+            assertEquals("fid=6 不应触发任何 loadMore()", 0, fid6LoadMoreCount)
+
+            if (verifyManualDragLoadsPage2) {
+                val scrollBeforeDrag = readVerticalScrollValue()
+                // 用户真实向下拖动（手指上滑）超过上行高度，跨过初始顶部守卫触发第 2 页自动续载
+                touchDragVerticalOnList(deltaY = -(titleRowHeightPx + 160f), steps = 10, stopFling = true)
+                waitForIdle()
+                waitUntil(timeoutMillis = 5_000L) {
+                    ShadowLooper.idleMainLooper()
+                    requestedTargets.any { it.contains("fid=6&page=2") } &&
+                        !forumVm.uiState.value.isLoadingMore &&
+                        forumVm.uiState.value.items.any { it.summary.title == "MWS帖子_6_p2_1" }
+                }
+                waitForIdle()
+
+                val scrollAfterDrag = readVerticalScrollValue()
+                assertTrue(
+                    "手动向下拖动后列表应滚动超过对齐位（before=$scrollBeforeDrag, after=$scrollAfterDrag）",
+                    scrollAfterDrag > scrollBeforeDrag,
+                )
+                assertEquals(
+                    "手动向下拖动超过上行高度后应正常续载第 2 页",
+                    listOf("/forum/forumdisplay.php?fid=6&page=1", "/forum/forumdisplay.php?fid=6&page=2"),
+                    requestedTargets.filter { it.contains("fid=6") },
+                )
+                assertEquals("手动拖动后 fid=6 应触发 1 次 loadMore()", 1, loadMoreFids.count { it == 6 })
+            }
+        } finally {
+            scope.cancel()
+            clientToClose?.let {
+                it.dispatcher.cancelAll()
+                it.dispatcher.executorService.shutdownNow()
+                it.connectionPool.evictAll()
+            }
+            server.close()
+            database.close()
+        }
+    }
+
     // ---- 辅助方法 ----
+
+    private fun androidx.compose.ui.test.ComposeUiTest.scrollFirstListBy(deltaY: Float) {
+        onAllNodes(verticalScrollMatcher(), useUnmergedTree = true).onFirst()
+            .performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, deltaY) }
+        waitForIdle()
+    }
+
+    private fun androidx.compose.ui.test.ComposeUiTest.touchDragVerticalOnList(
+        deltaY: Float,
+        steps: Int = 10,
+        startXFraction: Float = 0.35f,
+        stopFling: Boolean = true,
+    ) {
+        val listNode = onAllNodes(verticalScrollMatcher(), useUnmergedTree = true).onFirst()
+        val bounds = listNode.fetchSemanticsNode().boundsInRoot
+        val startX = bounds.left + bounds.width * startXFraction
+        val startY = if (deltaY < 0f) {
+            bounds.top + bounds.height * 0.72f
+        } else {
+            bounds.top + bounds.height * 0.35f
+        }
+        listNode.performTouchInput {
+            down(Offset(startX - bounds.left, startY - bounds.top))
+            val stepY = deltaY / steps
+            repeat(steps) {
+                advanceEventTime(16L)
+                moveBy(Offset(0f, stepY))
+            }
+            if (stopFling) {
+                advanceEventTime(200L)
+                moveBy(Offset.Zero)
+            } else {
+                advanceEventTime(16L)
+            }
+            up()
+        }
+    }
+
+    private fun androidx.compose.ui.test.ComposeUiTest.swipeListHorizontally(
+        startXFraction: Float,
+        endXFraction: Float,
+        yAboveBottomRatio: Float = 0.55f,
+    ) {
+        val rootNode = onRoot().fetchSemanticsNode()
+        val tabBottom = onNode(tabMatcher("今日新帖")).fetchSemanticsNode().boundsInRoot.bottom
+        val startX = rootNode.boundsInRoot.width * startXFraction
+        val endX = rootNode.boundsInRoot.width * endXFraction
+        val y = (tabBottom + (rootNode.boundsInRoot.height - tabBottom) * yAboveBottomRatio)
+            .coerceAtLeast(tabBottom + 80f)
+        onRoot().performTouchInput {
+            down(Offset(startX, y))
+            val steps = 10
+            val dx = (endX - startX) / steps
+            repeat(steps) {
+                advanceEventTime(16L)
+                moveBy(Offset(dx, 0f))
+            }
+            advanceEventTime(16L)
+            up()
+        }
+    }
+
+    private class ProbeBlacklistRepository : BlacklistRepository {
+        private val blocked = MutableStateFlow<Set<String>>(emptySet())
+        override val blockedUsernames: StateFlow<Set<String>> = blocked.asStateFlow()
+        override val lastSyncedAtMs: StateFlow<Long?> = MutableStateFlow<Long?>(null)
+        override fun isBlocked(username: String): Boolean = false
+        override suspend fun syncBlacklist(priority: AccessPriority) =
+            BlacklistSyncResult.Success(BlacklistSnapshot(usernames = emptySet()), isEmptyConfirmed = true)
+        override suspend fun addToBlacklist(username: String, formhash: String?, priority: AccessPriority) =
+            BlacklistMutationResult.Success(username, emptySet())
+        override suspend fun removeFromBlacklist(username: String, formhash: String?, priority: AccessPriority) =
+            BlacklistMutationResult.Success(username, emptySet())
+    }
+
+    private fun syntheticRowHtml(fid: Int, tid: Int, title: String): String = """
+        <tbody id="normalthread_$tid">
+          <tr>
+            <td class="folder"><img src="images/default/folder_new.gif" /></td>
+            <td class="icon"></td>
+            <th class="subject"><span><a href="viewthread.php?tid=$tid&amp;extra=page%3D1">$title</a></span></th>
+            <td class="author"><cite><a href="space.php?uid=20001">Author$fid</a></cite><em>2026-11-25</em></td>
+            <td class="nums"><strong>12</strong> / <em>345</em></td>
+            <td class="lastpost"><em><a href="redirect.php?tid=$tid">2026-11-25 10:00</a></em><cite><a href="space.php?username=Author">Author</a></cite></td>
+          </tr>
+        </tbody>
+    """.trimIndent()
+
+    private fun syntheticForumHtml(fid: Int, rows: List<String>, currentPage: Int, lastPage: Int): String = """
+        <!DOCTYPE html>
+        <html>
+        <head><meta http-equiv="Content-Type" content="text/html; charset=gbk" /></head>
+        <body>
+          <div id="umenu">
+            <cite><a href="space.php?uid=42" class="noborder">HiUser</a></cite>
+            <a href="logging.php?action=logout&amp;formhash=fh_logout_1">退出</a>
+          </div>
+          <div class="pages_btns"><div class="pages">
+            <strong>$currentPage</strong>
+            <a href="forumdisplay.php?fid=$fid&amp;page=$lastPage" class="last">... $lastPage</a>
+          </div></div>
+          <table class="datatable">
+            ${rows.joinToString("\n")}
+          </table>
+        </body>
+        </html>
+    """.trimIndent()
+
+    private fun gbkHtmlResponse(html: String): MockResponse =
+        MockResponse.Builder()
+            .code(200)
+            .addHeader("Content-Type", "text/html; charset=gbk")
+            .body(Buffer().write(html.toByteArray(Charset.forName("GB18030"))))
+            .build()
+
+    companion object {
+        private const val TEST_UA =
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    }
 
     private fun verticalScrollMatcher(): SemanticsMatcher =
         SemanticsMatcher("hasVerticalScrollAxisRange") { SemanticsProperties.VerticalScrollAxisRange in it.config }
