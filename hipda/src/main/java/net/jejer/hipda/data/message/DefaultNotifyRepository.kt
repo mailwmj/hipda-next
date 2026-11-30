@@ -336,12 +336,12 @@ class DefaultNotifyRepository internal constructor(
         val promptCounts = smsPage.meta.promptCounts
 
         val (currentUid, currentGen) = ensureAccountSynchronized()
-        if (!isInFlightResponseValid(startUid, startGen, currentUid, currentGen, smsPage.meta.session.uid)) {
+        if (currentUid == null || !isInFlightResponseValid(startUid, startGen, currentUid, currentGen, smsPage.meta.session.uid)) {
             return NotificationPollResult.AuthRequired(null)
         }
 
-        val effectiveOwnerUid = currentUid ?: smsPage.meta.session.uid
-        if (promptCounts.notifyTotal == 0 && !effectiveOwnerUid.isNullOrBlank()) {
+        val effectiveOwnerUid = currentUid
+        if (promptCounts.notifyTotal == 0 && effectiveOwnerUid.isNotBlank()) {
             val needsClear = synchronized(stateLock) { state.suppressedServerNotifyCount > 0 }
             if (needsClear) {
                 try {
@@ -560,9 +560,8 @@ class DefaultNotifyRepository internal constructor(
     ): Boolean {
         if (currentGen != startGen) return false
         if (startUid != null && currentUid != startUid) return false
-        if (startUid == null && currentUid != null &&
-            responseSessionUid != null && responseSessionUid != currentUid
-        ) {
+        if (startUid != null && responseSessionUid != null && responseSessionUid != startUid) return false
+        if (startUid == null && currentUid != null && (responseSessionUid == null || responseSessionUid != currentUid)) {
             return false
         }
         return true

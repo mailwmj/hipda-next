@@ -122,7 +122,7 @@ class FeaturePaneSlotsTest {
                 onSelectMessageEntry: (ShellSidebarEntry) -> Unit,
                 onOpenConversation: (SmsConversationArgs) -> Unit,
                 onOpenThread: (ThreadNavArgs) -> Unit,
-                onOpenUserProfile: (uid: String, username: String) -> Unit,
+                onOpenUserProfile: (uid: String, username: String, openThreadsTab: Boolean) -> Unit,
                 onOpenLogin: () -> Unit,
                 contentPadding: PaddingValues,
                 listState: LazyListState,
@@ -139,13 +139,13 @@ class FeaturePaneSlotsTest {
                 args: SmsConversationArgs,
                 showBack: Boolean,
                 onBack: () -> Unit,
-                onOpenUserProfile: (uid: String, username: String) -> Unit,
+                onOpenUserProfile: (uid: String, username: String, openThreadsTab: Boolean) -> Unit,
                 onOpenLogin: () -> Unit,
                 contentPadding: PaddingValues,
             ) {
                 Column(Modifier.fillMaxSize().padding(contentPadding)) {
                     Text("短消息对话:${args.uid}:${args.username}:back=$showBack")
-                    Button(onClick = { onOpenUserProfile(args.uid, args.username) }) { Text("看对方资料") }
+                    Button(onClick = { onOpenUserProfile(args.uid, args.username, false) }) { Text("看对方资料") }
                     Button(onClick = onBack) { Text("退出对话") }
                 }
             }
@@ -367,14 +367,14 @@ class FeaturePaneSlotsTest {
                 entry: ShellSidebarEntry, isSidebar: Boolean, showBack: Boolean, onBack: (() -> Unit)?,
                 selectedConversationUid: String?, onSelectMessageEntry: (ShellSidebarEntry) -> Unit,
                 onOpenConversation: (SmsConversationArgs) -> Unit, onOpenThread: (ThreadNavArgs) -> Unit,
-                onOpenUserProfile: (String, String) -> Unit, onOpenLogin: () -> Unit,
+                onOpenUserProfile: (String, String, Boolean) -> Unit, onOpenLogin: () -> Unit,
                 contentPadding: PaddingValues, listState: LazyListState,
             ) = Unit
 
             @Composable
             override fun ConversationContent(
                 args: SmsConversationArgs, showBack: Boolean, onBack: () -> Unit,
-                onOpenUserProfile: (String, String) -> Unit, onOpenLogin: () -> Unit, contentPadding: PaddingValues,
+                onOpenUserProfile: (String, String, Boolean) -> Unit, onOpenLogin: () -> Unit, contentPadding: PaddingValues,
             ) {
                 Column(Modifier.fillMaxSize().padding(contentPadding)) {
                     Text("资料直达对话:${args.uid}:${args.username}:back=$showBack")
@@ -418,6 +418,8 @@ class FeaturePaneSlotsTest {
             override fun UserProfileContent(
                 uid: String,
                 username: String,
+                openThreadsTab: Boolean,
+                navId: Long,
                 showBack: Boolean,
                 onBack: () -> Unit,
                 onOpenThread: (ThreadNavArgs) -> Unit,
@@ -751,7 +753,7 @@ class FeaturePaneSlotsTest {
 
                 @Composable
                 override fun UserProfileContent(
-                    uid: String, username: String, showBack: Boolean, onBack: () -> Unit,
+                    uid: String, username: String, openThreadsTab: Boolean, navId: Long, showBack: Boolean, onBack: () -> Unit,
                     onOpenThread: (ThreadNavArgs) -> Unit, onOpenSmsConversation: (SmsConversationArgs) -> Unit,
                     onOpenLogin: () -> Unit, contentPadding: PaddingValues,
                 ) = Unit

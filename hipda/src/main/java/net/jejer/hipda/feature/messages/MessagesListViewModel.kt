@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.io.IOException
 import javax.inject.Inject
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
@@ -84,6 +85,10 @@ class MessagesListViewModel internal constructor(
     private var composeSendJob: Job? = null
     private var smsRequestedInGen = false
     private var notifyRequestedInGen = false
+    private var syncedSmsUnread = 0
+    private var syncedNotifyUnread = 0
+    private var smsNeedsRefreshOnEntry = false
+    private var notifyNeedsRefreshOnEntry = false
 
     private val isSignedIn: Boolean get() = authRepository.currentAccount.value != null
     private val smsState = MutableStateFlow(if (isSignedIn) SmsTabUiState() else signedOutSms())
@@ -119,11 +124,15 @@ class MessagesListViewModel internal constructor(
                 }
             }
         }
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) { notifyRepository.smsUnreadCount.collect { syncUnreadWatermark(false, it) } }
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) { notifyRepository.notifyUnreadCount.collect { syncUnreadWatermark(true, it) } }
         viewModelScope.observeMessageAuthChanges(
             authRepository, { smsState.value.error?.action == UiErrorAction.Login || notifyState.value.error?.action == UiErrorAction.Login || composeState.value.sendError?.requiresLogin == true },
         ) { uidChanged, signedIn ->
             authGeneration++; smsLoadJob?.cancel(); notifyLoadJob?.cancel(); composeSendJob?.cancel()
             smsRequestedInGen = false; notifyRequestedInGen = false
+            syncedSmsUnread = 0; syncedNotifyUnread = 0
+            smsNeedsRefreshOnEntry = false; notifyNeedsRefreshOnEntry = false
             val cd = smsRepository.getRemainingCooldownSeconds().coerceAtLeast(0)
             if (signedIn) {
                 if (uidChanged) composeState.value = NewSmsComposeUiState(cooldownSeconds = cd)
@@ -187,7 +196,15 @@ class MessagesListViewModel internal constructor(
     fun bindEntry(entry: ShellSidebarEntry) {
         activeTab = normalizeMessageEntry(entry)
         if (!isSignedIn) { applySignedOutState(); return }
-        if (if (activeTab == ShellSidebarEntry.Notify) !notifyRequestedInGen else !smsRequestedInGen) loadTab(activeTab, false, AccessPriority.UserBlocking)
+        val isNotify = activeTab == ShellSidebarEntry.Notify
+        if (!(if (isNotify) notifyRequestedInGen else smsRequestedInGen)) { loadTab(activeTab, false, AccessPriority.UserBlocking); return }
+        syncUnreadWatermark(isNotify, if (isNotify) notifyRepository.notifyUnreadCount.value else notifyRepository.smsUnreadCount.value)
+        val shouldRefresh = if (isNotify) notifyNeedsRefreshOnEntry && notifyLoadJob?.isActive != true && !notifyState.value.isLoading && !notifyState.value.isRefreshing
+        else smsNeedsRefreshOnEntry && smsLoadJob?.isActive != true && !smsState.value.isLoading && !smsState.value.isRefreshing
+        if (!shouldRefresh) return
+        if (isNotify) notifyNeedsRefreshOnEntry = false else smsNeedsRefreshOnEntry = false
+        val hasItems = if (isNotify) uiState.value.notify.entries.isNotEmpty() else smsState.value.items.isNotEmpty()
+        loadTab(activeTab, hasItems, AccessPriority.UserBlocking)
     }
 
     fun refresh(entry: ShellSidebarEntry, priority: AccessPriority = AccessPriority.UserBlocking, forceFullLoad: Boolean = false) {
@@ -238,7 +255,10 @@ class MessagesListViewModel internal constructor(
             val had = smsState.value.items.isNotEmpty()
             smsState.update { it.copy(isLoading = !isRefresh && !had, isRefreshing = isRefresh && had, error = if (had) it.error else null, challengeFailure = if (had) it.challengeFailure else null) }
             smsLoadJob = launchTabFetch({ smsRepository.getConversations(false, priority) }, { smsState.value.items.isNotEmpty() },
-                { page -> smsState.update { it.copy(items = page.items, hasLoadedOnce = true, isLoading = false, isRefreshing = false, error = null, challengeFailure = null) } },
+                { page ->
+                    smsNeedsRefreshOnEntry = false; syncedSmsUnread = notifyRepository.smsUnreadCount.value
+                    smsState.update { it.copy(items = page.items, hasLoadedOnce = true, isLoading = false, isRefreshing = false, error = null, challengeFailure = null) }
+                },
                 { err, ch, ex, auth -> smsState.update { it.copy(hasLoadedOnce = true, isLoading = false, isRefreshing = false, error = if (!ex || auth) err else null, challengeFailure = if (!ex) ch else null, items = if (auth) emptyList() else it.items) } },
             )
         } else {
@@ -246,9 +266,20 @@ class MessagesListViewModel internal constructor(
             val had = uiState.value.notify.entries.isNotEmpty()
             notifyState.update { it.copy(isLoading = !isRefresh && !had, isRefreshing = isRefresh && had, error = if (had) it.error else null, challengeFailure = if (had) it.challengeFailure else null) }
             notifyLoadJob = launchTabFetch({ notifyRepository.getNotifications(priority) }, { uiState.value.notify.entries.isNotEmpty() },
-                { notifyState.update { it.copy(hasLoadedOnce = true, isLoading = false, isRefreshing = false, error = null, challengeFailure = null) } },
+                {
+                    notifyNeedsRefreshOnEntry = false; syncedNotifyUnread = notifyRepository.notifyUnreadCount.value
+                    notifyState.update { it.copy(hasLoadedOnce = true, isLoading = false, isRefreshing = false, error = null, challengeFailure = null) }
+                },
                 { err, ch, ex, auth -> notifyState.update { it.copy(hasLoadedOnce = true, isLoading = false, isRefreshing = false, error = if (!ex || auth) err else null, challengeFailure = if (!ex) ch else null) } },
             )
+        }
+    }
+
+    private fun syncUnreadWatermark(isNotify: Boolean, count: Int) {
+        if (isNotify) {
+            if (notifyRequestedInGen) { if (count < syncedNotifyUnread) syncedNotifyUnread = count else if (count > syncedNotifyUnread) notifyNeedsRefreshOnEntry = true }
+        } else if (smsRequestedInGen) {
+            if (count < syncedSmsUnread) syncedSmsUnread = count else if (count > syncedSmsUnread) smsNeedsRefreshOnEntry = true
         }
     }
 

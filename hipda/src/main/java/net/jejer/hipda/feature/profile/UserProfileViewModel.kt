@@ -46,6 +46,7 @@ class UserProfileViewModel(
     initialUsername: String,
     private val userRepository: UserRepository,
     private val blacklistRepository: BlacklistRepository,
+    initialTab: UserProfileTab = UserProfileTab.Info,
 ) : ViewModel() {
 
     private var profileFormhash: String? = null
@@ -57,7 +58,9 @@ class UserProfileViewModel(
     private var activeUndoToken: ProfileBlacklistUndoToken? = null
 
     private val initialName = initialUsername.trim()
-    private val _uiState = MutableStateFlow(UserProfileUiState(uid, initialName, isBlocked = initialName.isNotEmpty() && blacklistRepository.isBlocked(initialName)))
+    private val _uiState = MutableStateFlow(
+        UserProfileUiState(uid, initialName, selectedTab = initialTab, isBlocked = initialName.isNotEmpty() && blacklistRepository.isBlocked(initialName)),
+    )
     val uiState: StateFlow<UserProfileUiState> = _uiState.asStateFlow()
 
     init {
@@ -67,6 +70,7 @@ class UserProfileViewModel(
             }
         }
         loadProfile()
+        if (initialTab == UserProfileTab.Threads) loadThreadsFirstPage()
     }
 
     fun selectTab(tab: UserProfileTab) {

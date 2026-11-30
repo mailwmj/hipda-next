@@ -97,6 +97,7 @@ class NextAppHostViewModel internal constructor(
     private var deepLinkResolveJob: Job? = null
     private var deepLinkResolveGen: Long = 0L
     private var threadNavSeq: Long = 0L
+    private var nextUserProfileNavId: Long = 0L
 
     private val _state = MutableStateFlow(NextAppState())
     val state: StateFlow<NextAppState> = _state.asStateFlow()
@@ -202,6 +203,7 @@ class NextAppHostViewModel internal constructor(
         if (hasMutatedState || restored == _state.value) return
         hasMutatedState = true
         if (restored.activeForumSource != ForumListSource.Forum(restored.defaultForumFid)) hasUserSelectedForum = true
+        restored.detailDrilldownStack.filterIsInstance<DetailDrilldownEntry.UserProfile>().maxOfOrNull { it.navId }?.let { nextUserProfileNavId = maxOf(nextUserProfileNavId, it + 1L) }
         _state.value = restored
     }
 
@@ -222,6 +224,16 @@ class NextAppHostViewModel internal constructor(
                     },
                 )
             }
+        }
+    }
+
+    fun openMessagesDestination(smsUnreadCount: Int, notifyUnreadCount: Int) {
+        cancelDeepLinkResolve()
+        hasMutatedState = true
+        updateReleasingStaleThreads { cur ->
+            val changed = cur.selectedDestination != ShellDestination.Messages
+            val targetEntry = if (changed && smsUnreadCount == 0 && notifyUnreadCount > 0) ShellSidebarEntry.Notify else cur.activeMessageEntry
+            cur.copy(selectedDestination = ShellDestination.Messages, selectedSidebarEntry = targetEntry, activeMessageEntry = targetEntry, hingeShowingMineMenu = false).clearDetailIf(changed)
         }
     }
 
@@ -475,6 +487,7 @@ class NextAppHostViewModel internal constructor(
             }
             is DeepLinkTarget.User -> {
                 hasMutatedState = true
+                val navId = nextUserProfileNavId++
                 updateReleasingStaleThreads { cur ->
                     cur.copy(
                         selectedThread = null,
@@ -482,7 +495,7 @@ class NextAppHostViewModel internal constructor(
                         isSettingsDetailOpen = false,
                         isFullScreenReading = false,
                         loginOverlayMode = null,
-                        detailDrilldownStack = listOf(DetailDrilldownEntry.UserProfile(target.uid, "")),
+                        detailDrilldownStack = listOf(DetailDrilldownEntry.UserProfile(target.uid, "", navId = navId)),
                     )
                 }
             }
@@ -545,9 +558,10 @@ class NextAppHostViewModel internal constructor(
         updateReleasingStaleThreads { it.clearDetailIf(true) }
     }
 
-    fun pushUserProfile(uid: String, username: String) {
+    fun pushUserProfile(uid: String, username: String, openThreadsTab: Boolean = false) {
         hasMutatedState = true
-        _state.update { it.copy(detailDrilldownStack = it.detailDrilldownStack + DetailDrilldownEntry.UserProfile(uid, username)) }
+        val navId = nextUserProfileNavId++
+        _state.update { it.copy(detailDrilldownStack = it.detailDrilldownStack + DetailDrilldownEntry.UserProfile(uid, username, openThreadsTab, navId)) }
     }
 
     fun pushSmsConversation(args: SmsConversationArgs) {

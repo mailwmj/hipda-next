@@ -6,12 +6,21 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import coil3.ImageLoader
 import dagger.hilt.android.AndroidEntryPoint
 import java.util.Optional
 import javax.inject.Inject
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import net.jejer.hipda.data.auth.AuthRepository
+import net.jejer.hipda.data.message.ForegroundUnreadPoller
 import net.jejer.hipda.data.message.NotifyRepository
 import net.jejer.hipda.data.settings.SettingsRepository
 import net.jejer.hipda.feature.common.AppIntentConstants
@@ -43,6 +52,9 @@ class MainActivity : ComponentActivity() {
     lateinit var notifyRepository: NotifyRepository
 
     @Inject
+    lateinit var foregroundUnreadPoller: ForegroundUnreadPoller
+
+    @Inject
     lateinit var imageLoader: ImageLoader
 
     @Inject
@@ -64,6 +76,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null && !isLaunchedFromHistory(intent)) {
             sanitizeIncomingIntent(intent)?.let(hostViewModel::submitIncomingIntent)
         }
+        bindForegroundUnreadPolling(authRepository, hostViewModel, foregroundUnreadPoller)
         setContent {
             NextAppRoot(
                 settingsFlow = settingsRepository.settings,
@@ -126,6 +139,21 @@ class MainActivity : ComponentActivity() {
                     if (!uid.isNullOrBlank()) putExtra(AppIntentConstants.EXTRA_UID, uid)
                 }
             }
+        }
+    }
+}
+
+internal fun LifecycleOwner.bindForegroundUnreadPolling(
+    authRepository: AuthRepository,
+    hostViewModel: NextAppHostViewModel,
+    foregroundUnreadPoller: ForegroundUnreadPoller,
+) {
+    lifecycleScope.launch {
+        repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            combine(
+                authRepository.currentAccount.map { it?.uid }.distinctUntilChanged(),
+                hostViewModel.state.map { it.selectedDestination to it.selectedSidebarEntry }.distinctUntilChanged(),
+            ) { _, _ -> }.collect { launch { foregroundUnreadPoller.pollIfDue() } }
         }
     }
 }

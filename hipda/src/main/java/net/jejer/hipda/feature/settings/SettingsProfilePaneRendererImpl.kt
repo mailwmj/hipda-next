@@ -3,8 +3,8 @@ package net.jejer.hipda.feature.settings
 import android.content.Context
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -19,6 +19,7 @@ import net.jejer.hipda.data.user.BlacklistRepository
 import net.jejer.hipda.data.user.UserRepository
 import net.jejer.hipda.feature.common.*
 import net.jejer.hipda.feature.profile.UserProfileScreen
+import net.jejer.hipda.feature.profile.UserProfileTab
 import net.jejer.hipda.feature.profile.UserProfileViewModel
 import net.jejer.hipda.service.NotificationScheduler
 
@@ -92,6 +93,8 @@ class SettingsProfilePaneRendererImpl @Inject constructor(
     override fun UserProfileContent(
         uid: String,
         username: String,
+        openThreadsTab: Boolean,
+        navId: Long,
         showBack: Boolean,
         onBack: () -> Unit,
         onOpenThread: (ThreadNavArgs) -> Unit,
@@ -99,9 +102,15 @@ class SettingsProfilePaneRendererImpl @Inject constructor(
         onOpenLogin: () -> Unit,
         contentPadding: PaddingValues,
     ) {
-        val factory = remember(uid, username, userRepository, blacklistRepository) {
-            viewModelFactory { initializer { UserProfileViewModel(uid, username, userRepository, blacklistRepository) } }
+        var savedTabCode by rememberSaveable(uid, navId) { mutableStateOf(if (openThreadsTab) "t" else "i") }
+        val initialTab = if (savedTabCode == "t") UserProfileTab.Threads else UserProfileTab.Info
+        val factory = remember(uid, username, initialTab, userRepository, blacklistRepository) {
+            viewModelFactory { initializer { UserProfileViewModel(uid, username, userRepository, blacklistRepository, initialTab) } }
         }
-        UserProfileScreen(viewModel(key = "user_profile:$uid", factory = factory), showBack, onBack, onOpenThread, onOpenSmsConversation, onOpenLogin, contentPadding)
+        val vm: UserProfileViewModel = viewModel(key = "user_profile:$uid:$navId", factory = factory)
+        LaunchedEffect(vm) {
+            vm.uiState.collect { state -> savedTabCode = if (state.selectedTab == UserProfileTab.Threads) "t" else "i" }
+        }
+        UserProfileScreen(vm, showBack, onBack, onOpenThread, onOpenSmsConversation, onOpenLogin, contentPadding)
     }
 }

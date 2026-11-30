@@ -293,7 +293,7 @@ class EmojiPanelBehaviorTest {
                         args = SmsConversationArgs("20001", "Alice"),
                         showBack = true,
                         onBack = { backCalls++ },
-                        onOpenUserProfile = { _, _ -> },
+                        onOpenUserProfile = { _, _, _ -> },
                         onOpenLogin = {},
                         contentPadding = PaddingValues(0.dp),
                         viewModel = vm,
@@ -755,7 +755,7 @@ class EmojiPanelBehaviorTest {
                                     1 -> FullEditorPlacementFrame(FullEditorPlacement.RightPane, 1280f, isSubmitting = false, onRequestClose = {}) { isModal ->
                                         FullEditorScreen(editorVm, onOpenLogin = {}, isModalCard = isModal, emojiPanelSlot = emojiSlot)
                                     }
-                                    else -> SmsConversationScreen(SmsConversationArgs("20001", "Alice"), false, {}, { _, _ -> }, {}, PaddingValues(0.dp), smsVm, emojiPanelSlot = emojiSlot)
+                                    else -> SmsConversationScreen(SmsConversationArgs("20001", "Alice"), false, {}, { _, _, _ -> }, {}, PaddingValues(0.dp), smsVm, emojiPanelSlot = emojiSlot)
                                 }
                             }
                         }
@@ -878,7 +878,7 @@ class EmojiPanelBehaviorTest {
                         when (activeHost) {
                             0 -> QuickReplySheet(qrVm, rememberHiGlassState(), onDismissFinished = {}, onOpenLogin = {}, emojiPanelSlot = emojiSlot)
                             1 -> FullEditorScreen(editorVm, onOpenLogin = {}, emojiPanelSlot = emojiSlot)
-                            else -> SmsConversationScreen(SmsConversationArgs("20001", "Alice"), true, {}, { _, _ -> }, {}, PaddingValues(0.dp), smsVm, emojiPanelSlot = emojiSlot)
+                            else -> SmsConversationScreen(SmsConversationArgs("20001", "Alice"), true, {}, { _, _, _ -> }, {}, PaddingValues(0.dp), smsVm, emojiPanelSlot = emojiSlot)
                         }
                     }
                 }

@@ -62,6 +62,7 @@ import net.jejer.hipda.data.settings.SettingsRepository
 import net.jejer.hipda.data.settings.ThemeMode
 import net.jejer.hipda.data.user.BlacklistMutationResult
 import net.jejer.hipda.data.user.BlacklistRepository
+import net.jejer.hipda.feature.messages.FakeNotifyRepository
 import net.jejer.hipda.data.user.BlacklistSnapshot
 import net.jejer.hipda.data.user.BlacklistSyncResult
 import net.jejer.hipda.di.ThreadDetailModule
@@ -174,6 +175,7 @@ class ThreadDetailRepositoryTest {
             blacklistRepository = blacklistRepository,
             browseHistoryDao = browseHistoryDao,
             readingPositionDao = customReadingPositionDao,
+            notifyRepository = FakeNotifyRepository(),
             clock = { nowMs.get() },
             maxBrowseHistory = maxBrowseHistory,
         )
@@ -1741,6 +1743,7 @@ class ThreadDetailRepositoryTest {
             blacklistRepository = blacklistRepository,
             browseHistoryDao = browseHistoryDao,
             readingPositionDao = readingPositionDao,
+            notifyRepository = FakeNotifyRepository(),
         )
 
         // Multi-choice with cross-digit IDs ("10", "2", "10") locks lexicographical sort ("10" < "2")

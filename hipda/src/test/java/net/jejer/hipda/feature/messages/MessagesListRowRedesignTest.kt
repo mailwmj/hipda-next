@@ -122,7 +122,7 @@ class MessagesListRowRedesignTest {
                         MessagesListScreen(
                             entry = ShellSidebarEntry.Sms, isSidebar = false, showBack = false, onBack = null,
                             selectedConversationUid = null, onSelectMessageEntry = {}, onOpenConversation = {},
-                            onOpenThread = {}, onOpenUserProfile = { _, _ -> }, onOpenLogin = {},
+                            onOpenThread = {}, onOpenUserProfile = { _, _, _ -> }, onOpenLogin = {},
                             contentPadding = PaddingValues(0.dp), listState = listState, viewModel = vm,
                             referenceDate = LocalDate.of(2026, 11, 29),
                         )
@@ -134,17 +134,17 @@ class MessagesListRowRedesignTest {
                 val emptyRow = onNodeWithText("EmptySummary").fetchSemanticsNode()
                 val spacesRow = onNodeWithText("SpacesSummary").fetchSemanticsNode()
 
-                // 空/空白摘要不渲染第二行 Text（unmerged 文本节点仅含头像首字母、发件人、时间）
+                // 空/空白摘要不渲染第二行 Text（头像成为独立 clickable 按钮后，整行合并文本仅含发件人、时间与摘要）
                 assertEquals(
-                    listOf("W", "WithSummary", "09:05", "这是一条有两行摘要内容的测试消息用于撑开第二行高度以对比空摘要行高"),
+                    listOf("WithSummary", "09:05", "这是一条有两行摘要内容的测试消息用于撑开第二行高度以对比空摘要行高"),
                     withRow.config[SemanticsProperties.Text].map { it.text },
                 )
                 assertEquals(
-                    listOf("E", "EmptySummary", "昨天"),
+                    listOf("EmptySummary", "昨天"),
                     emptyRow.config[SemanticsProperties.Text].map { it.text },
                 )
                 assertEquals(
-                    listOf("S", "SpacesSummary", "06-03"),
+                    listOf("SpacesSummary", "06-03"),
                     spacesRow.config[SemanticsProperties.Text].map { it.text },
                 )
 
@@ -206,7 +206,7 @@ class MessagesListRowRedesignTest {
                         MessagesListScreen(
                             entry = activeEntry, isSidebar = false, showBack = false, onBack = null,
                             selectedConversationUid = null, onSelectMessageEntry = { activeEntry = it },
-                            onOpenConversation = {}, onOpenThread = {}, onOpenUserProfile = { _, _ -> },
+                            onOpenConversation = {}, onOpenThread = {}, onOpenUserProfile = { _, _, _ -> },
                             onOpenLogin = {}, contentPadding = PaddingValues(0.dp), listState = listState,
                             viewModel = vm, referenceDate = refDate,
                         )
@@ -274,7 +274,7 @@ class MessagesListRowRedesignTest {
                             MessagesListScreen(
                                 entry = ShellSidebarEntry.Sms, isSidebar = false, showBack = false, onBack = null,
                                 selectedConversationUid = null, onSelectMessageEntry = {}, onOpenConversation = {},
-                                onOpenThread = {}, onOpenUserProfile = { _, _ -> }, onOpenLogin = {},
+                                onOpenThread = {}, onOpenUserProfile = { _, _, _ -> }, onOpenLogin = {},
                                 contentPadding = PaddingValues(0.dp), listState = listState, viewModel = vm,
                                 referenceDate = LocalDate.of(2026, 11, 29),
                             )
@@ -390,7 +390,7 @@ class MessagesListRowRedesignTest {
                         MessagesListScreen(
                             entry = ShellSidebarEntry.Notify, isSidebar = false, showBack = false, onBack = null,
                             selectedConversationUid = null, onSelectMessageEntry = {}, onOpenConversation = {},
-                            onOpenThread = {}, onOpenUserProfile = { _, _ -> }, onOpenLogin = {},
+                            onOpenThread = {}, onOpenUserProfile = { _, _, _ -> }, onOpenLogin = {},
                             contentPadding = PaddingValues(0.dp), listState = listState, viewModel = vm,
                             referenceDate = LocalDate.of(2026, 11, 29),
                         )
@@ -480,7 +480,7 @@ class MessagesListRowRedesignTest {
                     MessagesListScreen(
                         entry = ShellSidebarEntry.Sms, isSidebar = true, showBack = false, onBack = null,
                         selectedConversationUid = null, onSelectMessageEntry = {}, onOpenConversation = {},
-                        onOpenThread = {}, onOpenUserProfile = { _, _ -> }, onOpenLogin = {},
+                        onOpenThread = {}, onOpenUserProfile = { _, _, _ -> }, onOpenLogin = {},
                         contentPadding = PaddingValues(0.dp), listState = listState, viewModel = vm,
                         referenceDate = LocalDate.of(2026, 11, 29),
                     )
@@ -540,7 +540,7 @@ class MessagesListRowRedesignTest {
                     MessagesListScreen(
                         entry = activeEntry, isSidebar = false, showBack = false, onBack = null,
                         selectedConversationUid = null, onSelectMessageEntry = { activeEntry = it },
-                        onOpenConversation = {}, onOpenThread = {}, onOpenUserProfile = { _, _ -> },
+                        onOpenConversation = {}, onOpenThread = {}, onOpenUserProfile = { _, _, _ -> },
                         onOpenLogin = {}, contentPadding = PaddingValues(0.dp), listState = listState,
                         viewModel = vm, referenceDate = LocalDate.of(2026, 11, 29),
                     )
@@ -636,7 +636,7 @@ class MessagesListRowRedesignTest {
                             MessagesListScreen(
                                 entry = ShellSidebarEntry.Sms, isSidebar = true, showBack = false, onBack = null,
                                 selectedConversationUid = selectedUid, onSelectMessageEntry = {}, onOpenConversation = {},
-                                onOpenThread = {}, onOpenUserProfile = { _, _ -> }, onOpenLogin = {},
+                                onOpenThread = {}, onOpenUserProfile = { _, _, _ -> }, onOpenLogin = {},
                                 contentPadding = PaddingValues(0.dp), listState = listState, viewModel = vm,
                                 referenceDate = LocalDate.of(2026, 11, 29),
                             )

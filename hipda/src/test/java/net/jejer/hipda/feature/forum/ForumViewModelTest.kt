@@ -52,6 +52,7 @@ import net.jejer.hipda.data.settings.PaneSplit
 import net.jejer.hipda.data.settings.SettingsRepository
 import net.jejer.hipda.data.settings.ThemeMode
 import net.jejer.hipda.data.threadlist.DefaultThreadListRepository
+import net.jejer.hipda.feature.messages.FakeNotifyRepository
 import net.jejer.hipda.data.threadlist.ThreadListBackfillStopReason
 import net.jejer.hipda.data.threadlist.ThreadListBatchResult
 import net.jejer.hipda.data.threadlist.ThreadListError
@@ -430,6 +431,7 @@ class ForumViewModelTest {
                 settingsRepository = settingsRepo,
                 blacklistRepository = blacklistRepo,
                 browseHistoryDao = db.browseHistoryDao(),
+                notifyRepository = FakeNotifyRepository(),
             )
             val newPostsCallCount = AtomicInteger(0)
             val searchRepo = TestSearchRepository { page, _ ->

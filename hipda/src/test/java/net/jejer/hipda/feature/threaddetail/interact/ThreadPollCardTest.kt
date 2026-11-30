@@ -53,6 +53,7 @@ import net.jejer.hipda.data.settings.PaneSplit
 import net.jejer.hipda.data.settings.SettingsRepository
 import net.jejer.hipda.data.settings.ThemeMode
 import net.jejer.hipda.data.threaddetail.DefaultThreadDetailRepository
+import net.jejer.hipda.feature.messages.FakeNotifyRepository
 import net.jejer.hipda.data.threaddetail.PollVoteResult
 import net.jejer.hipda.data.threaddetail.ThreadDetailError
 import net.jejer.hipda.data.threaddetail.ThreadDetailFilter
@@ -546,6 +547,7 @@ class ThreadPollCardTest {
                 blacklistRepository = EmptyBlacklistRepository(),
                 browseHistoryDao = database.browseHistoryDao(),
                 readingPositionDao = database.readingPositionDao(),
+                notifyRepository = FakeNotifyRepository(),
             )
             val vm = ThreadDetailViewModel(detailRepo, gateway, authRepo)
 

@@ -51,7 +51,7 @@ class MessagesPaneRendererImpl @Inject constructor(
         onSelectMessageEntry: (ShellSidebarEntry) -> Unit,
         onOpenConversation: (SmsConversationArgs) -> Unit,
         onOpenThread: (ThreadNavArgs) -> Unit,
-        onOpenUserProfile: (uid: String, username: String) -> Unit,
+        onOpenUserProfile: (uid: String, username: String, openThreadsTab: Boolean) -> Unit,
         onOpenLogin: () -> Unit,
         contentPadding: PaddingValues,
         listState: LazyListState,
@@ -68,7 +68,7 @@ class MessagesPaneRendererImpl @Inject constructor(
         args: SmsConversationArgs,
         showBack: Boolean,
         onBack: () -> Unit,
-        onOpenUserProfile: (uid: String, username: String) -> Unit,
+        onOpenUserProfile: (uid: String, username: String, openThreadsTab: Boolean) -> Unit,
         onOpenLogin: () -> Unit,
         contentPadding: PaddingValues,
     ) {

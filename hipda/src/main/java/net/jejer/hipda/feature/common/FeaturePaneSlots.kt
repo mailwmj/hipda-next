@@ -27,7 +27,7 @@ interface MessagesPaneRenderer {
         onSelectMessageEntry: (ShellSidebarEntry) -> Unit,
         onOpenConversation: (SmsConversationArgs) -> Unit,
         onOpenThread: (ThreadNavArgs) -> Unit,
-        onOpenUserProfile: (uid: String, username: String) -> Unit,
+        onOpenUserProfile: (uid: String, username: String, openThreadsTab: Boolean) -> Unit,
         onOpenLogin: () -> Unit,
         contentPadding: PaddingValues,
         listState: LazyListState,
@@ -38,7 +38,7 @@ interface MessagesPaneRenderer {
         args: SmsConversationArgs,
         showBack: Boolean,
         onBack: () -> Unit,
-        onOpenUserProfile: (uid: String, username: String) -> Unit,
+        onOpenUserProfile: (uid: String, username: String, openThreadsTab: Boolean) -> Unit,
         onOpenLogin: () -> Unit,
         contentPadding: PaddingValues,
     )
@@ -137,6 +137,8 @@ interface SettingsProfilePaneRenderer {
     fun UserProfileContent(
         uid: String,
         username: String,
+        openThreadsTab: Boolean,
+        navId: Long,
         showBack: Boolean,
         onBack: () -> Unit,
         onOpenThread: (ThreadNavArgs) -> Unit,
