@@ -35,6 +35,7 @@ import net.jejer.hipda.data.favorite.FavoriteError
 import net.jejer.hipda.data.network.access.*
 import net.jejer.hipda.feature.common.*
 import net.jejer.hipda.feature.forum.formatThreadTime
+import net.jejer.hipda.feature.forum.resolveThreadRowZebraBackground
 import net.jejer.hipda.ui.challenge.*
 import net.jejer.hipda.ui.designsystem.*
 import net.jejer.hipda.ui.designsystem.feedback.*
@@ -226,11 +227,17 @@ internal fun <T> MinePaginatedList(
                     }
                 }
                 PullToRefreshBox(isRefreshing = tabState.isRefreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
+                    val pureBlack = HiTheme.state.pureBlack
                     LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = listBottomPadding) {
-                        items(items = tabState.items, key = itemKey) { item ->
-                            Column(Modifier.animateItem(HiMotion.effectsDefault(), HiMotion.spatialDefault(), HiMotion.exit(HiMotion.effectsDefault()))) {
+                        itemsIndexed(items = tabState.items, key = { _, item -> itemKey(item) }) { index, item ->
+                            Column(
+                                Modifier
+                                    .animateItem(HiMotion.effectsDefault(), HiMotion.spatialDefault(), HiMotion.exit(HiMotion.effectsDefault()))
+                                    .fillMaxWidth()
+                                    .background(resolveThreadRowZebraBackground(MaterialTheme.colorScheme, index, pureBlack)),
+                            ) {
                                 itemContent(item)
-                                MineThreadDivider()
+                                if (pureBlack) MineThreadDivider()
                             }
                         }
                         item("mine_footer") {
