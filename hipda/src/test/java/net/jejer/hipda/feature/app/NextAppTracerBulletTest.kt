@@ -96,6 +96,7 @@ import net.jejer.hipda.data.search.ResolvedForumLink
 import net.jejer.hipda.data.search.SearchRepository
 import net.jejer.hipda.data.search.SearchResult
 import net.jejer.hipda.data.settings.AppSettings
+import net.jejer.hipda.data.settings.ForumSwitchStyle
 import net.jejer.hipda.data.settings.LineSpacing
 import net.jejer.hipda.data.settings.PaneSplit
 import net.jejer.hipda.data.settings.SettingsRepository
@@ -284,6 +285,8 @@ class NextAppTracerBulletTest {
                         contentPadding = PaddingValues(0.dp),
                         persistedPaneSplit = PaneSplit.DEFAULT,
                         onPaneSplitChange = {},
+                        forumSwitchStyle = ForumSwitchStyle.TABS,
+                        onOpenSidebarDrawer = null,
                         forumContent = { chromeSpec, padding, _ ->
                             val token = remember { Any() }
                             latestForumToken = token

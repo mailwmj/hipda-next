@@ -4,11 +4,13 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -16,6 +18,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
@@ -27,8 +31,12 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
@@ -38,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import net.jejer.hipda.R
 import net.jejer.hipda.feature.common.ForumListSource
@@ -158,6 +167,7 @@ fun ForumTopBar(
     onNewThreadClick: () -> Unit,
     onSelectSortByPostTime: (Boolean) -> Unit,
     onManageForumsClick: () -> Unit,
+    onOpenSidebar: (() -> Unit)?,
     modifier: Modifier = Modifier,
     selectedTypeId: String? = null,
     onSelectTypeId: (String?) -> Unit = {},
@@ -168,7 +178,9 @@ fun ForumTopBar(
     val canScrollToTop by remember(scrollState) {
         derivedStateOf { latestIsScrolled() || scrollState.collapseOffsetPx > 0f }
     }
-    Box(modifier = modifier.fillMaxWidth().clipToBounds()) {
+    val dividerThicknessPx = with(LocalDensity.current) { 0.5.dp.toPx() }
+    val topBarHeightRef = remember { floatArrayOf(0f) }
+    Box(modifier = modifier.fillMaxWidth().onSizeChanged { topBarHeightRef[0] = it.height.toFloat() }.clipToBounds()) {
         ForumTopBarBackground(glassState, isScrolled, Modifier.matchParentSize().graphicsLayer { translationY = -scrollState.collapseOffsetPx })
         Column(Modifier.fillMaxWidth()) {
             Spacer(Modifier.windowInsetsTopHeight(WindowInsets.hiTopSafeBar))
@@ -177,12 +189,14 @@ fun ForumTopBar(
                     Column(Modifier.fillMaxWidth()) {
                         ForumTopBarUpperRow(
                             title = title,
+                            showForumTabs = showForumTabs,
                             showCategoryFilter = showCategoryFilter,
                             selectedTypeId = if (showCategoryFilter) selectedTypeId else null,
                             showSortMenu = source is ForumListSource.Forum,
                             sortByPostTime = sortByPostTime,
                             scrollState = scrollState,
                             canScrollToTop = canScrollToTop,
+                            onOpenSidebar = onOpenSidebar,
                             onSelectTypeId = onSelectTypeId,
                             onNewThreadClick = onNewThreadClick,
                             onSelectSortByPostTime = onSelectSortByPostTime,
@@ -190,17 +204,25 @@ fun ForumTopBar(
                         )
                         if (showForumTabs) BalancedForumTabRow(source, followedForums, onSelectSource, onManageForumsClick)
                     }
-                    ForumTopBarDivider(isScrolled = isScrolled, modifier = Modifier.align(Alignment.BottomCenter))
                 }
             }
         }
+        ForumTopBarDivider(
+            isScrolled = isScrolled,
+            translationY = { -scrollState.collapseOffsetPx.coerceAtMost((topBarHeightRef[0] - dividerThicknessPx).coerceAtLeast(0f)) },
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
     }
 }
 
 @Composable
-private fun ForumTopBarDivider(isScrolled: () -> Boolean, modifier: Modifier = Modifier) {
+private fun ForumTopBarDivider(isScrolled: () -> Boolean, translationY: () -> Float, modifier: Modifier = Modifier) {
     val alpha = animateFloatAsState(if (isScrolled()) 1f else 0f, HiMotion.effectsDefault(), label = "ForumTopBarDividerAlpha")
-    HorizontalDivider(modifier = modifier.graphicsLayer { this.alpha = alpha.value }, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f), thickness = 0.5.dp)
+    HorizontalDivider(
+        modifier = modifier.graphicsLayer { this.alpha = alpha.value; this.translationY = translationY() },
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+        thickness = 0.5.dp,
+    )
 }
 
 @Composable
@@ -226,18 +248,22 @@ private fun ForumTopBarBackground(glassState: HiGlassState?, isScrolled: () -> B
 @Composable
 private fun ForumTopBarUpperRow(
     title: String,
+    showForumTabs: Boolean,
     showCategoryFilter: Boolean,
     selectedTypeId: String?,
     showSortMenu: Boolean,
     sortByPostTime: Boolean,
     scrollState: ForumTopBarScrollState,
     canScrollToTop: Boolean,
+    onOpenSidebar: (() -> Unit)?,
     onSelectTypeId: (String?) -> Unit,
     onNewThreadClick: () -> Unit,
     onSelectSortByPostTime: (Boolean) -> Unit,
     onScrollToTop: (() -> Unit)?,
 ) {
     val cs = MaterialTheme.colorScheme
+    val focusManager = LocalFocusManager.current
+    var upperRowHasFocus by remember { mutableStateOf(false) }
     var menuExpanded by remember { mutableStateOf(false) }
     var categoryMenuExpanded by remember { mutableStateOf(false) }
     val normalizedSelectedTypeId = selectedTypeId?.trim().orEmpty()
@@ -245,14 +271,28 @@ private fun ForumTopBarUpperRow(
         BUY_AND_SELL_CATEGORIES.firstOrNull { it.typeId == normalizedSelectedTypeId } ?: BUY_AND_SELL_CATEGORIES.first()
     }
     val activeCategoryLabel = stringResource(activeCategory.labelRes)
+    val hideUpperRowSemantics by remember(showForumTabs, scrollState) { derivedStateOf { !showForumTabs && scrollState.collapseFraction >= 0.99f } }
+    LaunchedEffect(scrollState) {
+        snapshotFlow { scrollState.collapseFraction >= 0.99f }.distinctUntilChanged().collect { if (it && upperRowHasFocus) focusManager.clearFocus() }
+    }
 
     HiCappedFontScale {
         Row(
             modifier = Modifier.fillMaxWidth().height(FORUM_TOP_BAR_TITLE_ROW_HEIGHT)
+                .onFocusChanged { upperRowHasFocus = it.hasFocus }
+                .focusProperties { val hidden = scrollState.collapseFraction >= 0.99f; canFocus = !hidden; onEnter = { if (hidden) cancelFocusChange() } }
+                .focusGroup()
+                .then(if (hideUpperRowSemantics) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier)
                 .graphicsLayer { alpha = (1f - scrollState.collapseFraction).coerceIn(0f, 1f) }
-                .padding(start = 16.dp, end = 4.dp),
+                .padding(start = if (onOpenSidebar != null) 4.dp else 16.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (onOpenSidebar != null) {
+                val sidebarInteraction = remember { MutableInteractionSource() }
+                IconButton(onClick = onOpenSidebar, interactionSource = sidebarInteraction, modifier = Modifier.defaultMinSize(48.dp, 48.dp).hiPressScale(sidebarInteraction)) {
+                    Icon(Icons.Rounded.Menu, contentDescription = stringResource(R.string.shell_sidebar_expand), tint = cs.onSurface, modifier = Modifier.size(22.dp))
+                }
+            }
             Box(
                 modifier = Modifier
                     .weight(1f)

@@ -77,6 +77,8 @@ import net.jejer.hipda.ui.designsystem.motion.hiSlideOutVertically
 interface ShellContentScope {
     val paneLayout: ShellPaneLayout
 
+    val onOpenSidebarDrawer: (() -> Unit)?
+
     val shellGlassState: HiGlassState?
         get() = null
 
@@ -104,6 +106,7 @@ private class ShellGlassSourceClaim {
 @Stable
 private data class ShellContentScopeImpl(
     override val paneLayout: ShellPaneLayout,
+    override val onOpenSidebarDrawer: (() -> Unit)?,
     override val shellGlassState: HiGlassState?,
     private val sourceClaim: ShellGlassSourceClaim,
     private val explicitlyManaged: Boolean,
@@ -173,6 +176,7 @@ fun HiAdaptiveShell(
     onManageForumsClick: () -> Unit = {},
     hasDetailContent: Boolean = false,
     hideBottomNavigation: Boolean = false,
+    allowNarrowModalSidebar: Boolean = false,
     messagesUnreadCount: Int = 0,
     managesGlassSource: (ShellDestination) -> Boolean = { false },
     content: @Composable ShellContentScope.(ShellDestination, PaddingValues) -> Unit,
@@ -209,9 +213,14 @@ fun HiAdaptiveShell(
     var isModalDrawerOpen by rememberSaveable { mutableStateOf(false) }
     var mineGroupOverride by rememberSaveable { mutableStateOf<Boolean?>(null) }
     val mineGroupExpanded = mineGroupOverride ?: (heightDp >= SHELL_MINE_GROUP_AUTO_EXPAND_HEIGHT_DP)
+    val canShowModalSidebar = !isFullScreen && (
+        (isSidebar && !paneLayout.canToggleSidebarPermanent) ||
+            (!isSidebar && allowNarrowModalSidebar && !bottomPillSuppressed && selected == ShellDestination.Forum)
+        )
+    val modalDrawerVisible = isModalDrawerOpen && canShowModalSidebar
 
-    LaunchedEffect(isSidebar, paneLayout.canToggleSidebarPermanent, isFullScreen) {
-        if (!isSidebar || paneLayout.canToggleSidebarPermanent || isFullScreen) {
+    LaunchedEffect(canShowModalSidebar) {
+        if (!canShowModalSidebar) {
             isModalDrawerOpen = false
         }
     }
@@ -305,12 +314,12 @@ fun HiAdaptiveShell(
 
     val underlyingInteractionGuard = Modifier
         .focusProperties {
-            canFocus = !isModalDrawerOpen
-            onEnter = { if (isModalDrawerOpen) cancelFocusChange() }
+            canFocus = !modalDrawerVisible
+            onEnter = { if (modalDrawerVisible) cancelFocusChange() }
         }
         .focusGroup()
         .then(
-            if (isModalDrawerOpen) {
+            if (modalDrawerVisible) {
                 Modifier.clearAndSetSemantics { hideFromAccessibility() }
             } else {
                 Modifier
@@ -359,9 +368,13 @@ fun HiAdaptiveShell(
                     val gatedGlassState = if (!isSidebar && !bottomPillSuppressed && isActiveDestination) glassState else null
                     val sourceClaim = remember(destination) { ShellGlassSourceClaim() }
                     val explicitlyManaged = managesGlassSource(destination)
-                    val destinationScope = remember(paneLayout, gatedGlassState, sourceClaim, explicitlyManaged) {
+                    val destinationScope = remember(paneLayout, gatedGlassState, sourceClaim, explicitlyManaged, isSidebar, canShowModalSidebar, isActiveDestination, destination) {
+                        val openDrawer: (() -> Unit)? = if (!isSidebar && canShowModalSidebar && isActiveDestination && destination == ShellDestination.Forum) {
+                            { isModalDrawerOpen = true }
+                        } else null
                         ShellContentScopeImpl(
                             paneLayout = paneLayout,
+                            onOpenSidebarDrawer = openDrawer,
                             shellGlassState = gatedGlassState,
                             sourceClaim = sourceClaim,
                             explicitlyManaged = explicitlyManaged,
@@ -459,9 +472,9 @@ fun HiAdaptiveShell(
             }
         }
 
-        if (isSidebar && !paneLayout.canToggleSidebarPermanent && !isFullScreen) {
+        if (canShowModalSidebar) {
             HiNavigationSidebarModalOverlay(
-                visible = isModalDrawerOpen,
+                visible = modalDrawerVisible,
                 state = resolvedSidebarState,
                 mineGroupExpanded = mineGroupExpanded,
                 onDismiss = { isModalDrawerOpen = false },

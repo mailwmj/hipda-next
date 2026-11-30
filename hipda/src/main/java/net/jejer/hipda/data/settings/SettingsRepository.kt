@@ -23,6 +23,7 @@ interface SettingsRepository {
 
     // 论坛与发帖
     suspend fun setFollowedForums(forumIds: List<Int>)
+    suspend fun setForumSwitchStyle(style: ForumSwitchStyle)
     suspend fun setShowStickyThreads(show: Boolean)
     suspend fun setSortByPostTime(fid: Int, sortByPostTime: Boolean)
     suspend fun setTailEnabled(enabled: Boolean)

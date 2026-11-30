@@ -45,6 +45,7 @@ import net.jejer.hipda.data.network.access.AccessPriority
 import net.jejer.hipda.data.network.access.ChallengeSolver
 import net.jejer.hipda.data.network.access.SiteAccessGateway
 import net.jejer.hipda.data.network.access.SolveResult
+import net.jejer.hipda.data.settings.ForumSwitchStyle
 import net.jejer.hipda.data.settings.PaneSplit
 import net.jejer.hipda.data.threaddetail.PollVoteResult
 import net.jejer.hipda.data.threaddetail.ThreadDetailFilter
@@ -527,6 +528,8 @@ class ReadingPositionAndStackTest {
                         contentPadding = PaddingValues(0.dp),
                         persistedPaneSplit = PaneSplit.DEFAULT,
                         onPaneSplitChange = {},
+                        forumSwitchStyle = ForumSwitchStyle.TABS,
+                        onOpenSidebarDrawer = null,
                         forumContent = { _, _, _ -> },
                         detailContent = { args, chromeSpec, padding, listState, onBack ->
                             detailListState = listState
@@ -623,6 +626,8 @@ class ReadingPositionAndStackTest {
                         contentPadding = PaddingValues(0.dp),
                         persistedPaneSplit = PaneSplit.DEFAULT,
                         onPaneSplitChange = {},
+                        forumSwitchStyle = ForumSwitchStyle.TABS,
+                        onOpenSidebarDrawer = null,
                         forumContent = { _, _, _ -> },
                         detailContent = { args, chromeSpec, padding, listState, onBack ->
                             listStatesByTid[args.tid] = listState

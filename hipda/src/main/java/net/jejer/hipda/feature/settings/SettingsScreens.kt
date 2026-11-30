@@ -418,6 +418,16 @@ private fun LazyListScope.forumAndPostItems(
         val summary = remember(settings.followedForums) { ForumMetadataRegistry.resolveAll(settings.followedForums).joinToString("、") { it.fullName } }
         ClickableSettingRow(stringResource(R.string.settings_manage_forums_title), summary.ifBlank { null }, showChevron = true, onClick = onOpenManageForums)
     }
+    item("forum_switch_style") {
+        SegmentedSettingBlock(
+            stringResource(R.string.settings_forum_switch_title),
+            listOf(
+                ForumSwitchStyle.TABS to stringResource(R.string.settings_forum_switch_tabs),
+                ForumSwitchStyle.SIDEBAR to stringResource(R.string.settings_forum_switch_sidebar),
+            ),
+            settings.forumSwitchStyle, vm::setForumSwitchStyle,
+        )
+    }
     item("show_sticky") { SwitchSettingRow(stringResource(R.string.settings_show_sticky_title), null, settings.showStickyThreads, vm::setShowStickyThreads) }
     item("tail") {
         Column(Modifier.fillMaxWidth()) {

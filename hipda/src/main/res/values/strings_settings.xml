@@ -40,6 +40,9 @@
     <string name="settings_manage_forums_move_down">下移</string>
     <string name="settings_manage_forums_remove">移除</string>
     <string name="settings_manage_forums_add">添加</string>
+    <string name="settings_forum_switch_title">版块切换</string>
+    <string name="settings_forum_switch_tabs">标签行</string>
+    <string name="settings_forum_switch_sidebar">侧边栏</string>
     <string name="settings_show_sticky_title">显示置顶帖</string>
     <string name="settings_tail_title">小尾巴</string>
     <string name="settings_tail_text_title">尾巴文字</string>

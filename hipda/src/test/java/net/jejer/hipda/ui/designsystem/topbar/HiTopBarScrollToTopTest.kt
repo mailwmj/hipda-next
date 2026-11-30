@@ -266,6 +266,7 @@ class HiTopBarScrollToTopTest {
                                 onNewThreadClick = {},
                                 onSelectSortByPostTime = {},
                                 onManageForumsClick = {},
+                                onOpenSidebar = null,
                                 onScrollToTop = {
                                     forumScrollClicks++
                                     topBarState.expand()

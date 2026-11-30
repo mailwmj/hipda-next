@@ -38,6 +38,9 @@ open class FakeSettingsRepository(
     override suspend fun setFollowedForums(forumIds: List<Int>) =
         state.update { it.copy(followedForums = forumIds) }
 
+    override suspend fun setForumSwitchStyle(style: ForumSwitchStyle) =
+        state.update { it.copy(forumSwitchStyle = style) }
+
     override suspend fun setShowStickyThreads(show: Boolean) =
         state.update { it.copy(showStickyThreads = show) }
 

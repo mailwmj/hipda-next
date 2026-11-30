@@ -31,6 +31,7 @@ import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.flow
 import net.jejer.hipda.data.settings.AppSettings
+import net.jejer.hipda.data.settings.ForumSwitchStyle
 import net.jejer.hipda.data.settings.PaneSplit
 import net.jejer.hipda.feature.common.ThreadNavArgs
 import net.jejer.hipda.ui.designsystem.HiTheme
@@ -418,6 +419,8 @@ class MultiPaneDividerGestureTest {
                     contentPadding = PaddingValues(0.dp),
                     persistedPaneSplit = splitState.value,
                     onPaneSplitChange = { splitState.value = it },
+                    forumSwitchStyle = ForumSwitchStyle.TABS,
+                    onOpenSidebarDrawer = null,
                     forumContent = { _, _, _ -> Text("列表正文") },
                     detailContent = { _, _, _, _, _ -> Text("详情正文") },
                 )

@@ -54,6 +54,7 @@ import kotlinx.coroutines.launch
 import net.jejer.hipda.R
 import net.jejer.hipda.data.account.SavedAccount
 import net.jejer.hipda.data.settings.AppSettings
+import net.jejer.hipda.data.settings.ForumSwitchStyle
 import net.jejer.hipda.feature.common.AttachmentDownloadHandler
 import net.jejer.hipda.feature.common.ForumListSource
 import net.jejer.hipda.feature.common.HiThemeSettingsAdapter
@@ -402,6 +403,7 @@ fun NextAppRoot(
                     onManageForumsClick = openManageForums,
                     hasDetailContent = appState.hasDetailContent,
                     hideBottomNavigation = appState.isSinglePaneSecondary,
+                    allowNarrowModalSidebar = settings.forumSwitchStyle == ForumSwitchStyle.SIDEBAR,
                     messagesUnreadCount = sidebarState.totalUnreadCount,
                     managesGlassSource = { true },
                 ) { destination, contentPadding ->
@@ -417,6 +419,8 @@ fun NextAppRoot(
                         contentPadding = contentPadding,
                         persistedPaneSplit = persistedSplit,
                         onPaneSplitChange = { next -> hostViewModel.persistPaneSplit(isLandscape, next) },
+                        forumSwitchStyle = settings.forumSwitchStyle,
+                        onOpenSidebarDrawer = onOpenSidebarDrawer,
                         destination = destination,
                         slotHolder = slotHolder,
                         shellGlassState = shellGlassState,
