@@ -129,11 +129,42 @@ class HiThemeScreenshotTest {
         fontSizeStep = HiFontSizeStep.STEP_5,
     )
 
+    @Test
+    @Config(qualifiers = SPECIMEN_PHONE_411_QUALIFIER)
+    fun specimen_w411_light_pureWhite_step3() = captureSpecimen(
+        name = "theme_specimen_w411_light_pure_white_step3",
+        themeMode = HiThemeMode.LIGHT,
+        pureBlack = false,
+        fontSizeStep = HiFontSizeStep.STEP_3,
+        lightBackground = HiLightBackground.PURE_WHITE,
+    )
+
+    @Test
+    @Config(qualifiers = SPECIMEN_PHONE_411_QUALIFIER)
+    fun specimen_w411_light_warmPaper_step3() = captureSpecimen(
+        name = "theme_specimen_w411_light_warm_paper_step3",
+        themeMode = HiThemeMode.LIGHT,
+        pureBlack = false,
+        fontSizeStep = HiFontSizeStep.STEP_3,
+        lightBackground = HiLightBackground.WARM_PAPER,
+    )
+
+    @Test
+    @Config(qualifiers = SPECIMEN_PHONE_411_QUALIFIER)
+    fun specimen_w411_light_paleGreen_step3() = captureSpecimen(
+        name = "theme_specimen_w411_light_pale_green_step3",
+        themeMode = HiThemeMode.LIGHT,
+        pureBlack = false,
+        fontSizeStep = HiFontSizeStep.STEP_3,
+        lightBackground = HiLightBackground.PALE_GREEN,
+    )
+
     private fun captureSpecimen(
         name: String,
         themeMode: HiThemeMode,
         pureBlack: Boolean,
         fontSizeStep: HiFontSizeStep,
+        lightBackground: HiLightBackground = HiLightBackground.STANDARD,
     ) {
         val state = ThemeSpecimenState(
             themeMode = themeMode,
@@ -149,6 +180,7 @@ class HiThemeScreenshotTest {
                 seed = state.seed,
                 fontSizeStep = state.fontSizeStep,
                 lineHeightPreset = state.lineHeightPreset,
+                lightBackground = lightBackground,
             ) {
                 ThemeSpecimenScreen(
                     state = state,

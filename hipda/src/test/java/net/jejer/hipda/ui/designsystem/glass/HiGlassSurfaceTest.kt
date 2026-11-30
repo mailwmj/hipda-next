@@ -33,6 +33,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import com.kyant.backdrop.highlight.Highlight
 import net.jejer.hipda.ui.designsystem.HiColorPresets
+import net.jejer.hipda.ui.designsystem.HiLightBackground
 import net.jejer.hipda.ui.designsystem.HiShapeTokens
 import net.jejer.hipda.ui.designsystem.HiTheme
 import net.jejer.hipda.ui.designsystem.HiThemeMode
@@ -280,6 +281,47 @@ class HiGlassSurfaceTest {
         assertEquals(11.9.dp, darkSheet.blurRadius)
         assertEquals(1.dp, darkSheet.borderWidth)
         assertEquals(darkScheme.surfaceContainer.copy(alpha = 0.70f), darkSheet.activeTintColor)
+    }
+
+    @Test
+    fun resolveStyleSpec_tintedLightBackgroundsUseRemappedSurfaceContainerLowest() {
+        listOf(HiLightBackground.WARM_PAPER, HiLightBackground.PALE_GREEN).forEach { lightBg ->
+            val scheme = hiColorSchemeFromSeed(
+                seedColor = HiColorPresets.Brand.color,
+                darkTheme = false,
+                lightBackground = lightBg,
+            )
+            val activeSpec = resolveHiGlassStyleSpec(
+                colorScheme = scheme,
+                darkTheme = false,
+                renderTier = GlassRenderTier.REFRACTION_AND_BLUR,
+                style = HiGlassStyle.Navigation,
+            )
+            assertEquals("$lightBg active surfaceColor must use remapped surfaceContainerLowest", scheme.surfaceContainerLowest, activeSpec.surfaceColor)
+            assertTrue("$lightBg active surfaceColor must not remain cold white #FFFFFF", activeSpec.surfaceColor != Color.White)
+            assertEquals("$lightBg activeTintColor", scheme.surfaceContainerLowest.copy(alpha = 0.66f), activeSpec.activeTintColor)
+
+            val degradedSpec = resolveHiGlassStyleSpec(
+                colorScheme = scheme,
+                darkTheme = false,
+                renderTier = GlassRenderTier.SOLID_DEGRADED,
+                style = HiGlassStyle.Navigation,
+            )
+            assertEquals("$lightBg degradedSurfaceColor", scheme.surface.copy(alpha = 0.94f), degradedSpec.degradedSurfaceColor)
+        }
+
+        val pureWhiteScheme = hiColorSchemeFromSeed(
+            seedColor = HiColorPresets.Brand.color,
+            darkTheme = false,
+            lightBackground = HiLightBackground.PURE_WHITE,
+        )
+        val pureWhiteActive = resolveHiGlassStyleSpec(
+            colorScheme = pureWhiteScheme,
+            darkTheme = false,
+            renderTier = GlassRenderTier.REFRACTION_AND_BLUR,
+            style = HiGlassStyle.Navigation,
+        )
+        assertEquals(Color.White, pureWhiteActive.surfaceColor)
     }
 
     @Test
@@ -614,7 +656,10 @@ class HiGlassSurfaceTest {
         )
         HiColorPresets.ALL.forEach { preset ->
             listOf(
-                Triple("light", hiColorSchemeFromSeed(preset.color, darkTheme = false), false),
+                Triple("light/standard", hiColorSchemeFromSeed(preset.color, darkTheme = false, lightBackground = HiLightBackground.STANDARD), false),
+                Triple("light/pureWhite", hiColorSchemeFromSeed(preset.color, darkTheme = false, lightBackground = HiLightBackground.PURE_WHITE), false),
+                Triple("light/warmPaper", hiColorSchemeFromSeed(preset.color, darkTheme = false, lightBackground = HiLightBackground.WARM_PAPER), false),
+                Triple("light/paleGreen", hiColorSchemeFromSeed(preset.color, darkTheme = false, lightBackground = HiLightBackground.PALE_GREEN), false),
                 Triple("dark", hiColorSchemeFromSeed(preset.color, darkTheme = true, pureBlack = false), true),
                 Triple("pureBlack", hiColorSchemeFromSeed(preset.color, darkTheme = true, pureBlack = true), true),
             ).forEach { (mode, scheme, darkTheme) ->
@@ -660,13 +705,19 @@ class HiGlassSurfaceTest {
     fun transparentSource_recordsOpaqueThemeBackgroundWhenThemeChanges() {
         var themeMode by mutableStateOf(HiThemeMode.LIGHT)
         var pureBlack by mutableStateOf(false)
+        var lightBackground by mutableStateOf(HiLightBackground.STANDARD)
         lateinit var glassState: HiGlassState
         lateinit var captureScope: CoroutineScope
         var expectedBackground = Color.Unspecified
         val screenBackground = Color.Magenta
 
         composeRule.setContent {
-            HiTheme(themeMode = themeMode, pureBlack = pureBlack, seed = HiColorPresets.Brand.toSeed()) {
+            HiTheme(
+                themeMode = themeMode,
+                pureBlack = pureBlack,
+                seed = HiColorPresets.Brand.toSeed(),
+                lightBackground = lightBackground,
+            ) {
                 val state = rememberHiGlassState()
                 val scope = rememberCoroutineScope()
                 val background = MaterialTheme.colorScheme.background
@@ -686,14 +737,19 @@ class HiGlassSurfaceTest {
             }
         }
 
+        data class SampleCase(val name: String, val mode: HiThemeMode, val black: Boolean, val bg: HiLightBackground)
         val samples = listOf(
-            Triple("light", HiThemeMode.LIGHT, false),
-            Triple("dark", HiThemeMode.DARK, false),
-            Triple("pure black", HiThemeMode.DARK, true),
-        ).map { (name, mode, black) ->
+            SampleCase("light/standard", HiThemeMode.LIGHT, false, HiLightBackground.STANDARD),
+            SampleCase("light/warmPaper", HiThemeMode.LIGHT, false, HiLightBackground.WARM_PAPER),
+            SampleCase("light/paleGreen", HiThemeMode.LIGHT, false, HiLightBackground.PALE_GREEN),
+            SampleCase("light/pureWhite", HiThemeMode.LIGHT, false, HiLightBackground.PURE_WHITE),
+            SampleCase("dark", HiThemeMode.DARK, false, HiLightBackground.WARM_PAPER),
+            SampleCase("pure black", HiThemeMode.DARK, true, HiLightBackground.PALE_GREEN),
+        ).map { (name, mode, black, bg) ->
             composeRule.runOnIdle {
                 themeMode = mode
                 pureBlack = black
+                lightBackground = bg
             }
             val screen = composeRule.onRoot().captureToImage().toPixelMap()
             assertEquals("The visible source remains transparent", screenBackground, screen[2, 2])
