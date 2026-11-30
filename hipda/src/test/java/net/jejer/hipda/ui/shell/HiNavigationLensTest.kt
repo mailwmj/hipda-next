@@ -20,8 +20,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.layout.LayoutInfo
 import androidx.compose.ui.platform.LocalView
@@ -41,7 +47,10 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.kyant.backdrop.highlight.Highlight
 import kotlin.math.abs
 import kotlin.math.max
 import kotlinx.coroutines.CoroutineScope
@@ -63,14 +72,24 @@ import net.jejer.hipda.ui.designsystem.HiTheme
 import net.jejer.hipda.ui.designsystem.HiThemeMode
 import net.jejer.hipda.ui.designsystem.glass.GlassDegradationReason
 import net.jejer.hipda.ui.designsystem.glass.GlassEnvironmentState
+import net.jejer.hipda.ui.designsystem.glass.GlassRenderTier
+import net.jejer.hipda.ui.designsystem.glass.HiGlassBackdropConfig
+import net.jejer.hipda.ui.designsystem.glass.HiGlassBlurActive
 import net.jejer.hipda.ui.designsystem.glass.HiGlassMarker
+import net.jejer.hipda.ui.designsystem.glass.HiGlassStyle
+import net.jejer.hipda.ui.designsystem.glass.LocalHiGlassStyle
 import net.jejer.hipda.ui.designsystem.glass.LocalHiGlassSuspended
 import net.jejer.hipda.ui.designsystem.glass.ProvideGlassEnvironment
+import net.jejer.hipda.ui.designsystem.glass.SafeDefaultHighlightStyle
 import net.jejer.hipda.ui.designsystem.glass.hiGlassSource
 import net.jejer.hipda.ui.designsystem.glass.rememberHiGlassState
+import net.jejer.hipda.ui.designsystem.glass.resolveHiGlassStyleSpec
+import net.jejer.hipda.ui.designsystem.glass.toBackdropConfig
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -546,6 +565,280 @@ class HiNavigationLensTest {
         assertEquals(1, pillDrawBackdropCount(HiShellTestTags.CompactPill))
     }
 
+    @Test
+    fun pillGlassStyle_selectsBottomPillOnlyInRefractionAndBlur_elseNavigation() = withAnimatorDurationScale(1f) {
+        // 1) 纯函数档位选择（含 suspended）
+        assertEquals(
+            HiGlassStyle.BottomPill,
+            resolveNavigationPillGlassStyle(GlassRenderTier.REFRACTION_AND_BLUR, glassSuspended = false),
+        )
+        assertEquals(
+            HiGlassStyle.Navigation,
+            resolveNavigationPillGlassStyle(GlassRenderTier.BLUR_ONLY, glassSuspended = false),
+        )
+        assertEquals(
+            HiGlassStyle.Navigation,
+            resolveNavigationPillGlassStyle(GlassRenderTier.SOLID_DEGRADED, glassSuspended = false),
+        )
+        assertEquals(
+            HiGlassStyle.Navigation,
+            resolveNavigationPillGlassStyle(GlassRenderTier.REFRACTION_AND_BLUR, glassSuspended = true),
+        )
+
+        // 2) 真实组合树验证（标准与紧凑胶囊均覆盖，并故意覆写 LocalHiGlassStyle 证明显式传参生效）
+        var env by mutableStateOf(GlassEnvironmentState.RefractionAndBlur)
+        var suspended by mutableStateOf(false)
+        var isCompact by mutableStateOf(false)
+        var scheme = net.jejer.hipda.ui.designsystem.hiColorSchemeFromSeed(HiColorPresets.Brand.color, darkTheme = false)
+
+        setContent {
+            HiTheme(themeMode = HiThemeMode.LIGHT, seed = HiColorPresets.Brand.toSeed()) {
+                scheme = MaterialTheme.colorScheme
+                ProvideGlassEnvironment(state = env) {
+                    CompositionLocalProvider(
+                        LocalHiGlassSuspended provides suspended,
+                        LocalHiGlassStyle provides HiGlassStyle.TopBar,
+                    ) {
+                        val glass = rememberHiGlassState()
+                        Box(Modifier.fillMaxSize()) {
+                            Box(Modifier.fillMaxSize().hiGlassSource(glass).background(MaterialTheme.colorScheme.surface))
+                            HiNavigationPill(
+                                selected = ShellDestination.Forum,
+                                onSelect = {},
+                                glassState = glass,
+                                compact = isCompact,
+                                modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        for (compactMode in listOf(false, true)) {
+            runOnIdle { isCompact = compactMode }
+            val modeLabel = if (compactMode) "CompactPill" else "BottomPill"
+
+            // REFRACTION_AND_BLUR -> HiGlassStyle.BottomPill + Highlight.Default(SafeDefaultHighlightStyle)
+            runOnIdle {
+                env = GlassEnvironmentState.RefractionAndBlur
+                suspended = false
+            }
+            waitForIdle()
+            val refractionNode = singleGlassSurfaceNode()
+            assertTrue("$modeLabel REFRACTION_AND_BLUR 应处于模糊激活态", refractionNode.config[HiGlassBlurActive])
+            val refractionDraw = findDrawBackdropModifier(refractionNode.layoutInfo)
+            val expectedBottomPillConfig = resolveHiGlassStyleSpec(
+                colorScheme = scheme,
+                darkTheme = false,
+                renderTier = GlassRenderTier.REFRACTION_AND_BLUR,
+                style = HiGlassStyle.BottomPill,
+            ).toBackdropConfig()
+            assertEquals("$modeLabel REFRACTION_AND_BLUR 应收到 BottomPill 配置", expectedBottomPillConfig, extractBackdropConfig(refractionDraw))
+            val highlights = findHighlightModifiers(refractionNode.layoutInfo)
+            assertEquals("$modeLabel REFRACTION_AND_BLUR 应挂载 1 个边缘高光", 1, highlights.size)
+            assertEquals(Highlight.Default.copy(style = SafeDefaultHighlightStyle), invokeHighlight(highlights.single()))
+            assertSame(SafeDefaultHighlightStyle, invokeHighlight(highlights.single())?.style)
+
+            // BLUR_ONLY -> HiGlassStyle.Navigation，无边缘高光
+            runOnIdle {
+                env = GlassEnvironmentState.BlurOnly
+                suspended = false
+            }
+            waitForIdle()
+            val blurOnlyNode = singleGlassSurfaceNode()
+            assertTrue("$modeLabel BLUR_ONLY 应处于模糊激活态", blurOnlyNode.config[HiGlassBlurActive])
+            val blurOnlyDraw = findDrawBackdropModifier(blurOnlyNode.layoutInfo)
+            val expectedNavBlurConfig = resolveHiGlassStyleSpec(
+                colorScheme = scheme,
+                darkTheme = false,
+                renderTier = GlassRenderTier.BLUR_ONLY,
+                style = HiGlassStyle.Navigation,
+            ).toBackdropConfig()
+            assertEquals("$modeLabel BLUR_ONLY 应收到 Navigation 配置", expectedNavBlurConfig, extractBackdropConfig(blurOnlyDraw))
+            assertEquals("$modeLabel BLUR_ONLY 不得挂高光", 0, findHighlightModifiers(blurOnlyNode.layoutInfo).size)
+
+            // SOLID_DEGRADED -> Navigation 降级态，无 DrawBackdrop 与高光
+            runOnIdle {
+                env = GlassEnvironmentState(setOf(GlassDegradationReason.POWER_SAVE_MODE))
+                suspended = false
+            }
+            waitForIdle()
+            val degradedNode = singleGlassSurfaceNode()
+            assertFalse("$modeLabel SOLID_DEGRADED 应处于降级态", degradedNode.config[HiGlassBlurActive])
+            assertNull("$modeLabel SOLID_DEGRADED 不得挂 DrawBackdrop", findDrawBackdropModifierOrNull(degradedNode.layoutInfo))
+            assertEquals("$modeLabel SOLID_DEGRADED 不得挂高光", 0, findHighlightModifiers(degradedNode.layoutInfo).size)
+            val expectedDegradedColor = resolveHiGlassStyleSpec(
+                colorScheme = scheme,
+                darkTheme = false,
+                renderTier = GlassRenderTier.SOLID_DEGRADED,
+                style = HiGlassStyle.Navigation,
+            ).degradedSurfaceColor
+            assertEquals("$modeLabel SOLID_DEGRADED 底色应等于 Navigation 降级色", expectedDegradedColor, extractBackgroundColor(degradedNode.layoutInfo))
+
+            // LocalHiGlassSuspended = true（即便环境为 REFRACTION_AND_BLUR）-> Navigation 降级态，无 DrawBackdrop 与高光
+            runOnIdle {
+                env = GlassEnvironmentState.RefractionAndBlur
+                suspended = true
+            }
+            waitForIdle()
+            val suspendedNode = singleGlassSurfaceNode()
+            assertFalse("$modeLabel suspended 应处于降级态", suspendedNode.config[HiGlassBlurActive])
+            assertNull("$modeLabel suspended 不得挂 DrawBackdrop", findDrawBackdropModifierOrNull(suspendedNode.layoutInfo))
+            assertEquals("$modeLabel suspended 不得挂高光", 0, findHighlightModifiers(suspendedNode.layoutInfo).size)
+            assertEquals("$modeLabel suspended 底色应等于 Navigation 降级色", expectedDegradedColor, extractBackgroundColor(suspendedNode.layoutInfo))
+        }
+    }
+
+    @Test
+    fun restingIndicatorColor_isNeutralAndConsistentBetweenShellLayoutAndSamplingLayer() = withAnimatorDurationScale(1f) {
+        assertEquals(Color.Black.copy(alpha = 0.12f), pillIndicatorColor(dark = false))
+        assertEquals(Color.White.copy(alpha = 0.12f), pillIndicatorColor(dark = true))
+
+        var themeMode by mutableStateOf(HiThemeMode.LIGHT)
+        var pureBlack by mutableStateOf(false)
+
+        setContent {
+            HiTheme(themeMode = themeMode, pureBlack = pureBlack, seed = HiColorPresets.Brand.toSeed()) {
+                ProvideGlassEnvironment(state = GlassEnvironmentState.RefractionAndBlur) {
+                    val glass = rememberHiGlassState()
+                    Box(Modifier.fillMaxSize()) {
+                        Box(Modifier.fillMaxSize().hiGlassSource(glass).background(MaterialTheme.colorScheme.surface))
+                        HiNavigationPill(
+                            selected = ShellDestination.Forum,
+                            onSelect = {},
+                            glassState = glass,
+                            modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp),
+                        )
+                    }
+                }
+            }
+        }
+        waitForIdle()
+
+        val cases = listOf(
+            Triple("light", HiThemeMode.LIGHT, false) to Color.Black.copy(alpha = 0.12f),
+            Triple("dark", HiThemeMode.DARK, false) to Color.White.copy(alpha = 0.12f),
+            Triple("pureBlack", HiThemeMode.DARK, true) to Color.White.copy(alpha = 0.12f),
+        )
+
+        for ((caseSpec, expectedColor) in cases) {
+            val (label, mode, isPureBlack) = caseSpec
+            runOnIdle {
+                themeMode = mode
+                pureBlack = isPureBlack
+            }
+            waitForIdle()
+
+            val indicatorNode = onNodeWithTag(HiShellTestTags.SelectionIndicator, useUnmergedTree = true).fetchSemanticsNode()
+            val shellIndicatorColor = extractBackgroundColor(indicatorNode.layoutInfo)
+            assertEquals("$label ShellIndicatorLayout 静止选中块应为中性色", expectedColor, shellIndicatorColor)
+
+            // 按下胶囊挂载 PillLensSamplingLayer（autoAdvance=false 停在挂载首帧，pressProgress=0 -> restAlpha=1）
+            mainClock.autoAdvance = false
+            try {
+                val pressPoint = localTabCenter(ShellDestination.Forum)
+                pill().performTouchInput { down(pressPoint) }
+                mainClock.advanceTimeByFrame()
+                val samplingDraw = findSamplingLayerDrawBackdrop()
+                val drawnColors = captureDrawnSurfaceColors(samplingDraw)
+                assertEquals("$label 采样层 onDrawSurface 在 restAlpha=1 时应绘制底色与静止指示色两层", 2, drawnColors.size)
+                val samplingIndicatorColor = drawnColors[1]
+                assertEquals("$label PillLensSamplingLayer 静止指示色应与期望中性色一致", expectedColor, samplingIndicatorColor)
+                assertEquals("$label ShellIndicatorLayout 与 PillLensSamplingLayer 静止指示色必须完全相等", shellIndicatorColor, samplingIndicatorColor)
+                pill().performTouchInput { cancel() }
+            } finally {
+                mainClock.autoAdvance = true
+            }
+            waitForIdle()
+        }
+    }
+
+    @Test
+    fun pillLensSamplingLayer_usesSameGlassStyleAsPillContainer() = withAnimatorDurationScale(1f) {
+        var env by mutableStateOf(GlassEnvironmentState.RefractionAndBlur)
+        var themeMode by mutableStateOf(HiThemeMode.LIGHT)
+        var isCompact by mutableStateOf(false)
+        var scheme = net.jejer.hipda.ui.designsystem.hiColorSchemeFromSeed(HiColorPresets.Brand.color, darkTheme = false)
+
+        setContent {
+            HiTheme(themeMode = themeMode, seed = HiColorPresets.Brand.toSeed()) {
+                scheme = MaterialTheme.colorScheme
+                ProvideGlassEnvironment(state = env) {
+                    val glass = rememberHiGlassState()
+                    Box(Modifier.fillMaxSize()) {
+                        Box(Modifier.fillMaxSize().hiGlassSource(glass).background(MaterialTheme.colorScheme.surface))
+                        HiNavigationPill(
+                            selected = ShellDestination.Forum,
+                            onSelect = {},
+                            glassState = glass,
+                            compact = isCompact,
+                            modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp),
+                        )
+                    }
+                }
+            }
+        }
+        waitForIdle()
+
+        val matrix = listOf(
+            Triple(GlassEnvironmentState.RefractionAndBlur, HiThemeMode.LIGHT, false),
+            Triple(GlassEnvironmentState.RefractionAndBlur, HiThemeMode.DARK, false),
+            Triple(GlassEnvironmentState.RefractionAndBlur, HiThemeMode.LIGHT, true),
+            Triple(GlassEnvironmentState.BlurOnly, HiThemeMode.LIGHT, false),
+            Triple(GlassEnvironmentState.BlurOnly, HiThemeMode.DARK, false),
+        )
+
+        for ((targetEnv, targetTheme, targetCompact) in matrix) {
+            runOnIdle {
+                env = targetEnv
+                themeMode = targetTheme
+                isCompact = targetCompact
+                compact = targetCompact
+            }
+            waitForIdle()
+
+            val expectedStyle = if (targetEnv.renderTier == GlassRenderTier.REFRACTION_AND_BLUR) {
+                HiGlassStyle.BottomPill
+            } else {
+                HiGlassStyle.Navigation
+            }
+            val dark = targetTheme == HiThemeMode.DARK
+            val expectedConfig = resolveHiGlassStyleSpec(
+                colorScheme = scheme,
+                darkTheme = dark,
+                renderTier = targetEnv.renderTier,
+                floating = false,
+                style = expectedStyle,
+            ).toBackdropConfig(targetEnv.renderTier)
+            val label = "${targetEnv.renderTier}/${targetTheme}/compact=$targetCompact"
+
+            mainClock.autoAdvance = false
+            try {
+                val pressPoint = localTabCenter(ShellDestination.Forum)
+                pill().performTouchInput { down(pressPoint) }
+                mainClock.advanceTimeByFrame()
+
+                val containerDraw = findDrawBackdropModifier(singleGlassSurfaceNode().layoutInfo)
+                val samplingDraw = findSamplingLayerDrawBackdrop()
+                val containerConfig = extractBackdropConfig(containerDraw)
+                val samplingConfig = extractBackdropConfig(samplingDraw)
+
+                assertEquals("$label 采样层 config 应与容器 config 一致", containerConfig, samplingConfig)
+                assertEquals("$label 采样层 config 应匹配 $expectedStyle", expectedConfig, samplingConfig)
+                val samplingSurfaceColors = captureDrawnSurfaceColors(samplingDraw)
+                val containerSurfaceColors = captureDrawnSurfaceColors(containerDraw)
+                assertEquals("$label 采样层绘制的玻璃底色应与容器完全一致", containerSurfaceColors.first(), samplingSurfaceColors.first())
+                assertEquals("$label 采样层绘制的玻璃底色应等于目标档位 activeTintColor", expectedConfig.tintColor, samplingSurfaceColors.first())
+
+                pill().performTouchInput { cancel() }
+            } finally {
+                mainClock.autoAdvance = true
+            }
+            waitForIdle()
+        }
+    }
+
     private fun ComposeUiTest.verifyNextAppRootSameItemFrameContinuity(pillTag: String, halfW: Int, halfH: Int) {
         val restingBmp = onNodeWithTag(pillTag).captureToImage().asAndroidBitmap()
         val pillBounds = onNodeWithTag(pillTag).fetchSemanticsNode().boundsInRoot
@@ -874,5 +1167,78 @@ class HiNavigationLensTest {
             coordinates.localToRoot(Offset.Zero),
             coordinates.localToRoot(Offset(coordinates.size.width.toFloat(), coordinates.size.height.toFloat())),
         )
+    }
+
+    private fun ComposeUiTest.singleGlassSurfaceNode(): SemanticsNode =
+        onAllNodes(SemanticsMatcher.keyIsDefined(HiGlassBlurActive), useUnmergedTree = true)
+            .fetchSemanticsNodes()
+            .single()
+
+    private fun findDrawBackdropModifierOrNull(layoutInfo: LayoutInfo): Modifier? =
+        layoutInfo.getModifierInfo()
+            .map { it.modifier }
+            .firstOrNull { it.javaClass.name == "com.kyant.backdrop.DrawBackdropElement" }
+
+    private fun findDrawBackdropModifier(layoutInfo: LayoutInfo): Modifier =
+        requireNotNull(findDrawBackdropModifierOrNull(layoutInfo)) {
+            "Expected DrawBackdropElement on node modifiers: ${layoutInfo.getModifierInfo().map { it.modifier.javaClass.name }}"
+        }
+
+    private fun findHighlightModifiers(layoutInfo: LayoutInfo): List<Modifier> =
+        layoutInfo.getModifierInfo()
+            .map { it.modifier }
+            .filter { it.javaClass.name == "com.kyant.backdrop.highlight.HighlightElement" }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun invokeHighlight(highlightElement: Modifier): Highlight? =
+        (highlightElement.javaClass.getMethod("getHighlight").invoke(highlightElement) as () -> Highlight?).invoke()
+
+    private fun ComposeUiTest.findSamplingLayerDrawBackdrop(): Modifier {
+        val samplingNode = rootLayout().descendants().first { node ->
+            node.hasModifier("LayerBackdrop") && node.hasModifier("DrawBackdrop")
+        }
+        return findDrawBackdropModifier(samplingNode)
+    }
+
+    private fun extractBackdropConfig(drawBackdropElement: Modifier): HiGlassBackdropConfig {
+        val effects = drawBackdropElement.javaClass.getMethod("getEffects")
+            .apply { isAccessible = true }
+            .invoke(drawBackdropElement)
+        return effects.javaClass.declaredFields.firstNotNullOf { field ->
+            field.isAccessible = true
+            field.get(effects) as? HiGlassBackdropConfig
+        }
+    }
+
+    private fun extractBackgroundColor(layoutInfo: LayoutInfo): Color {
+        val bgElement = layoutInfo.getModifierInfo()
+            .map { it.modifier }
+            .first { it.javaClass.name == "androidx.compose.foundation.BackgroundElement" }
+        val colorField = bgElement.javaClass.getDeclaredField("color").apply { isAccessible = true }
+        return Color(colorField.getLong(bgElement).toULong())
+    }
+
+    private fun captureDrawnSurfaceColors(drawBackdropElement: Modifier): List<Color> {
+        @Suppress("UNCHECKED_CAST")
+        val onDrawSurface = drawBackdropElement.javaClass.getMethod("getOnDrawSurface")
+            .apply { isAccessible = true }
+            .invoke(drawBackdropElement) as (DrawScope.() -> Unit)
+        val colors = mutableListOf<Color>()
+        val backingCanvas = Canvas(ImageBitmap(4, 4))
+        val recordingCanvas = object : Canvas by backingCanvas {
+            override fun drawRect(left: Float, top: Float, right: Float, bottom: Float, paint: Paint) {
+                colors += paint.color
+                backingCanvas.drawRect(left, top, right, bottom, paint)
+            }
+        }
+        CanvasDrawScope().draw(
+            density = Density(1f),
+            layoutDirection = LayoutDirection.Ltr,
+            canvas = recordingCanvas,
+            size = Size(100f, 50f),
+        ) {
+            onDrawSurface()
+        }
+        return colors
     }
 }

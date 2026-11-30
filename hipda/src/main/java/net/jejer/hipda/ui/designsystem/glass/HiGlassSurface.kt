@@ -31,10 +31,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.kyant.backdrop.RuntimeShader
+import com.kyant.backdrop.RuntimeShaderCache
 import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
@@ -43,6 +46,8 @@ import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.colorControls
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
+import com.kyant.backdrop.highlight.Highlight
+import com.kyant.backdrop.highlight.HighlightStyle
 import net.jejer.hipda.ui.designsystem.HiShapeTokens
 import net.jejer.hipda.ui.designsystem.HiTheme
 
@@ -62,6 +67,15 @@ object HiGlassTokens {
     const val DepthEffect: Boolean = false
     const val ChromaticAberration: Boolean = false
     const val VibrancyEnabled: Boolean = true
+
+    // 底部导航胶囊档（仅 API 33+ 折射+模糊档生效）
+    val BottomPillBlurRadius: Dp = 5.dp
+    const val BottomPillLightBlurTintAlpha: Float = 0.45f
+    const val BottomPillDarkBlurTintAlpha: Float = 0.35f
+    const val BottomPillBlurSaturation: Float = 1.06f
+    val BottomPillRefractionHeight: Dp = 24.dp
+    val BottomPillRefractionAmount: Dp = 24.dp
+    const val BottomPillSpecularHighlight: Boolean = true
 
     // 透明液态玻璃顶栏档（2026-11-27 Z Fold8 真机定稿，与默认档统一）
     val TopBarBlurRadius: Dp = 11.9.dp
@@ -154,10 +168,22 @@ data class HiGlassStyle(
     val lightShadowAlpha: Float = HiGlassTokens.LightShadowAlpha,
     val darkShadowAlpha: Float = HiGlassTokens.DarkShadowAlpha,
     val darkBlurRadius: Dp? = null,
+    val specularHighlight: Boolean = false,
 ) {
     companion object {
         /** 导航胶囊默认档：11.9dp 模糊、8dp/16dp 折射、vibrancy 活色、0.66/0.70 着色、1.06 饱和度、无描边高光。 */
         val Navigation: HiGlassStyle = HiGlassStyle()
+
+        /** 底部导航胶囊档（API 33+ 折射+模糊）：5dp 模糊、24dp/24dp 折射、边缘高光、vibrancy 活色、0.45/0.35 着色、1.06 饱和度、无描边高光。 */
+        val BottomPill: HiGlassStyle = HiGlassStyle(
+            blurRadius = HiGlassTokens.BottomPillBlurRadius,
+            lightTintAlpha = HiGlassTokens.BottomPillLightBlurTintAlpha,
+            darkTintAlpha = HiGlassTokens.BottomPillDarkBlurTintAlpha,
+            saturation = HiGlassTokens.BottomPillBlurSaturation,
+            refractionHeight = HiGlassTokens.BottomPillRefractionHeight,
+            refractionAmount = HiGlassTokens.BottomPillRefractionAmount,
+            specularHighlight = HiGlassTokens.BottomPillSpecularHighlight,
+        )
 
         /** 透明液态玻璃顶栏档：11.9dp 模糊、8dp/16dp 折射、vibrancy 活色、0.66/0.70 着色、1.06 饱和度、无描边高光。 */
         val TopBar: HiGlassStyle = HiGlassStyle(
@@ -325,6 +351,7 @@ data class HiGlassStyleSpec(
     val borderOutlineColor: Color,
     val shadowElevation: Dp,
     val shadowColor: Color,
+    val specularHighlight: Boolean = false,
 )
 
 /**
@@ -405,6 +432,7 @@ fun resolveHiGlassStyleSpec(
         borderOutlineColor = borderOutlineColor,
         shadowElevation = if (floating) style.floatingShadowElevation else 0.dp,
         shadowColor = Color.Black.copy(alpha = shadowAlpha),
+        specularHighlight = refractionEnabled && style.specularHighlight,
     )
 }
 
@@ -441,6 +469,7 @@ data class HiGlassBackdropConfig(
     val saturation: Float,
     val tintColor: Color,
     val fallbackColor: Color,
+    val specularHighlight: Boolean = false,
 ) {
     /** 当前档位是否应挂载 `drawBackdrop` 管线。 */
     val backdropEnabled: Boolean
@@ -451,6 +480,10 @@ data class HiGlassBackdropConfig(
         get() = renderTier == GlassRenderTier.REFRACTION_AND_BLUR &&
             refractionHeight > 0.dp &&
             refractionAmount > 0.dp
+
+    /** 当前档位与参数是否应挂载边缘镜面高光（仅 API 33+ 折射+模糊档生效）。 */
+    val specularHighlightEnabled: Boolean
+        get() = renderTier == GlassRenderTier.REFRACTION_AND_BLUR && specularHighlight
 
     /**
      * 合并 `vibrancy()`（1.5× 饱和度）与 `saturation` 后的单层有效饱和度；
@@ -484,6 +517,7 @@ fun HiGlassStyleSpec.toBackdropConfig(
         saturation = saturation,
         tintColor = activeTintColor,
         fallbackColor = degradedSurfaceColor,
+        specularHighlight = specularHighlight,
     )
     GlassRenderTier.BLUR_ONLY -> HiGlassBackdropConfig(
         renderTier = GlassRenderTier.BLUR_ONLY,
@@ -496,6 +530,7 @@ fun HiGlassStyleSpec.toBackdropConfig(
         saturation = saturation,
         tintColor = activeTintColor,
         fallbackColor = degradedSurfaceColor,
+        specularHighlight = false,
     )
     GlassRenderTier.SOLID_DEGRADED -> HiGlassBackdropConfig(
         renderTier = GlassRenderTier.SOLID_DEGRADED,
@@ -508,8 +543,20 @@ fun HiGlassStyleSpec.toBackdropConfig(
         saturation = 1f,
         tintColor = degradedSurfaceColor,
         fallbackColor = degradedSurfaceColor,
+        specularHighlight = false,
     )
 }
+
+internal object SafeDefaultHighlightStyle : HighlightStyle by HighlightStyle.Default {
+    override fun DrawScope.createShader(shape: Shape, runtimeShaderCache: RuntimeShaderCache): RuntimeShader? =
+        try {
+            with(HighlightStyle.Default) { createShader(shape, runtimeShaderCache) }
+        } catch (_: IllegalArgumentException) {
+            null
+        }
+}
+
+private val SafeDefaultHighlight: Highlight = Highlight.Default.copy(style = SafeDefaultHighlightStyle)
 
 private val ZeroCornerRectShape: RoundedCornerShape = RoundedCornerShape(0.dp)
 
@@ -599,7 +646,11 @@ fun HiGlassSurface(
                         }
                     }
                 },
-                highlight = null,
+                highlight = if (backdropConfig.specularHighlightEnabled) {
+                    { SafeDefaultHighlight }
+                } else {
+                    null
+                },
                 shadow = null,
                 onDrawSurface = {
                     drawRect(backdropConfig.tintColor)
