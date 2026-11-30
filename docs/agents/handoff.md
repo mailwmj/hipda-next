@@ -7,6 +7,8 @@
 - 0.5.1 全部改动已合入 `main`：G3（玻璃采样源底色）、U8（看图上下栏、缩略图垫底、头像居中、引用块、账号入口移到设置首行）、U9–U15b（全应用标签行、输入框、列表行、卡片描边、顶栏与侧栏、通用组件统一）、B1（截图基线统一重录）、应用名改为 HiPDA、新启动图标、版本号 `0.5.1` / `501` 与更新说明。待推 `v0.5.1` tag 发布。
 
 ## 进行中
+- 已发布 `v0.5.3`（2026-12-01，tag 指向 main `c55befd`；发版前 main CI 46513705891 与模拟器冒烟 46515576593 全绿，Release run 46516458682；APK `versionCode 503`，签名证书 SHA-256 `c2f81599…186b` 与 v0.5.2 一致可覆盖安装）。内容：U21 护眼背景、U22 窄屏侧边栏、U23 字号 30sp、U24 登录失败原因与日志、U25 斑马格、M1 未读同步与短消息头像、M3 版主高亮、T1 截图比对脚本。迭代分支 `iter/0.5.3` 已合回 main。
+- M2（中栏连续拖动 + 论坛单击回顶/双击刷新）未进 0.5.3：R-M2 两轮 APPROVE，V-M2 第二轮 FAIL（横屏收起动画中途缩到竖屏，孤儿协程把 `paneSplitPortrait` 写成 COLLAPSED）。分支已在 `d8c73e9` 修复（CI 46514596438），R-M2 增量复核 APPROVE、V-M2 第三次复验 PASS（探针 `78fbe5d`，CI 46517282508）；基于 `8d5c44a`，合入前需同步 main。等维护者决定单独发 0.5.4 或并入下一版。
 - 0.5.3 迭代（2026-11-30 起）：本迭代所有提交推到 `iter/0.5.3`（从 main `c403fba` 拉出，CI 已对 `iter/**` 开启），卡片分支从它拉出、审查通过后合入它，不直接合入 main；迭代结束再整体合回 main。卡片：U21 护眼背景、U24 登录失败原因与日志（实现中）、U25 帖子列表斑马格（起草中）、U22 窄屏版块切换（U21 合入后）、U23 字号 30sp（U25 合入后）。待诊断：荣耀 Magic V 不进双栏。
 - 已发布 `v0.5.2`（2026-11-30，tag 指向 `e2c9aed`；发版前 CI `46361582326` 含模拟器冒烟全绿，Release run `46362890140`；APK `versionCode 502`，签名证书 SHA-256 `c2f81599…186b` 与 v0.5.1 一致可覆盖安装）。内容：U18 底部胶囊玻璃、U19 切版块顶栏不跳、U20 胶囊缩小到 56dp（R-U20 APPROVE @c4de4ae）。调试预发布 `debug-0c52b69` 已删除。
 - U18 已合入（底部胶囊 `BottomPill` 玻璃档，R-U18 APPROVE @2f98632 by Carbon，CI 46339572196）。
@@ -17,6 +19,9 @@
 - 已发布 `v0.5.1`（tag 指向 `12a314f`，模拟器冒烟 CI `46288611578` 全绿，Release run `46289680689`；APK 签名证书 SHA-256 `c2f81599…186b` 与 v0.5 一致，可覆盖安装）。
 
 ## 待真机确认
+- 0.5.3 护眼背景：Fold8 上看暖纸/淡绿彩度；暖纸下底部胶囊选中态对比度约 4.21:1（R-U21 记录）。
+- 0.5.3 未读同步（M1）：真实站点 `forumdisplay.php` 页头 `a#prompt_pm` 是否实时、非空 `notice.php` 提醒页结构——测试只用离线构造夹具；登录后收一条短消息/回复看底栏角标与「提醒」直落。
+- 荣耀 Magic V 不进双栏：诊断为窗口宽度 600–679dp（显示大小偏大），已整理给用户的确认问题（显示大小、开发者选项最小宽度、应用显示比例、不要开平行视界）；未改代码。
 - 窄屏切版块顶栏不跳（U19）：用户用调试包没测成（调试包与正式版同包名、需卸载正式版，「HiPDA 预览」图标是组件页），在 0.5.2 正式包上确认。
 - Fold8 物理半开（自然展开方向、竖向铰链）没有切到铰链双栏；`calculateShellPaneLayout` 正确，疑似 `hingeList` 没拿到竖向分隔铰链。debug 包「HiPDA 预览」里有铰链读数页（G3），半折时看读数即可区分是系统没上报还是读取有误。
 - 看图偶发停在缩略图位置、双击后连底层正文一起放大：缩略图未透传已修（U8）；「底层正文放大」代码上不成立，系统放大功能已排除，需要当时的截图确认放大的是不是图片本身的内容。
@@ -27,6 +32,9 @@
 - `MainActivity` 为 `singleTop`，外部应用不带 `NEW_TASK` 拉起时留在调用方任务栈，按使用习惯确认是否要改（R-M7-1 S2）。
 
 ## 审查遗留建议（未做，按需开卡）
+- 既有问题（pre-existing）：停用横滑的列表（侧边栏模式、≥600dp 侧栏模式）在单行内横向拖动松手会被判为点击打开帖子（V-U22，`ForumPane.kt:163`）。
+- 既有问题（pre-existing）：`MessagesViewModelMockWebServerTest.kt:349` 偶发竞态（`runCurrent()` 期间真实 IO 线程回包），CI run 46463520648 attempt 2 失败过。
+- R-U23：debug 预览样张文案仍写「五档字号」；R-M3：`ThreadListRow.kt:92,98` 显式 `minContrastRatio` 与默认值相同可省略。
 - 底部胶囊尺寸（R-U20）：`ShellIndicatorLayout.kt:72` 的 `BottomPillLineHeightStyle` 补注释说明 `Mode.Tight` 只用于固定的中文导航短标签；`HiShellScrollAndPressTest.kt:927` 提示文案「64dp」与 `product-design.md:210` 的「72dp」历史论证可同步。
 - 切版块顶栏（R-U19）：`ForumPane` 里一次性对齐标记 `booleanArrayOf(true)` 可换成具名包装，提高可读性。
 - 底部胶囊（R-U18）：去掉 `HiGlassBackdropConfig.specularHighlightEnabled` 冗余派生属性与重复令牌 `BottomPillBlurSaturation`；`HiNavigationPill` 对 `glassSuspended` 的重复判断可合并；真机定稿着色后在对比度单测补 `BottomPill` 用例。
