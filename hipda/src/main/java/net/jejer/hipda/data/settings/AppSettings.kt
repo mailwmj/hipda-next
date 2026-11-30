@@ -29,6 +29,14 @@ enum class LineSpacing(val multiplier: Float) {
 }
 
 /**
+ * Narrow-screen forum switching style preference (product-design §3.1, §7.10).
+ */
+enum class ForumSwitchStyle {
+    TABS,
+    SIDEBAR,
+}
+
+/**
  * Remembered list/detail split snap position per orientation (product-design §4.1).
  */
 enum class PaneSplit {
@@ -51,6 +59,7 @@ data class AppSettings(
     val lineSpacing: LineSpacing = LineSpacing.STANDARD,
     // 论坛与发帖
     val followedForums: List<Int> = DEFAULT_FOLLOWED_FORUMS,
+    val forumSwitchStyle: ForumSwitchStyle = ForumSwitchStyle.TABS,
     val showStickyThreads: Boolean = true,
     val sortByPostTime: Map<Int, Boolean> = emptyMap(),
     val tailEnabled: Boolean = false,

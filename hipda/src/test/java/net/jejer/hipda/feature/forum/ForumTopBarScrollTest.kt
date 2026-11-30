@@ -605,6 +605,7 @@ class ForumTopBarScrollTest {
                         onNewThreadClick = {},
                         onSelectSortByPostTime = {},
                         onManageForumsClick = {},
+                        onOpenSidebar = null,
                     )
                 }
             }

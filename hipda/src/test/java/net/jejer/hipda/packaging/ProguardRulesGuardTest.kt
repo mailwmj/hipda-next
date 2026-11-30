@@ -393,6 +393,7 @@ class ProguardRulesGuardTest {
             "net.jejer.hipda.data.settings.LineSpacing",
             "net.jejer.hipda.data.settings.PaneSplit",
             "net.jejer.hipda.data.settings.LightBackground",
+            "net.jejer.hipda.data.settings.ForumSwitchStyle",
             // Kyant Backdrop & Shapes
             "com.kyant.backdrop.AndroidRuntimeShader",
             "com.kyant.backdrop.RuntimeShaderCacheImpl",

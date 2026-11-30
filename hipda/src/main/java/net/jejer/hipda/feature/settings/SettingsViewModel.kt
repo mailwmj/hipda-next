@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import net.jejer.hipda.data.settings.AppSettings
+import net.jejer.hipda.data.settings.ForumSwitchStyle
 import net.jejer.hipda.data.settings.LightBackground
 import net.jejer.hipda.data.settings.LineSpacing
 import net.jejer.hipda.data.settings.SettingsRepository
@@ -48,6 +49,7 @@ class SettingsViewModel(
     fun setThemeSeed(seed: String) = persist { settingsRepository.setThemeSeed(seed) }
     fun setFontStep(step: Int) = persist { settingsRepository.setFontStep(step) }
     fun setLineSpacing(spacing: LineSpacing) = persist { settingsRepository.setLineSpacing(spacing) }
+    fun setForumSwitchStyle(style: ForumSwitchStyle) = persist { settingsRepository.setForumSwitchStyle(style) }
     fun setShowStickyThreads(show: Boolean) = persist { settingsRepository.setShowStickyThreads(show) }
     fun setTailEnabled(enabled: Boolean) = persist { settingsRepository.setTailEnabled(enabled) }
     fun setTailText(text: String) = persist { settingsRepository.setTailText(text.trim()) }

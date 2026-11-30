@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import net.jejer.hipda.data.settings.ForumSwitchStyle
 import net.jejer.hipda.data.settings.PaneSplit
 import net.jejer.hipda.feature.common.LocalPaneSnackbarController
 import net.jejer.hipda.feature.common.PaneSnackbarController
@@ -112,6 +113,8 @@ class MultiPaneGlassBudgetTest {
                             contentPadding = PaddingValues(0.dp),
                             persistedPaneSplit = PaneSplit.DEFAULT,
                             onPaneSplitChange = {},
+                            forumSwitchStyle = ForumSwitchStyle.TABS,
+                            onOpenSidebarDrawer = null,
                             forumContent = { chromeSpec, padding, listState ->
                                 ForumPane(
                                     source = harness.hostViewModel.state.value.activeForumSource,
