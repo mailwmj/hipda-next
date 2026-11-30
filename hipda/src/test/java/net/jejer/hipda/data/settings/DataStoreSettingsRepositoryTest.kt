@@ -320,11 +320,20 @@ class DataStoreSettingsRepositoryTest {
         repository.settings.test {
             assertEquals(2, awaitItem().fontStep)
 
+            // 覆盖 0..9 全 10 档（14..30sp）无损写入与回读
+            for (step in AppSettings.MIN_FONT_STEP..AppSettings.MAX_FONT_STEP) {
+                if (step == 2) continue
+                repository.setFontStep(step)
+                assertEquals(step, awaitItem().fontStep)
+            }
+            repository.setFontStep(2)
+            assertEquals(2, awaitItem().fontStep)
+
             repository.setFontStep(-5)
             assertEquals(0, awaitItem().fontStep)
 
             repository.setFontStep(99)
-            assertEquals(4, awaitItem().fontStep)
+            assertEquals(9, awaitItem().fontStep)
 
             repository.setFontStep(1)
             assertEquals(1, awaitItem().fontStep)
@@ -334,7 +343,7 @@ class DataStoreSettingsRepositoryTest {
             assertEquals(0, awaitItem().fontStep)
 
             dataStore.edit { prefs -> prefs[SettingsPreferenceKeys.FONT_STEP] = 42 }
-            assertEquals(4, awaitItem().fontStep)
+            assertEquals(9, awaitItem().fontStep)
 
             cancelAndIgnoreRemainingEvents()
         }

@@ -40,23 +40,69 @@ class HiThemeTokensTest {
     val composeRule = createComposeRule()
 
     @Test
-    fun fontSizeSteps_match14To18SpWithDefault16Sp() {
-        val expectedSp = listOf(14f, 15f, 16f, 17f, 18f)
+    fun fontSizeSteps_match14To30SpWithDefault16SpAndCappedMaterialTypography() {
+        val expectedSp = listOf(14f, 15f, 16f, 17f, 18f, 20f, 22f, 24f, 27f, 30f)
         assertEquals(expectedSp, HiFontSizeStep.entries.map { it.baseSp })
         assertEquals(HiFontSizeStep.STEP_3, HiFontSizeStep.DEFAULT)
         assertEquals(16f, HiFontSizeStep.DEFAULT.baseSp, 0.001f)
-        assertEquals(HiFontSizeStep.STEP_1, HiFontSizeStep.fromLevel(1))
-        assertEquals(HiFontSizeStep.STEP_5, HiFontSizeStep.fromLevel(5))
+        HiFontSizeStep.entries.forEachIndexed { idx, step ->
+            assertEquals(idx + 1, step.level)
+            assertEquals(step, HiFontSizeStep.fromLevel(idx + 1))
+        }
+        assertEquals(HiFontSizeStep.DEFAULT, HiFontSizeStep.fromLevel(0))
+        assertEquals(HiFontSizeStep.DEFAULT, HiFontSizeStep.fromLevel(11))
         assertEquals(HiFontSizeStep.DEFAULT, HiFontSizeStep.fromLevel(99))
 
         HiFontSizeStep.entries.forEach { step ->
-            val tokens = hiTypographyTokens(fontSizeStep = step)
-            assertEquals(step.baseSp.sp, tokens.postBody.fontSize)
-            assertEquals(step.baseSp.sp, tokens.threadTitle.fontSize)
-            assertEquals(step.baseSp.sp, tokens.materialTypography.bodyLarge.fontSize)
-            assertEquals(step.baseSp.sp, tokens.materialTypography.titleMedium.fontSize)
-            assertEquals(FontFamily.Default, tokens.postBody.fontFamily)
-            assertEquals(FontFamily.Default, tokens.threadTitle.fontFamily)
+            val chromeDelta = step.deltaSp.coerceIn(-2f, 2f)
+            val cappedBase = 16f + chromeDelta
+            HiLineHeightPreset.entries.forEach { preset ->
+                val tokens = hiTypographyTokens(fontSizeStep = step, lineHeightPreset = preset)
+                val mt = tokens.materialTypography
+
+                // 正文与列表标题随全部 10 档（14–30sp）线性生效
+                assertEquals(step.baseSp.sp, tokens.postBody.fontSize)
+                assertEquals(step.baseSp * preset.multiplier, tokens.postBody.lineHeight.value, 0.01f)
+                assertEquals(step.baseSp.sp, tokens.threadTitle.fontSize)
+                assertEquals(step.baseSp * HI_LIST_TITLE_LINE_HEIGHT_MULTIPLIER, tokens.threadTitle.lineHeight.value, 0.01f)
+                assertEquals(step.baseSp.sp, tokens.threadTitleRead.fontSize)
+                assertEquals(step.baseSp * HI_LIST_TITLE_LINE_HEIGHT_MULTIPLIER, tokens.threadTitleRead.lineHeight.value, 0.01f)
+                assertEquals(FontFamily.Default, tokens.postBody.fontFamily)
+                assertEquals(FontFamily.Default, tokens.threadTitle.fontFamily)
+
+                // MaterialTheme.typography 全系增量严格封顶 ±2sp（0..4 档逐值兼容，5..9 档不再膨胀）
+                assertEquals((24f + chromeDelta).sp, mt.headlineMedium.fontSize)
+                assertEquals((24f + chromeDelta) * 1.3f, mt.headlineMedium.lineHeight.value, 0.01f)
+                assertEquals((20f + chromeDelta).sp, mt.headlineSmall.fontSize)
+                assertEquals((20f + chromeDelta) * 1.35f, mt.headlineSmall.lineHeight.value, 0.01f)
+                assertEquals((18f + chromeDelta).sp, mt.titleLarge.fontSize)
+                assertEquals((18f + chromeDelta) * 1.35f, mt.titleLarge.lineHeight.value, 0.01f)
+                assertEquals(cappedBase.sp, mt.titleMedium.fontSize)
+                assertEquals(cappedBase * HI_LIST_TITLE_LINE_HEIGHT_MULTIPLIER, mt.titleMedium.lineHeight.value, 0.01f)
+                assertEquals((14f + chromeDelta).sp, mt.titleSmall.fontSize)
+                assertEquals((14f + chromeDelta) * 1.4f, mt.titleSmall.lineHeight.value, 0.01f)
+                assertEquals(cappedBase.sp, mt.bodyLarge.fontSize)
+                assertEquals(cappedBase * preset.multiplier, mt.bodyLarge.lineHeight.value, 0.01f)
+                assertEquals((14f + chromeDelta).sp, mt.bodyMedium.fontSize)
+                assertEquals((14f + chromeDelta) * 1.5f, mt.bodyMedium.lineHeight.value, 0.01f)
+                assertEquals((12f + chromeDelta * 0.5f).sp, mt.bodySmall.fontSize)
+                assertEquals((12f + chromeDelta * 0.5f) * 1.4f, mt.bodySmall.lineHeight.value, 0.01f)
+                assertEquals(14.sp, mt.labelLarge.fontSize)
+                assertEquals(12.sp, mt.labelMedium.fontSize)
+                assertEquals(11.sp, mt.labelSmall.fontSize)
+
+                if (step.ordinal <= 4) {
+                    assertEquals(tokens.postBody, mt.bodyLarge)
+                    assertEquals(tokens.threadTitle, mt.titleMedium)
+                } else {
+                    assertEquals(18.sp, mt.bodyLarge.fontSize)
+                    assertEquals(18.sp, mt.titleMedium.fontSize)
+                    assertEquals(20.sp, mt.titleLarge.fontSize)
+                    assertEquals(16.sp, mt.titleSmall.fontSize)
+                    assertEquals(16.sp, mt.bodyMedium.fontSize)
+                    assertEquals(13.sp, mt.bodySmall.fontSize)
+                }
+            }
         }
     }
 

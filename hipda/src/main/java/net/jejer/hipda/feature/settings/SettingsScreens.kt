@@ -26,7 +26,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
@@ -38,6 +40,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import net.jejer.hipda.BuildConfig
 import net.jejer.hipda.R
@@ -597,17 +600,41 @@ private fun ThemeSeedSelectorBlock(selectedSeed: String, isDynamicColorSupported
     }
 }
 
+private val FontSizeDecreaseIcon: ImageVector by lazy {
+    ImageVector.Builder("Settings.FontSizeDecrease", 24.dp, 24.dp, 24f, 24f).apply {
+        path(fill = SolidColor(Color.Black)) {
+            moveTo(18f, 13f); horizontalLineTo(6f)
+            curveToRelative(-0.55f, 0f, -1f, -0.45f, -1f, -1f)
+            reflectiveCurveToRelative(0.45f, -1f, 1f, -1f)
+            horizontalLineToRelative(12f)
+            curveToRelative(0.55f, 0f, 1f, 0.45f, 1f, 1f)
+            reflectiveCurveToRelative(-0.45f, 1f, -1f, 1f); close()
+        }
+    }.build()
+}
+
+internal fun resolveFontStepFromSliderValue(rawValue: Float): Int =
+    rawValue.roundToInt().coerceIn(0, HiFontSizeStep.entries.lastIndex)
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FontSizeSettingBlock(fontStep: Int, lineSpacing: LineSpacing, onSelectStep: (Int) -> Unit) {
     val cs = MaterialTheme.colorScheme
     val stepEnum = remember(fontStep) { HiThemeSettingsAdapter.resolveFontSizeStep(fontStep) }
+    val maxStep = HiFontSizeStep.entries.lastIndex
+    val stepLabel = "${stepEnum.baseSp.toInt()}sp"
     val linePreset = when (lineSpacing) { LineSpacing.COMPACT -> HiLineHeightPreset.COMPACT; LineSpacing.STANDARD -> HiLineHeightPreset.STANDARD; LineSpacing.LOOSE -> HiLineHeightPreset.RELAXED }
     val previewTokens = remember(stepEnum, linePreset) { hiTypographyTokens(stepEnum, linePreset) }
+    val targetValue = stepEnum.ordinal.toFloat()
+    val sliderState = remember(maxStep) { SliderState(value = targetValue, steps = HiFontSizeStep.entries.size - 2, trackRange = 0f..maxStep.toFloat()) }
+    if (sliderState.value != targetValue) sliderState.value = targetValue
 
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.settings_font_size_title), style = MaterialTheme.typography.titleMedium, color = cs.onSurface, modifier = Modifier.weight(1f))
-            Text("${stepEnum.baseSp.toInt()}sp", style = MaterialTheme.typography.labelLarge, color = cs.primary)
+        HiCappedFontScale {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.settings_font_size_title), style = MaterialTheme.typography.titleMedium, color = cs.onSurface, modifier = Modifier.weight(1f))
+                Text(stepLabel, style = MaterialTheme.typography.labelLarge, color = cs.primary)
+            }
         }
         Surface(Modifier.fillMaxWidth(), shape = HiShapeTokens.Medium, color = cs.surfaceContainerLow) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -615,7 +642,45 @@ private fun FontSizeSettingBlock(fontStep: Int, lineSpacing: LineSpacing, onSele
                 Text(stringResource(R.string.settings_font_preview_body), style = previewTokens.postBody, color = cs.onSurfaceVariant)
             }
         }
-        HiSegmentedControl(HiFontSizeStep.entries.map { it.baseSp.toInt().toString() }, stepEnum.ordinal, onSelect = onSelectStep)
+        HiCappedFontScale {
+            val stepButtonColors = IconButtonDefaults.iconButtonColors(
+                contentColor = cs.onSurface,
+                disabledContentColor = cs.onSurface.copy(alpha = 0.38f),
+            )
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                val decInt = remember { MutableInteractionSource() }
+                IconButton(
+                    onClick = { onSelectStep((stepEnum.ordinal - 1).coerceAtLeast(0)) },
+                    enabled = stepEnum.ordinal > 0,
+                    colors = stepButtonColors,
+                    interactionSource = decInt,
+                    modifier = Modifier.size(48.dp).hiPressScale(decInt),
+                ) { Icon(FontSizeDecreaseIcon, stringResource(R.string.settings_font_size_decrease)) }
+                val sliderInteraction = remember { MutableInteractionSource() }
+                // 标准 Box 解除 Row.weight(1f) 紧最小宽约束，并为 M3 Slider 10dp 水平无障碍聚焦外扩留白
+                Box(Modifier.weight(1f).heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
+                    Slider(
+                        state = sliderState,
+                        onValueChange = { onSelectStep(resolveFontStepFromSliderValue(it)) },
+                        interactionSource = sliderInteraction,
+                        thumb = {
+                            Box(Modifier.height(48.dp), contentAlignment = Alignment.Center) {
+                                SliderDefaults.Thumb(interactionSource = sliderInteraction)
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp).heightIn(min = 48.dp).semantics { stateDescription = stepLabel },
+                    )
+                }
+                val incInt = remember { MutableInteractionSource() }
+                IconButton(
+                    onClick = { onSelectStep((stepEnum.ordinal + 1).coerceAtMost(maxStep)) },
+                    enabled = stepEnum.ordinal < maxStep,
+                    colors = stepButtonColors,
+                    interactionSource = incInt,
+                    modifier = Modifier.size(48.dp).hiPressScale(incInt),
+                ) { Icon(Icons.Rounded.Add, stringResource(R.string.settings_font_size_increase)) }
+            }
+        }
     }
 }
 

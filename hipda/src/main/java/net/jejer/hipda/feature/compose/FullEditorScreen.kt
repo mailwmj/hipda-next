@@ -473,7 +473,7 @@ private fun EditPostMetaSection(typeOptions: Map<String, String>, hasSelectableC
 private fun EditorSubjectField(subject: String, syncVersion: Long, validationError: FullEditorValidationError?, onSubjectChanged: (String) -> Unit, onInputPress: () -> Unit = {}, focusRequestVersion: Long = 0L, consumedFocusVersionState: MutableLongState? = null, isLoggedIn: Boolean = false, shouldFocus: Boolean = false, onShowKeyboard: () -> Unit = {}, focusTracker: EditorFocusTracker? = null, pendingFocusRestore: PendingFocusRestore? = null, keyboardOptions: KeyboardOptions = KeyboardOptions.Default, inModal: Boolean = false) {
     val cs = MaterialTheme.colorScheme
     val subjectHint = stringResource(R.string.compose_field_subject_hint)
-    val subjectStyle = MaterialTheme.typography.titleMedium.copy(color = cs.onSurface)
+    val subjectStyle = HiTheme.typography.threadTitle.copy(color = cs.onSurface)
     var focused by remember { mutableStateOf(false) }
     val subjectFieldState = rememberSyncedTextFieldState(
         text = subject,

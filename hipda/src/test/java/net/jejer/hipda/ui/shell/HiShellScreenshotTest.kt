@@ -260,6 +260,30 @@ class HiShellScreenshotTest {
         windowBadge = "840×900 · 5档×1.3",
     )
 
+    @Test
+    @Config(qualifiers = QUALIFIER_PHONE_411_891, fontScale = 1.3f)
+    fun shell_w411_h891_step10_font130_light() = captureShell(
+        name = "shell_w411_h891_step10_font130_light",
+        themeMode = HiThemeMode.LIGHT,
+        fontSizeStep = HiFontSizeStep.STEP_10,
+        expectedModeTag = HiShellTestTags.BottomPill,
+        expectedGlassCount = 1,
+        expectedOuterFontScale = 1.3f,
+        windowBadge = "411×891 · 10档×1.3",
+    )
+
+    @Test
+    @Config(qualifiers = QUALIFIER_EXPANDED_840_900, fontScale = 1.3f)
+    fun shell_w840_h900_step10_font130_light() = captureShell(
+        name = "shell_w840_h900_step10_font130_light",
+        themeMode = HiThemeMode.LIGHT,
+        fontSizeStep = HiFontSizeStep.STEP_10,
+        expectedModeTag = HiShellTestTags.NavigationSidebar,
+        expectedGlassCount = 0,
+        expectedOuterFontScale = 1.3f,
+        windowBadge = "840×900 · 10档×1.3",
+    )
+
     private fun captureShell(
         name: String,
         themeMode: HiThemeMode,
