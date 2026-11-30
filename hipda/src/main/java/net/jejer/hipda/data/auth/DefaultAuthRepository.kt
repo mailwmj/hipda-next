@@ -263,12 +263,10 @@ class DefaultAuthRepository internal constructor(
             securityAnswer
         }
 
-        val configSecrets = collectRuntimeSecrets(passwordOrMd5, passwordMd5, normalizedAnswer)
-
         return operationMutex.withLock {
             runExplicitOperation { opGeneration ->
                 val forumServer = readForumServerOrNull()
-                    ?: return@runExplicitOperation recordInvalidServerFailure(trimmedUsername, configSecrets)
+                    ?: return@runExplicitOperation recordInvalidServerFailure()
 
                 // S1: Clear existing forum auth cookies (store + WebView) before interactive login
                 // so a stale session for the same username cannot bypass password verification.
@@ -300,7 +298,7 @@ class DefaultAuthRepository internal constructor(
                             val session = raw.session
                             val resolvedUid = session?.uid?.takeIf { it.isNotBlank() }
                             if (resolvedUid == null) {
-                                failureLog = LoginFailureLogEntry(LoginFailureLogStages.VERIFY, LoginFailureLogReasons.SESSION_NOT_CONFIRMED, username = trimmedUsername, knownSecrets = configSecrets)
+                                failureLog = LoginFailureLogEntry(LoginFailureLogStages.VERIFY, LoginFailureLogReasons.SESSION_NOT_CONFIRMED)
                                 return@withLoginCookieCleanup LoginResult.Failure("登录成功但无法确认账号信息", LoginFailureReason.SessionNotConfirmed)
                             }
                             val canonicalUsername = session.username?.takeIf { it.isNotBlank() } ?: trimmedUsername
@@ -347,10 +345,7 @@ class DefaultAuthRepository internal constructor(
 
             runExplicitOperation { opGeneration ->
                 val forumServer = readForumServerOrNull()
-                    ?: return@runExplicitOperation recordInvalidServerFailure(
-                        targetAccount.username,
-                        collectRuntimeSecrets(null, targetAccount.passwordMd5, targetAccount.securityAnswer),
-                    )
+                    ?: return@runExplicitOperation recordInvalidServerFailure()
 
                 // Clear prior session cookies in both SiteCookieStore and WebView CookieManager
                 // (preserving cf_clearance) before switching accounts.
@@ -385,7 +380,7 @@ class DefaultAuthRepository internal constructor(
                         }
 
                         is RawLoginOutcome.InvalidCredentials -> {
-                            markSwitchFallback(initialSnapshot.activeAccount, raw.message)
+                            markSwitchFallback(initialSnapshot.activeAccount, raw.message.ifBlank { null })
                             LoginResult.InvalidCredentials(raw.message, raw.remainingAttempts)
                         }
 
@@ -395,12 +390,12 @@ class DefaultAuthRepository internal constructor(
                         }
 
                         is RawLoginOutcome.NetworkFailure -> {
-                            markSwitchFallback(initialSnapshot.activeAccount, raw.message)
+                            markSwitchFallback(initialSnapshot.activeAccount, raw.message.ifBlank { null })
                             LoginResult.NetworkError(raw.message, raw.cause)
                         }
 
                         is RawLoginOutcome.ServerFailure -> {
-                            markSwitchFallback(initialSnapshot.activeAccount, raw.message)
+                            markSwitchFallback(initialSnapshot.activeAccount, raw.message.ifBlank { null })
                             LoginResult.Failure(raw.message, raw.reason)
                         }
                     }
@@ -685,7 +680,7 @@ class DefaultAuthRepository internal constructor(
         }
     }
 
-    private fun markSwitchFallback(previousActive: SavedAccount?, reason: String) {
+    private fun markSwitchFallback(previousActive: SavedAccount?, reason: String?) {
         synchronized(stateLock) {
             runtimeOverlay = if (previousActive != null) {
                 RuntimeOverlay.SessionExpired(previousActive.uid, reason)
@@ -881,6 +876,7 @@ class DefaultAuthRepository internal constructor(
         val statusCode: Int,
         val contentType: String?,
         val body: String,
+        val cookieSecrets: List<String> = emptyList(),
     )
 
     private suspend fun executeLoginProtocol(
@@ -896,13 +892,15 @@ class DefaultAuthRepository internal constructor(
         cookieWriteGuard: AuthCookieWriteGuard,
         rawPassword: String? = null,
     ): RawLoginOutcome {
-        val runtimeSecrets = collectRuntimeSecrets(rawPassword, passwordMd5, securityAnswer)
+        var secrets = listOfNotNull(
+            rawPassword?.takeIf { it.isNotBlank() },
+            passwordMd5.takeIf { it.isNotBlank() },
+            securityAnswer.takeIf { it.isNotBlank() },
+        )
         var currentStage = LoginFailureLogStages.FORM
-        var currentLogSecrets = runtimeSecrets
         fun logEntry(reason: String, http: Int? = null, site: String? = null) =
-            LoginFailureLogEntry(currentStage, reason, http, site, username, currentLogSecrets)
+            LoginFailureLogEntry(currentStage, reason, http, site?.ifEmpty { null })
         return try {
-            val baseSecrets = if (BuildConfig.DEBUG) listOfNotNull(username.takeIf { it.isNotBlank() }) + runtimeSecrets else emptyList()
             val loginPageUrl = buildForumUrl(forumServer, LOGIN_PAGE_PATH)
             val formhashOrSession = fetchLoginForm(
                 gateway = gateway,
@@ -912,12 +910,14 @@ class DefaultAuthRepository internal constructor(
                 expectedUid = expectedUid,
                 priority = priority,
                 cookieWriteGuard = cookieWriteGuard,
-                knownSecrets = baseSecrets,
-                logSecrets = runtimeSecrets,
+                secrets = secrets,
             )
 
             val formhash = when (formhashOrSession) {
-                is FormFetchStep.Ready -> formhashOrSession.formhash
+                is FormFetchStep.Ready -> {
+                    secrets = formhashOrSession.secrets
+                    formhashOrSession.formhash
+                }
                 is FormFetchStep.AlreadyLoggedIn -> {
                     return RawLoginOutcome.LoggedIn(
                         session = formhashOrSession.session,
@@ -929,8 +929,6 @@ class DefaultAuthRepository internal constructor(
             }
 
             currentStage = LoginFailureLogStages.SUBMIT
-            currentLogSecrets = runtimeSecrets + formhash
-            val submitSecrets = if (BuildConfig.DEBUG) baseSecrets + formhash else emptyList()
             val submitUrl = buildForumUrl(forumServer, LOGIN_SUBMIT_PATH)
             val refererUrl = buildForumUrl(forumServer, INDEX_PATH).toString()
             val formFields = listOf(
@@ -949,7 +947,8 @@ class DefaultAuthRepository internal constructor(
                 .post(gbkFormBody(formFields))
                 .build()
 
-            val submitResp = executeDecodedForLogin(gateway, postRequest, priority, LoginFailureLogStages.SUBMIT, submitSecrets)
+            val submitResp = executeDecodedForLogin(gateway, postRequest, priority, LoginFailureLogStages.SUBMIT, secrets, username)
+            secrets = secrets + submitResp.cookieSecrets
             when (val parsedSubmit = LoginParser.parseLoginSubmitResponse(submitResp.body)) {
                 is LoginSubmitResult.Success -> {
                     if (!requireSessionVerification) {
@@ -965,14 +964,14 @@ class DefaultAuthRepository internal constructor(
                                 .tag(AuthCookieWriteGuard::class.java, cookieWriteGuard)
                                 .get()
                                 .build()
-                            val verifyResp = executeDecodedForLogin(gateway, verifyRequest, priority, LoginFailureLogStages.VERIFY, submitSecrets)
+                            val verifyResp = executeDecodedForLogin(gateway, verifyRequest, priority, LoginFailureLogStages.VERIFY, secrets, username)
                             lastVerifyStatus = verifyResp.statusCode
                             val session = DiscuzCommonParser.parsePageMeta(verifyResp.body).session
                             if (session.isLoggedIn && !session.uid.isNullOrBlank()) {
                                 confirmedSession = session
                                 break
                             }
-                            logLoginDiagnostic(LoginFailureLogStages.VERIFY, verifyResp, submitSecrets)
+                            logLoginDiagnostic(LoginFailureLogStages.VERIFY, verifyResp, secrets, username)
                             if (attempt >= MAX_VERIFY_ATTEMPTS || !hasAuthCookiesForUrl(verifyUrl)) break
                         }
                         if (confirmedSession != null) {
@@ -984,13 +983,15 @@ class DefaultAuthRepository internal constructor(
                 }
 
                 is LoginSubmitResult.Failed -> {
-                    logLoginDiagnostic(LoginFailureLogStages.SUBMIT, submitResp, submitSecrets)
-                    RawLoginOutcome.InvalidCredentials(parsedSubmit.message, parsedSubmit.remainingAttempts, logEntry(LoginFailureLogReasons.INVALID_CREDENTIALS, submitResp.statusCode, parsedSubmit.message))
+                    logLoginDiagnostic(LoginFailureLogStages.SUBMIT, submitResp, secrets, username)
+                    val safeSite = sanitizeLoginSiteText(parsedSubmit.message, secrets, username)
+                    RawLoginOutcome.InvalidCredentials(safeSite, parsedSubmit.remainingAttempts, logEntry(LoginFailureLogReasons.INVALID_CREDENTIALS, submitResp.statusCode, safeSite))
                 }
 
                 is LoginSubmitResult.UnknownError -> {
-                    logLoginDiagnostic(LoginFailureLogStages.SUBMIT, submitResp, submitSecrets)
-                    RawLoginOutcome.ServerFailure(parsedSubmit.rawSnippet, LoginFailureReason.UnrecognizedSubmitResponse, logEntry(LoginFailureLogReasons.UNRECOGNIZED_SUBMIT_RESPONSE, submitResp.statusCode, parsedSubmit.rawSnippet.ifEmpty { null }))
+                    logLoginDiagnostic(LoginFailureLogStages.SUBMIT, submitResp, secrets, username)
+                    val safeSite = sanitizeLoginSiteText(parsedSubmit.rawSnippet, secrets, username)
+                    RawLoginOutcome.ServerFailure(safeSite, LoginFailureReason.UnrecognizedSubmitResponse, logEntry(LoginFailureLogReasons.UNRECOGNIZED_SUBMIT_RESPONSE, submitResp.statusCode, safeSite))
                 }
             }
         } catch (e: CancellationException) {
@@ -1009,7 +1010,7 @@ class DefaultAuthRepository internal constructor(
     }
 
     private sealed interface FormFetchStep {
-        data class Ready(val formhash: String) : FormFetchStep
+        data class Ready(val formhash: String, val secrets: List<String>) : FormFetchStep
         data class AlreadyLoggedIn(val session: DiscuzSessionInfo) : FormFetchStep
         data class Failed(val outcome: RawLoginOutcome) : FormFetchStep
     }
@@ -1022,8 +1023,7 @@ class DefaultAuthRepository internal constructor(
         expectedUid: String?,
         priority: AccessPriority,
         cookieWriteGuard: AuthCookieWriteGuard,
-        knownSecrets: List<String>,
-        logSecrets: List<String>,
+        secrets: List<String>,
     ): FormFetchStep {
         var clearedStaleSession = false
         while (true) {
@@ -1032,19 +1032,21 @@ class DefaultAuthRepository internal constructor(
                 .tag(AuthCookieWriteGuard::class.java, cookieWriteGuard)
                 .get()
                 .build()
-            val formResp = executeDecodedForLogin(gateway, request, priority, LoginFailureLogStages.FORM, knownSecrets)
+            val formResp = executeDecodedForLogin(gateway, request, priority, LoginFailureLogStages.FORM, secrets, expectedUsername)
+            val pageSecrets = secrets + formResp.cookieSecrets + extractPageFormhashes(formResp.body)
             fun formFail(msg: String, reason: LoginFailureReason, logReason: String, site: String? = null) = FormFetchStep.Failed(
-                RawLoginOutcome.ServerFailure(msg, reason, LoginFailureLogEntry(LoginFailureLogStages.FORM, logReason, formResp.statusCode, site, expectedUsername, logSecrets)),
+                RawLoginOutcome.ServerFailure(msg, reason, LoginFailureLogEntry(LoginFailureLogStages.FORM, logReason, formResp.statusCode, site?.ifEmpty { null })),
             )
             when (val parsed = LoginParser.parseLoginPage(formResp.body)) {
-                is LoginFormParseResult.Ready -> return FormFetchStep.Ready(parsed.formhash)
+                is LoginFormParseResult.Ready -> return FormFetchStep.Ready(parsed.formhash, pageSecrets + parsed.formhash)
                 is LoginFormParseResult.SiteAlert -> {
-                    logLoginDiagnostic(LoginFailureLogStages.FORM, formResp, knownSecrets)
-                    return formFail(parsed.message, LoginFailureReason.SiteMessage, LoginFailureLogReasons.SITE_MESSAGE, parsed.message)
+                    logLoginDiagnostic(LoginFailureLogStages.FORM, formResp, pageSecrets, expectedUsername)
+                    val safeSite = sanitizeLoginSiteText(parsed.message, pageSecrets, expectedUsername)
+                    return formFail(safeSite, LoginFailureReason.SiteMessage, LoginFailureLogReasons.SITE_MESSAGE, safeSite)
                 }
 
                 is LoginFormParseResult.FormUnavailable -> {
-                    logLoginDiagnostic(LoginFailureLogStages.FORM, formResp, knownSecrets)
+                    logLoginDiagnostic(LoginFailureLogStages.FORM, formResp, pageSecrets, expectedUsername)
                     return formFail(parsed.message, LoginFailureReason.Other, LoginFailureLogReasons.FORM_UNAVAILABLE)
                 }
 
@@ -1060,7 +1062,7 @@ class DefaultAuthRepository internal constructor(
                         return FormFetchStep.AlreadyLoggedIn(session)
                     }
                     if (clearedStaleSession) {
-                        logLoginDiagnostic(LoginFailureLogStages.FORM, formResp, knownSecrets)
+                        logLoginDiagnostic(LoginFailureLogStages.FORM, formResp, pageSecrets, expectedUsername)
                         return formFail("已有冲突会话，无法获取登录表单", LoginFailureReason.Other, LoginFailureLogReasons.CONFLICTING_SESSION)
                     }
                     clearedStaleSession = true
@@ -1070,11 +1072,8 @@ class DefaultAuthRepository internal constructor(
         }
     }
 
-    private fun collectRuntimeSecrets(rawPassword: String?, passwordMd5: String, securityAnswer: String): List<String> =
-        listOfNotNull(rawPassword?.takeIf { it.isNotBlank() }, passwordMd5.takeIf { it.isNotBlank() }, securityAnswer.takeIf { it.isNotBlank() })
-
-    private suspend fun recordInvalidServerFailure(username: String, secrets: List<String>): LoginResult.Failure {
-        loginErrorLogWriter.recordFailure(LoginFailureLogEntry(LoginFailureLogStages.CONFIG, LoginFailureLogReasons.INVALID_SERVER_ADDRESS, username = username, knownSecrets = secrets))
+    private suspend fun recordInvalidServerFailure(): LoginResult.Failure {
+        loginErrorLogWriter.recordFailure(LoginFailureLogEntry(LoginFailureLogStages.CONFIG, LoginFailureLogReasons.INVALID_SERVER_ADDRESS))
         return LoginResult.Failure("论坛服务器地址无效", LoginFailureReason.InvalidServerAddress)
     }
 
@@ -1083,7 +1082,8 @@ class DefaultAuthRepository internal constructor(
         request: Request,
         priority: AccessPriority,
         stage: String,
-        knownSecrets: List<String>,
+        secrets: List<String>,
+        username: String,
     ): DecodedLoginResponse {
         gateway.execute(request = request, priority = priority).use { response ->
             val contentType = response.header("Content-Type") ?: response.body.contentType()?.toString()
@@ -1091,13 +1091,56 @@ class DefaultAuthRepository internal constructor(
                 if (BuildConfig.DEBUG) {
                     val previewBytes = runCatching { response.peekBody(HTTP_ERROR_PREVIEW_BYTES).bytes() }.getOrElse { ByteArray(0) }
                     val previewBody = runCatching { decodeBody(previewBytes, contentType) }.getOrDefault("")
-                    LoginDiagnosticLogger.logWarning(stage, response.code, contentType, previewBody, knownSecrets)
+                    LoginDiagnosticLogger.logWarning(stage, response.code, contentType, previewBody, secrets + username)
                 }
                 throw ForumHttpException(response.code, response.request.url.toString())
             }
-            return DecodedLoginResponse(response.code, contentType, decodeBody(response.body.bytes(), contentType))
+            return DecodedLoginResponse(
+                statusCode = response.code,
+                contentType = contentType,
+                body = decodeBody(response.body.bytes(), contentType),
+                cookieSecrets = collectSensitiveCookieValues(response),
+            )
         }
     }
+
+    private fun collectSensitiveCookieValues(response: okhttp3.Response): List<String> {
+        val values = LinkedHashSet<String>()
+        fun addIfSensitive(name: String, value: String) {
+            if (SENSITIVE_COOKIE_NAME_REGEX.matches(name.trim()) &&
+                value.isNotBlank() &&
+                !value.equals("deleted", ignoreCase = true)
+            ) {
+                values.add(value)
+            }
+        }
+        val url = response.request.url
+        for (header in response.headers("Set-Cookie")) {
+            val parsed = Cookie.parse(url, header)
+            val name = parsed?.name ?: header.substringBefore('=', "")
+            val value = parsed?.value ?: header.substringAfter('=', "").substringBefore(';').trim()
+            addIfSensitive(name, value)
+        }
+        for (header in response.request.headers("Cookie")) {
+            for (pair in header.split(';')) {
+                val eq = pair.indexOf('=')
+                if (eq > 0) addIfSensitive(pair.substring(0, eq), pair.substring(eq + 1).trim())
+            }
+        }
+        val host = url.host.lowercase(Locale.ROOT)
+        synchronized(cookieWriteLock) {
+            for (cookie in siteCookieStore.snapshot()) {
+                if (cookie.matchesHost(host)) addIfSensitive(cookie.name, cookie.value)
+            }
+        }
+        return values.toList()
+    }
+
+    private fun extractPageFormhashes(body: String): List<String> =
+        PAGE_FORMHASH_REGEX.findAll(body)
+            .mapNotNull { it.groupValues[1].ifBlank { it.groupValues[2] }.trim().takeIf(String::isNotEmpty) }
+            .distinct()
+            .toList()
 
     private suspend fun commitLoggedInAccount(
         account: SavedAccount,
@@ -1134,8 +1177,8 @@ class DefaultAuthRepository internal constructor(
         }
     }
 
-    private fun logLoginDiagnostic(stage: String, resp: DecodedLoginResponse, secrets: List<String>) {
-        if (BuildConfig.DEBUG) LoginDiagnosticLogger.logWarning(stage, resp.statusCode, resp.contentType, resp.body, secrets)
+    private fun logLoginDiagnostic(stage: String, resp: DecodedLoginResponse, secrets: List<String>, username: String) {
+        if (BuildConfig.DEBUG) LoginDiagnosticLogger.logWarning(stage, resp.statusCode, resp.contentType, resp.body, secrets + username)
     }
 
     private fun hasAuthCookiesForUrl(url: HttpUrl): Boolean =
@@ -1439,5 +1482,10 @@ class DefaultAuthRepository internal constructor(
         private const val COOKIE_CF_BM = "__cf_bm"
         private const val EPOCH_HTTP_DATE = "Thu, 01 Jan 1970 00:00:00 GMT"
         private val LEGACY_AUTH_COOKIE_PATHS: List<String> = listOf("/", "/forum", "/forum/")
+        private val SENSITIVE_COOKIE_NAME_REGEX =
+            Regex("""(?i)^(?:cf_clearance|__cf_bm|cf_chl_[a-z0-9_]*|phpsessid|.*(?:auth|sid|sess|token).*)$""")
+        private val PAGE_FORMHASH_REGEX = Regex(
+            """(?i)(?:\b(?:m_)?formhash\s*[:=]\s*['"]?([a-z0-9_-]{4,64})['"]?|<input\b[^>]*\b(?:name|id)\s*=\s*['"]?(?:m_)?formhash['"]?[^>]*\bvalue\s*=\s*['"]?([a-z0-9_-]{4,64})['"]?)""",
+        )
     }
 }

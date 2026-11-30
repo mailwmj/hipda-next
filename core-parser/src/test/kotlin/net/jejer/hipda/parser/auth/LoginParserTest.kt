@@ -358,10 +358,10 @@ class LoginParserTest {
         assertFalse(parsedHtml.rawSnippet.contains("返回首页"))
         assertFalse(parsedHtml.rawSnippet.contains("<"))
 
-        val longText = "站点提示".repeat(50)
+        val longText = "站点提示".repeat(50) + " TAIL_SECRET_AFTER_120"
         val longXml = """<?xml version="1.0" encoding="gbk"?><root><![CDATA[<p>$longText</p><script>bad()</script>]]></root>"""
         val parsedLong = LoginParser.parseLoginSubmitResponse(longXml) as LoginSubmitResult.UnknownError
-        assertEquals(120, parsedLong.rawSnippet.length)
+        assertEquals(longText, parsedLong.rawSnippet)
         assertFalse(parsedLong.rawSnippet.contains("<"))
         assertFalse(parsedLong.rawSnippet.contains("bad()"))
     }

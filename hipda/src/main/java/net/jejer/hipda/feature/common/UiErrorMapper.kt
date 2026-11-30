@@ -95,19 +95,19 @@ object UiErrorMapper {
     private fun normalizeLoginSiteSummary(raw: String, stripLoginFailPrefix: Boolean = false): String {
         var s = WHITESPACE_REGEX.replace(raw, " ").trim()
         if (stripLoginFailPrefix) {
-            s = if (s.trimEnd('。', '.', '！', '!', ' ') == "登录失败") "" else LOGIN_FAIL_PREFIX_REGEX.replaceFirst(s, "").trim()
+            s = LOGIN_FAIL_PREFIX_REGEX.replaceFirst(s, "").trim()
         }
         return s.trimEnd('。', '.', '！', '!', ' ')
             .replace(FULLWIDTH_EXCLAMATION_REGEX, "，")
             .replace(HALFWIDTH_EXCLAMATION_REGEX, ",")
             .take(MAX_LOGIN_SITE_SUMMARY_CHARS)
-            .trimEnd('。', '.', '！', '!', ' ')
+            .trimEnd('。', '.', '，', ',', ' ')
     }
 
     private const val MAX_LOGIN_SITE_SUMMARY_CHARS = 120
     private val WHITESPACE_REGEX = Regex("""\s+""")
-    private val LOGIN_FAIL_PREFIX_REGEX = Regex("""^登录失败[\s:：,，、—-]+""")
-    private val FULLWIDTH_EXCLAMATION_REGEX = Regex("""！+""")
+    private val LOGIN_FAIL_PREFIX_REGEX = Regex("""^登录失败(?:[\s:：,，、—-]+|(?=[。\.！!]*$))""")
+    private val FULLWIDTH_EXCLAMATION_REGEX = Regex("""！+\s*""")
     private val HALFWIDTH_EXCLAMATION_REGEX = Regex("""!+""")
     private val PERMISSION_KEYWORDS = listOf("无权", "权限", "不允许访问", "等级不够")
     private val NOT_FOUND_KEYWORDS = listOf("不存在", "已被删除", "已删除", "找不到")

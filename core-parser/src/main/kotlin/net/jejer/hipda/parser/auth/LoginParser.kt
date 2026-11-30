@@ -16,8 +16,6 @@ object LoginParser {
     private const val ATTEMPTS_SUFFIX = "次"
     private const val DEFAULT_FORMHASH_ERROR = "无法获取登录凭据"
     private const val DEFAULT_LOGIN_FAIL_MESSAGE = "登录失败,请检查账户信息"
-    private const val MAX_FAIL_MESSAGE_LENGTH = 200
-    private const val MAX_UNKNOWN_SNIPPET_LENGTH = 120
 
     private val REMAINING_ATTEMPTS_REGEX = Regex("""(\d+)\s*次""")
     private val WHITESPACE_REGEX = Regex("""\s+""")
@@ -42,9 +40,10 @@ object LoginParser {
             return LoginFormParseResult.Ready(formhash)
         }
 
-        val alertMessage = extractAlertText(doc, "div.alert_info") ?: extractAlertText(doc, "div.alert_error")
+        val alertMessage = extractAlertTexts(doc, "div.alert_info").firstOrNull()
+            ?: extractAlertTexts(doc, "div.alert_error").firstOrNull()
         if (alertMessage != null) {
-            return LoginFormParseResult.SiteAlert(alertMessage)
+            return LoginFormParseResult.SiteAlert(DiscuzTextDecoder.decodeDoubleEscapedEntities(alertMessage))
         }
 
         return LoginFormParseResult.FormUnavailable(DEFAULT_FORMHASH_ERROR)
@@ -96,7 +95,7 @@ object LoginParser {
             val tail = WHITESPACE_REGEX.replace(
                 DiscuzTextDecoder.decodeDoubleEscapedEntities(source.substring(failIndex)),
                 " ",
-            ).trim().take(MAX_FAIL_MESSAGE_LENGTH)
+            ).trim()
             val afterMarker = tail.removePrefix(LOGIN_FAIL_MARKER)
                 .trimStart(' ', ',', '，', ':', '：', '、', '.', '。', '!', '！', '-', '—')
             if (afterMarker.isNotEmpty() && !tail.contains('<') && !tail.contains('>')) {
@@ -109,17 +108,13 @@ object LoginParser {
         )
     }
 
-    private fun extractAlertText(doc: Document, selector: String): String? =
-        doc.select(selector).firstNotNullOfOrNull { element ->
-            val cloned = element.clone()
-            cloned.select("a, script, style").remove()
-            DiscuzTextDecoder.decodeDoubleEscapedEntities(cloned.text()).trim().ifEmpty { null }
+    private fun extractAlertTexts(doc: Document, selector: String): List<String> =
+        doc.select(selector).mapNotNull { el ->
+            el.clone().apply { select("a, script, style").remove() }.text().trim().ifEmpty { null }
         }
 
-    private fun cleanUnknownSnippet(visibleText: String): String {
-        val decoded = DiscuzTextDecoder.decodeDoubleEscapedEntities(visibleText)
-        return WHITESPACE_REGEX.replace(decoded, " ").trim().take(MAX_UNKNOWN_SNIPPET_LENGTH)
-    }
+    private fun cleanUnknownSnippet(visibleText: String): String =
+        WHITESPACE_REGEX.replace(DiscuzTextDecoder.decodeDoubleEscapedEntities(visibleText), " ").trim()
 
     private fun stripCommentsOutsideCdata(raw: String): String =
         CDATA_OR_COMMENT_REGEX.replace(raw) { match ->
@@ -136,12 +131,7 @@ object LoginParser {
         } else {
             val htmlDoc = Jsoup.parse(xml)
             htmlDoc.select("script, style").remove()
-            val alertTexts = htmlDoc.select("div.alert_right, div.alert_info, div.alert_error")
-                .mapNotNull { el ->
-                    val cloned = el.clone()
-                    cloned.select("a, script, style").remove()
-                    cloned.text().trim().ifEmpty { null }
-                }
+            val alertTexts = extractAlertTexts(htmlDoc, "div.alert_right, div.alert_info, div.alert_error")
             val alertText = alertTexts.firstOrNull {
                 it.contains(LOGIN_SUCCESS_MARKER) || it.contains(LOGIN_FAIL_MARKER)
             } ?: alertTexts.firstOrNull()

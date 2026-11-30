@@ -14,6 +14,7 @@ import net.jejer.hipda.data.auth.FileLoginErrorLogWriter
 import net.jejer.hipda.data.auth.LoginFailureLogEntry
 import net.jejer.hipda.data.auth.LoginFailureLogReasons
 import net.jejer.hipda.data.auth.LoginFailureLogStages
+import net.jejer.hipda.data.auth.sanitizeLoginSiteText
 import net.jejer.hipda.ui.CrashLogExceptionHandler
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -227,9 +228,11 @@ class SettingsValidatorsAndSupportTest {
                     stage = LoginFailureLogStages.SUBMIT,
                     reason = LoginFailureLogReasons.INVALID_CREDENTIALS,
                     httpStatus = 200,
-                    siteMessage = "登录失败，用户 $secretUser 安全提问回答 $secretAnswer 错误",
-                    username = secretUser,
-                    knownSecrets = listOf(secretAnswer),
+                    siteMessage = sanitizeLoginSiteText(
+                        raw = "登录失败，用户 $secretUser 安全提问回答 $secretAnswer 错误",
+                        knownSecrets = listOf(secretAnswer),
+                        username = secretUser,
+                    ),
                 ),
             )
 
