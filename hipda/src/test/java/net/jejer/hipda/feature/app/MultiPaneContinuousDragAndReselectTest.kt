@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
@@ -107,9 +108,11 @@ import net.jejer.hipda.feature.common.ForumListSource
 import net.jejer.hipda.feature.common.ForumReselectCommand
 import net.jejer.hipda.feature.common.ThreadNavArgs
 import net.jejer.hipda.feature.forum.ForumViewModel
+import net.jejer.hipda.feature.forum.ThreadListRow
 import net.jejer.hipda.feature.routing.DeepLinkTarget
 import net.jejer.hipda.feature.threaddetail.ThreadDetailViewModel
 import net.jejer.hipda.parser.threadlist.ThreadSummary
+import net.jejer.hipda.ui.designsystem.HiFontSizeStep
 import net.jejer.hipda.ui.designsystem.HiTheme
 import net.jejer.hipda.ui.designsystem.glass.GlassEnvironmentState
 import net.jejer.hipda.ui.designsystem.glass.ProvideGlassEnvironment
@@ -495,7 +498,7 @@ class MultiPaneContinuousDragAndReselectTest {
     @Test
     @Config(qualifiers = "w749dp-h559dp-xhdpi")
     fun continuousDrag_midAnimationLeaveAndDispose_preservesDataStoreConsistency_andNoSingleFrameLagOnEmptyFallback() {
-        val file = File.createTempFile("m2_mid_anim_dispose_", ".preferences_pb")
+        val file = File(tempFolder.newFolder(), "m2_mid_anim_dispose.preferences_pb")
         val dsScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         try {
             val ds = PreferenceDataStoreFactory.create(scope = dsScope) { file }
@@ -761,6 +764,91 @@ class MultiPaneContinuousDragAndReselectTest {
             "回复数与时间不得重叠：replyRight=${replyNode.boundsInRoot.right}, timeLeft=${timeNode.boundsInRoot.left}",
             replyNode.boundsInRoot.right <= timeNode.boundsInRoot.left + 0.5f,
         )
+    }
+
+    /**
+     * 闭合 V-M2 probe4b：220dp 与 340dp 中栏 × STEP_10 (30sp) × fontScale 1.3 下，
+     * 面对置顶 + 投票 + 分类 + 长中文作者 + 三位数回复（999）+ 跨年日期（2025-12-31），
+     * 作者名任何情况下均真实可见（visibleEnd > 0、有有效可见字符框）且元信息行零重叠、零溢出。
+     */
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun crossCardU23_220dpAnd340dp_30spStep10_fontScale1_3_crossYearDateAndThreeDigitReply_authorAlwaysVisible() {
+        val stressItem = ThreadListItem(
+            summary = ThreadSummary(
+                tid = "9901",
+                title = "置顶投票超长标题测试：折叠屏窄中栏大字号与系统放大叠加排版校验",
+                titleColor = null,
+                typeName = "讨论",
+                isSticky = true,
+                isNew = false,
+                isPoll = true,
+                author = "超长作者用户名测试",
+                authorId = "8888",
+                avatarUrl = null,
+                timeCreate = "2025-12-31",
+                timeUpdate = "2025-12-31",
+                lastPostAuthor = "回复者",
+                replyCountText = "999",
+                viewCountText = "12345",
+                withPic = false,
+                maxPage = 5,
+            ),
+            isVisited = false,
+        )
+        val widthDp = mutableStateOf(220.dp)
+        composeRule.setContent {
+            val base = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(base.density, fontScale = 1.3f)) {
+                HiTheme(fontSizeStep = HiFontSizeStep.STEP_10) {
+                    Box(Modifier.size(width = widthDp.value, height = 240.dp)) {
+                        ThreadListRow(
+                            item = stressItem,
+                            rowIndex = 0,
+                            selected = false,
+                            compactLayout = widthDp.value < 300.dp,
+                            onClick = {},
+                        )
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        fun textLayoutOf(text: String): Pair<androidx.compose.ui.semantics.SemanticsNode, TextLayoutResult> {
+            val node = composeRule.onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode()
+            val results = mutableListOf<TextLayoutResult>()
+            val ok = node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(results) == true
+            assertTrue("应能读取「$text」的 TextLayoutResult", ok && results.isNotEmpty())
+            return node to results.first()
+        }
+
+        // 1. 220dp 窄中栏 × 30sp × 1.3：作者名必须真实可见（visibleEnd > 0）且计数/时间均可见、零重叠
+        val (author220, authorLayout220) = textLayoutOf("超长作者用户名测试 · 投票 · 讨论")
+        val (reply220, replyLayout220) = textLayoutOf("999")
+        val (time220, timeLayout220) = textLayoutOf("2025-12-31")
+        val authorVisibleEnd220 = authorLayout220.getLineEnd(0, visibleEnd = true)
+        assertTrue(
+            "220dp×30sp×1.3 作者名不得裁切消失（widthDp=${with(composeRule.density) { author220.boundsInRoot.width.toDp().value }}, visibleEnd=$authorVisibleEnd220）",
+            authorVisibleEnd220 > 0 && authorLayout220.getBoundingBox(0).width > 0f,
+        )
+        assertEquals("220dp 下三位数回复数应完整可见", 3, replyLayout220.getLineEnd(0, visibleEnd = true))
+        assertTrue("220dp 下跨年时间应可见（可省略但不得为空）", timeLayout220.getLineEnd(0, visibleEnd = true) > 0)
+        assertTrue("220dp 下作者与回复不得重叠", author220.boundsInRoot.right <= reply220.boundsInRoot.left + 1f)
+        assertTrue("220dp 下回复与时间不得重叠", reply220.boundsInRoot.right <= time220.boundsInRoot.left + 1f)
+        assertTrue("220dp 下时间不得超出 220dp 右边界", time220.boundsInRoot.right <= with(composeRule.density) { 220.dp.toPx() } + 1f)
+
+        // 2. 340dp 自定义宽 × 30sp × 1.3：作者名可见，回复/浏览（999/12345）与跨年日期（2025-12-31）均完整不截断且零重叠
+        widthDp.value = 340.dp
+        composeRule.waitForIdle()
+        val (author340, authorLayout340) = textLayoutOf("超长作者用户名测试 · 投票 · 讨论")
+        val (count340, countLayout340) = textLayoutOf("999/12345")
+        val (time340, timeLayout340) = textLayoutOf("2025-12-31")
+        assertTrue("340dp×30sp×1.3 作者名必须可见", authorLayout340.getLineEnd(0, visibleEnd = true) > 0)
+        assertFalse("340dp 下 999/12345 应完整不省略", countLayout340.isLineEllipsized(0))
+        assertFalse("340dp 下 2025-12-31 应完整不省略", timeLayout340.isLineEllipsized(0))
+        assertTrue("340dp 下作者与计数不得重叠", author340.boundsInRoot.right <= count340.boundsInRoot.left + 1f)
+        assertTrue("340dp 下计数与时间不得重叠", count340.boundsInRoot.right <= time340.boundsInRoot.left + 1f)
     }
 
     // ---- 5. 「论坛」重选全形态语义、400ms 窗口、一次性无重放与请求上限 ----
