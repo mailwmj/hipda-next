@@ -1,10 +1,12 @@
 package net.jejer.hipda.feature.common
 
 import net.jejer.hipda.data.settings.AppSettings
+import net.jejer.hipda.data.settings.LightBackground
 import net.jejer.hipda.data.settings.LineSpacing
 import net.jejer.hipda.data.settings.ThemeMode
 import net.jejer.hipda.ui.designsystem.HiColorPresets
 import net.jejer.hipda.ui.designsystem.HiFontSizeStep
+import net.jejer.hipda.ui.designsystem.HiLightBackground
 import net.jejer.hipda.ui.designsystem.HiLineHeightPreset
 import net.jejer.hipda.ui.designsystem.HiThemeMode
 import net.jejer.hipda.ui.designsystem.HiThemeSeed
@@ -20,9 +22,26 @@ class HiThemeSettingsAdapterTest {
         val config = HiThemeSettingsAdapter.toThemeConfig(AppSettings())
         assertEquals(HiThemeMode.SYSTEM, config.themeMode)
         assertFalse(config.pureBlack)
+        assertEquals(HiLightBackground.STANDARD, config.lightBackground)
         assertEquals(HiThemeSeed.Wallpaper, config.seed)
         assertEquals(HiFontSizeStep.STEP_3, config.fontSizeStep)
         assertEquals(HiLineHeightPreset.STANDARD, config.lineHeightPreset)
+    }
+
+    @Test
+    fun lightBackground_mapsAllFourEnumVariantsLosslessly() {
+        val expectedPairs = listOf(
+            LightBackground.STANDARD to HiLightBackground.STANDARD,
+            LightBackground.PURE_WHITE to HiLightBackground.PURE_WHITE,
+            LightBackground.WARM_PAPER to HiLightBackground.WARM_PAPER,
+            LightBackground.PALE_GREEN to HiLightBackground.PALE_GREEN,
+        )
+        assertEquals(LightBackground.entries.size, expectedPairs.size)
+        assertEquals(HiLightBackground.entries.size, expectedPairs.size)
+        expectedPairs.forEach { (setting, expected) ->
+            val config = HiThemeSettingsAdapter.toThemeConfig(AppSettings(lightBackground = setting))
+            assertEquals("Expected $setting -> $expected", expected, config.lightBackground)
+        }
     }
 
     @Test

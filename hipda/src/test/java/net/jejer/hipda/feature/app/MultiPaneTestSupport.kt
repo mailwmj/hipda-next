@@ -300,44 +300,23 @@ internal class MultiPaneTestHarness(
     }
 }
 
-internal class RecordingSettingsRepository(initial: AppSettings = AppSettings()) : SettingsRepository {
-    val settingsFlow = MutableStateFlow(initial)
-    override val settings: Flow<AppSettings> = settingsFlow
+internal class RecordingSettingsRepository(initial: AppSettings = AppSettings()) :
+    net.jejer.hipda.data.settings.FakeSettingsRepository(initial) {
+    val settingsFlow: MutableStateFlow<AppSettings> get() = state
     val portraitSplitWrites = mutableListOf<PaneSplit>()
     val landscapeSplitWrites = mutableListOf<PaneSplit>()
 
-    fun updateSettings(transform: (AppSettings) -> AppSettings) = settingsFlow.update(transform)
+    fun updateSettings(transform: (AppSettings) -> AppSettings) = state.update(transform)
 
-    override suspend fun setThemeMode(themeMode: ThemeMode) = settingsFlow.update { it.copy(themeMode = themeMode) }
-    override suspend fun setPureBlack(enabled: Boolean) = settingsFlow.update { it.copy(pureBlack = enabled) }
-    override suspend fun setThemeSeed(themeSeed: String) = settingsFlow.update { it.copy(themeSeed = themeSeed) }
-    override suspend fun setFontStep(step: Int) = settingsFlow.update { it.copy(fontStep = step) }
-    override suspend fun setLineSpacing(lineSpacing: LineSpacing) = settingsFlow.update { it.copy(lineSpacing = lineSpacing) }
-    override suspend fun setFollowedForums(forumIds: List<Int>) = settingsFlow.update { it.copy(followedForums = forumIds) }
-    override suspend fun setShowStickyThreads(show: Boolean) = settingsFlow.update { it.copy(showStickyThreads = show) }
-    override suspend fun setSortByPostTime(fid: Int, sortByPostTime: Boolean) =
-        settingsFlow.update { it.copy(sortByPostTime = it.sortByPostTime + (fid to sortByPostTime)) }
-    override suspend fun setTailEnabled(enabled: Boolean) = Unit
-    override suspend fun setTailText(text: String) = Unit
-    override suspend fun setTailUrl(url: String) = Unit
-    override suspend fun setNotificationsEnabled(enabled: Boolean) = Unit
-    override suspend fun setSilentModeEnabled(enabled: Boolean) = Unit
-    override suspend fun setSilentBeginMinutes(minutes: Int) = Unit
-    override suspend fun setSilentEndMinutes(minutes: Int) = Unit
-    override suspend fun setForumServer(server: String) = Unit
-    override suspend fun setImageCacheLimitMb(limitMb: Int) = Unit
     override suspend fun setPaneSplitPortrait(split: PaneSplit) {
         portraitSplitWrites.add(split)
-        settingsFlow.update { it.copy(paneSplitPortrait = split) }
+        super.setPaneSplitPortrait(split)
     }
+
     override suspend fun setPaneSplitLandscape(split: PaneSplit) {
         landscapeSplitWrites.add(split)
-        settingsFlow.update { it.copy(paneSplitLandscape = split) }
+        super.setPaneSplitLandscape(split)
     }
-    override suspend fun setSidebarCollapsedPortrait(collapsed: Boolean) =
-        settingsFlow.update { it.copy(sidebarCollapsedPortrait = collapsed) }
-    override suspend fun setSidebarCollapsedLandscape(collapsed: Boolean) =
-        settingsFlow.update { it.copy(sidebarCollapsedLandscape = collapsed) }
 }
 
 internal class OfflineAuthRepository : AuthRepository {

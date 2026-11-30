@@ -11,19 +11,24 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
 import net.jejer.hipda.data.account.SavedAccount
 import net.jejer.hipda.data.settings.*
 import net.jejer.hipda.feature.common.FeatureScreenshotQualifiers
@@ -31,10 +36,14 @@ import net.jejer.hipda.feature.common.SettingsGroup
 import net.jejer.hipda.service.NotificationScheduler
 import net.jejer.hipda.testing.withAnimatorDurationScale
 import net.jejer.hipda.ui.designsystem.HiColorPresets
+import net.jejer.hipda.ui.designsystem.HiFontSizeStep
 import net.jejer.hipda.ui.designsystem.HiTheme
 import net.jejer.hipda.ui.designsystem.HiThemeMode
 import net.jejer.hipda.ui.designsystem.captureHiSnapshot
 import net.jejer.hipda.ui.designsystem.glass.assertGlassSurfaceCountAtMost
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -88,6 +97,59 @@ class SettingsScreenshotTest {
     @Config(qualifiers = FeatureScreenshotQualifiers.PHONE_411_891)
     fun settings_appearance_w411_oled_pure_black() =
         captureAppearance("settings_appearance_w411_oled_pure_black", HiThemeMode.DARK, pureBlack = true)
+
+    @Test
+    @Config(qualifiers = FeatureScreenshotQualifiers.NARROW_340_800)
+    fun settings_appearance_w340_step5_scale125_light() = withAnimatorDurationScale(0f) {
+        setContent {
+            val baseDensity = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(baseDensity.density, 1.25f)) {
+                HiTheme(
+                    themeMode = HiThemeMode.LIGHT,
+                    seed = HiColorPresets.Brand.toSeed(),
+                    fontSizeStep = HiFontSizeStep.STEP_5,
+                ) {
+                    PreviewSettingsDetail(
+                        SettingsGroup.Appearance,
+                        AppSettings(
+                            themeMode = ThemeMode.LIGHT,
+                            themeSeed = AppSettings.THEME_SEED_WALLPAPER,
+                            fontStep = AppSettings.MAX_FONT_STEP,
+                        ),
+                    )
+                }
+            }
+        }
+        waitForIdle()
+        onNodeWithText("护眼背景").assertIsDisplayed()
+        val rootBounds = onRoot().fetchSemanticsNode().boundsInRoot
+        val labels = listOf("标准", "纯白", "暖纸", "淡绿")
+        val segmentBounds = labels.map { label ->
+            val interaction = if (label == "标准") onAllNodesWithText(label).onFirst() else onNodeWithText(label)
+            interaction.assertIsDisplayed()
+            val layouts = mutableListOf<TextLayoutResult>()
+            interaction.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            val layout = layouts.single()
+            assertEquals("340dp+step5+1.25× 下「$label」必须保持单行", 1, layout.lineCount)
+            assertFalse("340dp+step5+1.25× 下「$label」不得高度溢出", layout.didOverflowHeight)
+            assertFalse("340dp+step5+1.25× 下「$label」不得出现省略号", layout.isLineEllipsized(0))
+            assertEquals("340dp+step5+1.25× 下「$label」必须完整显示全部字符", label.length, layout.getLineEnd(0, visibleEnd = true))
+            val bounds = interaction.fetchSemanticsNode().boundsInRoot
+            val textWidthPx = layout.getLineRight(0) - layout.getLineLeft(0)
+            val innerSegmentWidthPx = bounds.width - with(density) { 8.dp.toPx() }
+            assertTrue(
+                "340dp+step5+1.25× 下「$label」字宽 $textWidthPx 必须落在分段净宽 $innerSegmentWidthPx 内",
+                textWidthPx <= innerSegmentWidthPx + 0.5f,
+            )
+            assertTrue("「$label」必须完整落在 340dp 根宽度内：$bounds vs $rootBounds", bounds.left >= rootBounds.left && bounds.right <= rootBounds.right)
+            bounds
+        }
+        segmentBounds.zipWithNext().forEachIndexed { idx, (left, right) ->
+            assertTrue("相邻段「${labels[idx]}」与「${labels[idx + 1]}」不得重叠：$left vs $right", left.right <= right.left + 0.5f)
+        }
+        assertGlassSurfaceCountAtMost(0)
+        onRoot().captureHiSnapshot("settings_appearance_w340_step5_scale125_light")
+    }
 
     @Test
     @Config(qualifiers = FeatureScreenshotQualifiers.PHONE_411_891)
@@ -314,30 +376,7 @@ class SettingsScreenshotTest {
         }
 
     private fun previewVm(settings: AppSettings, imageCacheBytes: Long = 0L): SettingsViewModel = SettingsViewModel(
-        settingsRepository = object : SettingsRepository {
-            override val settings: Flow<AppSettings> = MutableStateFlow(settings)
-            override suspend fun setThemeMode(themeMode: ThemeMode) = Unit
-            override suspend fun setPureBlack(enabled: Boolean) = Unit
-            override suspend fun setThemeSeed(themeSeed: String) = Unit
-            override suspend fun setFontStep(step: Int) = Unit
-            override suspend fun setLineSpacing(lineSpacing: LineSpacing) = Unit
-            override suspend fun setFollowedForums(forumIds: List<Int>) = Unit
-            override suspend fun setShowStickyThreads(show: Boolean) = Unit
-            override suspend fun setSortByPostTime(fid: Int, sortByPostTime: Boolean) = Unit
-            override suspend fun setTailEnabled(enabled: Boolean) = Unit
-            override suspend fun setTailText(text: String) = Unit
-            override suspend fun setTailUrl(url: String) = Unit
-            override suspend fun setNotificationsEnabled(enabled: Boolean) = Unit
-            override suspend fun setSilentModeEnabled(enabled: Boolean) = Unit
-            override suspend fun setSilentBeginMinutes(minutes: Int) = Unit
-            override suspend fun setSilentEndMinutes(minutes: Int) = Unit
-            override suspend fun setForumServer(server: String) = Unit
-            override suspend fun setImageCacheLimitMb(limitMb: Int) = Unit
-            override suspend fun setPaneSplitPortrait(split: PaneSplit) = Unit
-            override suspend fun setPaneSplitLandscape(split: PaneSplit) = Unit
-            override suspend fun setSidebarCollapsedPortrait(collapsed: Boolean) = Unit
-            override suspend fun setSidebarCollapsedLandscape(collapsed: Boolean) = Unit
-        },
+        settingsRepository = FakeSettingsRepository(settings),
         notificationScheduler = object : NotificationScheduler {
             override fun syncSchedule(notificationsEnabled: Boolean) = Unit
             override suspend fun syncFromSettings() = Unit

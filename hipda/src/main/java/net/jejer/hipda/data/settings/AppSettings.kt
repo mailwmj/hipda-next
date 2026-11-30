@@ -10,6 +10,16 @@ enum class ThemeMode {
 }
 
 /**
+ * Light-mode eye-care background surface preset (product-design §5, §7.10).
+ */
+enum class LightBackground {
+    STANDARD,
+    PURE_WHITE,
+    WARM_PAPER,
+    PALE_GREEN,
+}
+
+/**
  * Reading body line spacing presets (product-design §5, §7.10).
  */
 enum class LineSpacing(val multiplier: Float) {
@@ -35,6 +45,7 @@ data class AppSettings(
     // 外观与阅读
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val pureBlack: Boolean = false,
+    val lightBackground: LightBackground = LightBackground.STANDARD,
     val themeSeed: String = THEME_SEED_WALLPAPER,
     val fontStep: Int = DEFAULT_FONT_STEP,
     val lineSpacing: LineSpacing = LineSpacing.STANDARD,

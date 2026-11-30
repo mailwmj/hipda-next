@@ -380,6 +380,18 @@ private fun LazyListScope.appearanceItems(settings: AppSettings, isDynamicColorS
         )
     }
     item("pure_black") { SwitchSettingRow(stringResource(R.string.settings_pure_black_title), stringResource(R.string.settings_pure_black_summary), settings.pureBlack, vm::setPureBlack) }
+    item("light_background") {
+        SegmentedSettingBlock(
+            stringResource(R.string.settings_light_background_title),
+            listOf(
+                LightBackground.STANDARD to stringResource(R.string.settings_light_background_standard),
+                LightBackground.PURE_WHITE to stringResource(R.string.settings_light_background_pure_white),
+                LightBackground.WARM_PAPER to stringResource(R.string.settings_light_background_warm_paper),
+                LightBackground.PALE_GREEN to stringResource(R.string.settings_light_background_pale_green),
+            ),
+            settings.lightBackground, vm::setLightBackground,
+        )
+    }
     item("theme_color") { ThemeSeedSelectorBlock(settings.themeSeed, isDynamicColorSupported, vm::setThemeSeed) }
     item("font_size") { FontSizeSettingBlock(settings.fontStep, settings.lineSpacing, vm::setFontStep) }
     item("line_spacing") {

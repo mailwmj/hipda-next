@@ -11,6 +11,7 @@ data class HiThemeConfig(
     val seed: HiThemeSeed,
     val fontSizeStep: HiFontSizeStep,
     val lineHeightPreset: HiLineHeightPreset,
+    val lightBackground: HiLightBackground = HiLightBackground.STANDARD,
 )
 
 /** 无损适配层：将 [AppSettings] 映射到设计系统 `HiTheme` 参数。 */
@@ -28,6 +29,12 @@ object HiThemeSettingsAdapter {
             LineSpacing.COMPACT -> HiLineHeightPreset.COMPACT
             LineSpacing.STANDARD -> HiLineHeightPreset.STANDARD
             LineSpacing.LOOSE -> HiLineHeightPreset.RELAXED
+        },
+        lightBackground = when (settings.lightBackground) {
+            LightBackground.STANDARD -> HiLightBackground.STANDARD
+            LightBackground.PURE_WHITE -> HiLightBackground.PURE_WHITE
+            LightBackground.WARM_PAPER -> HiLightBackground.WARM_PAPER
+            LightBackground.PALE_GREEN -> HiLightBackground.PALE_GREEN
         },
     )
 

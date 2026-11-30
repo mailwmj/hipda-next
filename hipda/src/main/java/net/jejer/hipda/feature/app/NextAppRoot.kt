@@ -378,7 +378,7 @@ fun NextAppRoot(
         persistedSplit = persistedSplit,
     )
 
-    HiTheme(themeConfig.themeMode, themeConfig.pureBlack, themeConfig.seed, themeConfig.fontSizeStep, themeConfig.lineHeightPreset) {
+    HiTheme(themeConfig.themeMode, themeConfig.pureBlack, themeConfig.seed, themeConfig.fontSizeStep, themeConfig.lineHeightPreset, lightBackground = themeConfig.lightBackground) {
         SyncHiEdgeToEdge(darkTheme = HiTheme.state.darkTheme || isImageViewerOpen)
         val forumTopBarScrollState = rememberForumTopBarScrollState(collapsible = !currentPaneLayout.isSidebar)
         CompositionLocalProvider(
