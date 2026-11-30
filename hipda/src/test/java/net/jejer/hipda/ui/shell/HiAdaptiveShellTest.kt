@@ -680,7 +680,7 @@ class HiAdaptiveShellTest {
         val rootBounds = onRoot().fetchSemanticsNode().boundsInRoot
         val pillWidthDp = with(density) { pillBounds.width.toDp() }
         val pillHeightDp = with(density) { pillBounds.height.toDp() }
-        assertTrue("标准胶囊最小高度应 ≥ 64dp，实际 $pillHeightDp", pillHeightDp >= 63.5.dp)
+        assertTrue("标准胶囊最小高度应 ≥ 56dp，实际 $pillHeightDp", pillHeightDp >= 55.5.dp)
         assertTrue("标准胶囊最大宽度应 ≤ 420dp，实际 $pillWidthDp", pillWidthDp <= 420.5.dp)
         val centerOffsetPx = abs(pillBounds.center.x - rootBounds.center.x)
         assertTrue("标准胶囊应相对窗口水平居中，偏差 $centerOffsetPx px", centerOffsetPx <= with(density) { 1.dp.toPx() })

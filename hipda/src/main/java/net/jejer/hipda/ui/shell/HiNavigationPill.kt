@@ -33,7 +33,7 @@ import net.jejer.hipda.ui.designsystem.glass.LocalHiGlassSuspended
 import net.jejer.hipda.ui.designsystem.glass.rememberGlassEnvironmentState
 import net.jejer.hipda.ui.designsystem.motion.rememberHiMotionCoroutineScope
 
-val HiNavigationPillMinHeight: Dp = 64.dp
+val HiNavigationPillMinHeight: Dp = 56.dp
 val HiNavigationPillCompactMinHeight: Dp = 48.dp
 val HiNavigationPillMaxWidth: Dp = 420.dp
 val HiNavigationPillHorizontalMargin: Dp = 16.dp
