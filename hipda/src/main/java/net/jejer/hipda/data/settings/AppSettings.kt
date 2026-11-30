@@ -76,7 +76,7 @@ data class AppSettings(
         const val THEME_SEED_WALLPAPER: String = "WALLPAPER"
 
         const val MIN_FONT_STEP: Int = 0
-        const val MAX_FONT_STEP: Int = 4
+        const val MAX_FONT_STEP: Int = 9
         const val DEFAULT_FONT_STEP: Int = 2
 
         /**

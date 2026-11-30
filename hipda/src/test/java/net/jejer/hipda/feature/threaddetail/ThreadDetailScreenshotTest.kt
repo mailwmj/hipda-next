@@ -166,6 +166,26 @@ class ThreadDetailScreenshotTest {
 
     @Test
     @Config(qualifiers = FeatureScreenshotQualifiers.PHONE_411_891)
+    fun thread_detail_w411_step10_scale13_light() = captureDetail(
+        name = "thread_detail_w411_step10_scale13_light",
+        themeMode = HiThemeMode.LIGHT,
+        fontSizeStep = HiFontSizeStep.STEP_10,
+        fontScale = 1.3f,
+        startAuthorOnly = true,
+    )
+
+    @Test
+    @Config(qualifiers = FeatureScreenshotQualifiers.NARROW_340_800)
+    fun thread_detail_w340_step10_scale13_light() = captureDetail(
+        name = "thread_detail_w340_step10_scale13_light",
+        themeMode = HiThemeMode.LIGHT,
+        fontSizeStep = HiFontSizeStep.STEP_10,
+        fontScale = 1.3f,
+        startAuthorOnly = true,
+    )
+
+    @Test
+    @Config(qualifiers = FeatureScreenshotQualifiers.PHONE_411_891)
     fun thread_detail_w411_empty_filter_light() = captureDetail(
         name = "thread_detail_w411_empty_filter_light",
         themeMode = HiThemeMode.LIGHT,

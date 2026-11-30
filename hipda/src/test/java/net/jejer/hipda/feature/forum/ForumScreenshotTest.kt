@@ -195,6 +195,22 @@ class ForumScreenshotTest {
     )
 
     @Test
+    @Config(qualifiers = FeatureScreenshotQualifiers.PHONE_411_891, fontScale = 1.3f)
+    fun forum_w411_h891_step10_font130_light() = captureForum(
+        name = "forum_w411_h891_step10_font130_light",
+        themeMode = HiThemeMode.LIGHT,
+        fontSizeStep = HiFontSizeStep.STEP_10,
+    )
+
+    @Test
+    @Config(qualifiers = FeatureScreenshotQualifiers.NARROW_340_800, fontScale = 1.3f)
+    fun forum_w340_h800_step10_font130_light() = captureForum(
+        name = "forum_w340_h800_step10_font130_light",
+        themeMode = HiThemeMode.LIGHT,
+        fontSizeStep = HiFontSizeStep.STEP_10,
+    )
+
+    @Test
     @Config(qualifiers = FeatureScreenshotQualifiers.PHONE_411_891)
     fun forum_w411_h891_scrolled_collapsed_light() = captureForum(
         name = "forum_w411_h891_scrolled_collapsed_light",

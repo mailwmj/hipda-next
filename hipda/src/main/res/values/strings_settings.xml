@@ -23,6 +23,8 @@
     <string name="settings_theme_color_title">主题色</string>
     <string name="settings_theme_color_wallpaper">跟随壁纸</string>
     <string name="settings_font_size_title">字号</string>
+    <string name="settings_font_size_decrease">减小字号</string>
+    <string name="settings_font_size_increase">增大字号</string>
     <string name="settings_font_preview_title">字号与行距预览</string>
     <string name="settings_font_preview_body">读得舒服，找得快，回得顺手。调整字号与行距时，这里的排版效果会实时变化。</string>
     <string name="settings_line_spacing_title">行距</string>
