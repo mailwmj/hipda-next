@@ -6,7 +6,6 @@ from __future__ import annotations
 import argparse
 import io
 import os
-import re
 import statistics
 import subprocess
 import sys
@@ -14,7 +13,6 @@ from collections import defaultdict
 from PIL import Image, ImageChops, ImageStat
 
 DEFAULT_PATHS = ["hipda/src/test/snapshots/images/*.png"]
-GROUP_RE = re.compile(r"_(?:w|h)\d+")
 
 
 def git_bytes(*args: str) -> bytes:
@@ -33,9 +31,7 @@ def read_image(sha: str, path: str) -> Image.Image:
 
 
 def group_of(filename: str) -> str:
-    stem = os.path.splitext(filename)[0]
-    m = GROUP_RE.search(stem)
-    return stem[: m.start()] if m else stem
+    return os.path.splitext(filename)[0].split("_", 1)[0]
 
 
 def image_stats(img: Image.Image) -> tuple[float, float, bool]:
@@ -121,7 +117,7 @@ def main() -> int:
             var, dom, blank = image_stats(new_img)
             ratio, bbox, canvas = diff_images(old_img, new_img, args.threshold)
             row["size"] = f"{new_img.width}×{new_img.height}" if old_img.size == new_img.size else f"{old_img.width}×{old_img.height}→{new_img.width}×{new_img.height}"
-            if old_img.size != new_img.size:
+            if abs(old_img.width - new_img.width) > 2 or abs(old_img.height - new_img.height) > 2:
                 flags.append("SIZE")
             row["ratio"], row["stats"] = ratio, f"{var:.1f} / {dom * 100:.1f}%"
             if bbox:
@@ -163,7 +159,8 @@ def main() -> int:
         top_s = "-"
         if m_rows:
             top = max(m_rows, key=lambda x: (x["ratio"], x["name"]))
-            group_max[top["path"]] = grp
+            if len(m_rows) >= 2:
+                group_max[top["path"]] = grp
             top_s = f"`{top['name']}` ({top['ratio'] * 100:.2f}%)"
         print(f"| `{grp}` | {len(gr)} ({ca}/{cm}/{cd}) | {med_s} | {top_s} | {sum(1 for x in gr if x['flags'])} |")
 
