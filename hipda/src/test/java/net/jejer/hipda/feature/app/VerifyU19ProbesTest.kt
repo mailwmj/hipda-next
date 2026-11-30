@@ -86,6 +86,7 @@ import net.jejer.hipda.data.network.access.SiteAccessGateway
 import net.jejer.hipda.data.network.access.SolveResult
 import net.jejer.hipda.data.settings.AppSettings
 import net.jejer.hipda.data.threadlist.DefaultThreadListRepository
+import net.jejer.hipda.data.threadlist.ThreadListBackfillStopReason
 import net.jejer.hipda.data.threadlist.ThreadListBatchResult
 import net.jejer.hipda.data.threadlist.ThreadListItem
 import net.jejer.hipda.data.threadlist.ThreadListLoadResult
@@ -765,7 +766,35 @@ class VerifyU19ProbesTest {
         runMockServerRequestCapProbe(forumBItemCount = 15, collapseTopBarOnA = true)
     }
 
-    private fun runMockServerRequestCapProbe(forumBItemCount: Int, collapseTopBarOnA: Boolean) {
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun probe5d_afterCollapsedSwitchTo14ItemB_realUserDownwardDragPastUpperRow_triggersLoadMoreOnce() {
+        runMockServerRequestCapProbe(forumBItemCount = 14, collapseTopBarOnA = true, dragDownBToTriggerLoadMore = true)
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun probe5e_autoLoadMorePaused_18ItemsCollapsedSwitch_staysPausedAtTopAndResumesOnceOnScrollPastAnchor() {
+        runPausedAutoLoadMoreProbe(forumBItemCount = 18, collapseTopBarOnA = true, dragDeltaY = -2500f)
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun probe5f_autoLoadMorePaused_14ItemsCollapsedSwitch_staysPausedAtAlignedTopAndResumesOnceOnDragPastUpperRow() {
+        runPausedAutoLoadMoreProbe(forumBItemCount = 14, collapseTopBarOnA = true, dragDeltaY = -280f)
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun probe5g_autoLoadMorePaused_18ItemsExpanded_staysPausedNearTopAndResumesOnceAtBottom() {
+        runPausedAutoLoadMoreProbe(forumBItemCount = 18, collapseTopBarOnA = false, dragDeltaY = -2500f)
+    }
+
+    private fun runMockServerRequestCapProbe(
+        forumBItemCount: Int,
+        collapseTopBarOnA: Boolean,
+        dragDownBToTriggerLoadMore: Boolean = false,
+    ) {
         val context = ApplicationProvider.getApplicationContext<Application>()
         OkHttp.initialize(context)
         val database = Room.inMemoryDatabaseBuilder(context, HiDatabase::class.java)
@@ -939,6 +968,39 @@ class VerifyU19ProbesTest {
                 fid6Requests,
             )
             assertEquals("fid=6 不应触发任何 loadMore()", 0, fid6LoadMoreCount)
+
+            if (dragDownBToTriggerLoadMore) {
+                // 用户真实向下拖动（列表下滚超过上行高度 96px）→ 必须正常触发第 2 页且仅触发 1 次
+                touchDragVerticalOnList(deltaY = -280f, steps = 10, stopFling = true)
+                composeRule.waitForIdle()
+                composeRule.waitUntil(timeoutMillis = 5_000L) {
+                    ShadowLooper.idleMainLooper()
+                    requestedTargets.any { it.contains("fid=6&page=2") }
+                }
+                repeat(10) {
+                    composeRule.mainClock.advanceTimeByFrame()
+                    ShadowLooper.idleMainLooper()
+                }
+                composeRule.waitUntil(timeoutMillis = 5_000L) {
+                    ShadowLooper.idleMainLooper()
+                    val s = forumVm.uiState.value
+                    !s.isLoading && !s.isLoadingMore
+                }
+                composeRule.waitForIdle()
+
+                val afterDragLoadMoreCount = loadMoreFids.count { it == 6 }
+                val afterDragRequests = requestedTargets.filter { it.contains("fid=6") }
+                assertEquals(
+                    "用户真实拖动超过上行高度后应正常续载第 2 页且仅续载 1 次 (loadMoreCount=$afterDragLoadMoreCount, requests=$afterDragRequests)",
+                    listOf("/forum/forumdisplay.php?fid=6&page=1", "/forum/forumdisplay.php?fid=6&page=2"),
+                    afterDragRequests,
+                )
+                assertEquals("用户拖过上行高度后 fid=6 应恰好触发 1 次 loadMore()", 1, afterDragLoadMoreCount)
+                assertTrue(
+                    "第 2 页帖子应合入列表",
+                    forumVm.uiState.value.items.any { it.summary.title == "MWS帖子_6_p2_1" },
+                )
+            }
         } finally {
             scope.cancel()
             clientToClose?.let {
@@ -949,6 +1011,136 @@ class VerifyU19ProbesTest {
             server.close()
             database.close()
         }
+    }
+
+    private fun runPausedAutoLoadMoreProbe(
+        forumBItemCount: Int,
+        collapseTopBarOnA: Boolean,
+        dragDeltaY: Float,
+    ) {
+        val pausedRepo = PausedBackfillThreadListRepository(forumBItemCount = forumBItemCount)
+        val harness = MultiPaneTestHarnessWithCustomRepo(pausedRepo)
+
+        composeRule.setContent {
+            ProbeWindowHost(DpSize(411.dp, 891.dp)) {
+                harness.RenderRoot()
+            }
+        }
+        composeRule.waitForIdle()
+
+        val expandedTabTop = tabNode("今日新帖").fetchSemanticsNode().boundsInRoot.top
+        if (collapseTopBarOnA) {
+            touchDragVerticalOnList(deltaY = -420f, steps = 10)
+            composeRule.waitForIdle()
+            assertTrue("A 上行应已收起", expandedTabTop - tabNode("今日新帖").fetchSemanticsNode().boundsInRoot.top >= 90f)
+        } else {
+            assertEquals("A 上行应保持展开", expandedTabTop, tabNode("今日新帖").fetchSemanticsNode().boundsInRoot.top, 2f)
+        }
+
+        // 切到 B (fid=6)，首屏即命中 SAFETY_LIMIT_REACHED（autoLoadMorePaused = true）
+        swipeListHorizontally(startXFraction = 0.85f, endXFraction = 0.10f)
+        composeRule.waitForIdle()
+        repeat(10) {
+            composeRule.mainClock.advanceTimeByFrame()
+            ShadowLooper.idleMainLooper()
+        }
+        composeRule.waitForIdle()
+
+        assertTrue(tabNode("Buy & Sell").fetchSemanticsNode().config[SemanticsProperties.Selected])
+        assertTrue("B 应处于自动续载暂停态", harness.forumViewModel.uiState.value.autoLoadMorePaused)
+        assertEquals(
+            "autoLoadMorePaused=true 且停在初始顶部/对齐位时不得触发 fid=6 loadMore",
+            0,
+            pausedRepo.loadMoreFids.count { it == 6 },
+        )
+
+        // 用户在顶部附近（不超过上行高度）轻拖不应误触发续载，随后滚过锚点应触发恰好 1 次续载且不循环
+        if (!collapseTopBarOnA && forumBItemCount >= 18) {
+            touchDragVerticalOnList(deltaY = -80f, steps = 6, stopFling = true)
+            composeRule.waitForIdle()
+            assertEquals("展开态 18 条在顶部附近小幅下滚不应触发 loadMore", 0, pausedRepo.loadMoreFids.count { it == 6 })
+        }
+
+        if (abs(dragDeltaY) > 600f) {
+            touchDragVerticalOnList(deltaY = -400f, steps = 10, stopFling = true)
+            scrollFirstListBy(abs(dragDeltaY))
+        } else {
+            touchDragVerticalOnList(deltaY = dragDeltaY, steps = 10, stopFling = true)
+        }
+        composeRule.waitForIdle()
+        repeat(10) {
+            composeRule.mainClock.advanceTimeByFrame()
+            ShadowLooper.idleMainLooper()
+        }
+        composeRule.waitForIdle()
+
+        assertEquals(
+            "用户滚过锚点与上行高度后应触发恰好 1 次续载且不得在暂停态下循环",
+            1,
+            pausedRepo.loadMoreFids.count { it == 6 },
+        )
+        assertTrue("第 2 批仍命中安全上限时应继续维持暂停态", harness.forumViewModel.uiState.value.autoLoadMorePaused)
+        if (abs(dragDeltaY) > 600f) {
+            composeRule.onNodeWithText("加载更多").assertIsDisplayed()
+        }
+    }
+
+    private class PausedBackfillThreadListRepository(
+        private val forumBItemCount: Int,
+    ) : ThreadListRepository {
+        val loadMoreFids = CopyOnWriteArrayList<Int>()
+        private val states = LinkedHashMap<ThreadListQuery, MutableStateFlow<ThreadListLoadState>>()
+
+        private fun stateFor(q: ThreadListQuery) = states.getOrPut(q) { MutableStateFlow(ThreadListLoadState(query = q)) }
+
+        override suspend fun loadPage(
+            query: ThreadListQuery, startPage: Int, existingTids: Set<String>, minVisibleItems: Int, maxAutoBackfillPages: Int, priority: AccessPriority,
+        ): ThreadListLoadResult = refresh(query, minVisibleItems, maxAutoBackfillPages, priority)
+
+        override suspend fun refresh(
+            query: ThreadListQuery, minVisibleItems: Int, maxAutoBackfillPages: Int, priority: AccessPriority,
+        ): ThreadListLoadResult {
+            val count = if (query.fid == 6) forumBItemCount else 30
+            val base = if (query.fid == 2) 1000 else query.fid * 1000
+            val summaries = (1..count).map { i ->
+                val tid = (base + i).toString()
+                ThreadSummary(tid, "测试帖子标题 $tid", null, null, false, false, false, "作者$i", "$i", null, "2026-11-25", "刚刚", "回复者$i", "${i * 3}", "${i * 20}", false, 2)
+            }
+            val items = summaries.map { ThreadListItem(it, false) }
+            val stopReason = if (query.fid == 6) ThreadListBackfillStopReason.SAFETY_LIMIT_REACHED else ThreadListBackfillStopReason.TARGET_REACHED
+            stateFor(query).value = ThreadListLoadState(
+                query = query,
+                items = items,
+                fetchedPage = 1,
+                lastPage = 5,
+                hasMore = true,
+                pagesFetchedInBatch = if (query.fid == 6) 20 else 1,
+                meta = offlinePageMeta(),
+                isLoading = false,
+                stopReason = stopReason,
+            )
+            return ThreadListBatchResult(query, query.sortByPostTime == true, summaries, items, 1, 5, true, if (query.fid == 6) 20 else 1, offlinePageMeta(), stopReason = stopReason)
+        }
+
+        override suspend fun loadMore(
+            query: ThreadListQuery, minVisibleItems: Int, maxAutoBackfillPages: Int, priority: AccessPriority,
+        ): ThreadListLoadResult {
+            loadMoreFids += query.fid
+            val cur = stateFor(query).value
+            val nextPage = cur.fetchedPage + 1
+            val stopReason = if (query.fid == 6) ThreadListBackfillStopReason.SAFETY_LIMIT_REACHED else ThreadListBackfillStopReason.TARGET_REACHED
+            stateFor(query).value = cur.copy(
+                fetchedPage = nextPage,
+                hasMore = true,
+                isLoadingMore = false,
+                stopReason = stopReason,
+            )
+            return ThreadListBatchResult(query, query.sortByPostTime == true, emptyList(), emptyList(), nextPage, 5, true, 20, offlinePageMeta(), stopReason = stopReason)
+        }
+
+        override fun observeThreadList(query: ThreadListQuery): Flow<ThreadListLoadState> = stateFor(query)
+        override fun observeFiltered(rawThreads: Flow<List<ThreadSummary>>): Flow<List<ThreadListItem>> =
+            rawThreads.map { list -> list.map { ThreadListItem(it, false) } }
     }
 
     private class GatedThreadListRepository(
