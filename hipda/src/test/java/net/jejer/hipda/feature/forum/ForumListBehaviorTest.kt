@@ -114,8 +114,10 @@ class ForumListBehaviorTest {
     val composeRule = createComposeRule()
 
     /**
-     * 验收 4（V-C1）：全 20 套主题预设 × 浅色 / 深色 / OLED 纯黑 × 常规/选中底色下，
-     * 已读与未读标题对比度均 >= 4.5:1，且深色与纯黑下已读对比度显著低于未读以保证清晰视觉区分。
+     * 验收 4（V-C1）& U25 验收 1：全 20 套主题预设 × 浅色 / 深色 / OLED 纯黑 × 3 种行底色
+     *（偶行 background、奇行 surfaceContainer、选中底 resolveThreadRowBackground(scheme, true)）下，
+     * 全部行内前景角色（未读标题、已读灰标题、置顶内联图钉、元信息与摘要、计数气泡与历史删除图标）对比度均 >= 4.5:1，
+     * 且深色与纯黑下 background 与 surfaceContainer 上的已读标题对比度显著低于未读以保证清晰视觉区分。
      */
     @Test
     fun vc1ContrastCalibration_all20PresetsLightDarkOled_meetWcag4_5AndClearDarkSeparation() {
@@ -128,25 +130,39 @@ class ForumListBehaviorTest {
             ).forEach { (mode, scheme, darkTheme) ->
                 val unreadColor = resolveThreadTitleColor(scheme, isVisited = false, darkTheme = darkTheme)
                 val readColor = resolveThreadTitleColor(scheme, isVisited = true, darkTheme = darkTheme)
+                val foregroundRoles = listOf(
+                    "unreadTitle(onSurface)" to unreadColor,
+                    "readTitle" to readColor,
+                    "stickyPinIcon(onSurfaceVariant)" to scheme.onSurfaceVariant,
+                    "metaAndSnippet(onSurfaceVariant)" to scheme.onSurfaceVariant,
+                    "replyBubbleAndDeleteIcon(onSurfaceVariant)" to scheme.onSurfaceVariant,
+                )
 
                 listOf(
-                    "surface" to resolveThreadRowBackground(scheme, selected = false),
+                    "evenBackground" to resolveThreadRowZebraBackground(scheme, index = 0, pureBlack = false),
+                    "oddSurfaceContainer" to resolveThreadRowZebraBackground(scheme, index = 1, pureBlack = false),
                     "selected" to resolveThreadRowBackground(scheme, selected = true),
                 ).forEach { (bgName, rawBg) ->
-                    val bg = if (rawBg.alpha < 1f) rawBg.compositeOver(scheme.surface) else rawBg
-                    assertWcagContrastAtLeast(4.5f, bg, unreadColor, "${preset.id}/$mode/$bgName unread")
-                    assertWcagContrastAtLeast(4.5f, bg, readColor, "${preset.id}/$mode/$bgName read")
+                    val bg = if (rawBg.alpha < 1f) rawBg.compositeOver(scheme.background) else rawBg
+                    foregroundRoles.forEach { (fgName, fgColor) ->
+                        assertWcagContrastAtLeast(4.5f, bg, fgColor, "${preset.id}/$mode/$bgName $fgName")
+                    }
                 }
 
-                // 在常规 surface 底色上验证深色与纯黑模式的视觉弱化区分度（校准 V-C1）
-                val unreadRatio = wcagContrastRatio(scheme.surface, unreadColor.compositeOver(scheme.surface))
-                val readRatio = wcagContrastRatio(scheme.surface, readColor.compositeOver(scheme.surface))
-                assertTrue("${preset.id}/$mode 已读对比度($readRatio)应低于未读($unreadRatio)", readRatio < unreadRatio)
-                if (darkTheme) {
-                    assertTrue(
-                        "${preset.id}/$mode 深色/OLED 已读($readRatio)相对未读($unreadRatio)弱化区分度不足",
-                        unreadRatio - readRatio >= 5.0f && readRatio / unreadRatio <= 0.60f,
-                    )
+                // 在偶行 background 与奇行 surfaceContainer 上均验证已读相对未读的视觉弱化区分度（校准 V-C1）
+                listOf(
+                    "background" to scheme.background,
+                    "surfaceContainer" to scheme.surfaceContainer,
+                ).forEach { (bgName, backdrop) ->
+                    val unreadRatio = wcagContrastRatio(backdrop, unreadColor.compositeOver(backdrop))
+                    val readRatio = wcagContrastRatio(backdrop, readColor.compositeOver(backdrop))
+                    assertTrue("${preset.id}/$mode/$bgName 已读对比度($readRatio)应低于未读($unreadRatio)", readRatio < unreadRatio)
+                    if (darkTheme) {
+                        assertTrue(
+                            "${preset.id}/$mode/$bgName 深色/OLED 已读($readRatio)相对未读($unreadRatio)弱化区分度不足",
+                            unreadRatio - readRatio >= 5.0f && readRatio / unreadRatio <= 0.60f,
+                        )
+                    }
                 }
             }
         }
@@ -224,6 +240,7 @@ class ForumListBehaviorTest {
                 Box(Modifier.width(paneWidthDp)) {
                     ThreadListRow(
                         item = sample,
+                        rowIndex = 0,
                         selected = false,
                         compactLayout = paneWidthDp < FORUM_COMPACT_ROW_WIDTH_THRESHOLD,
                         onClick = {},
@@ -312,6 +329,7 @@ class ForumListBehaviorTest {
                 Box(Modifier.width(paneWidthDp)) {
                     ThreadListRow(
                         item = currentItem,
+                        rowIndex = 0,
                         selected = false,
                         compactLayout = paneWidthDp < FORUM_COMPACT_ROW_WIDTH_THRESHOLD,
                         referenceDate = refDate,
@@ -436,6 +454,7 @@ class ForumListBehaviorTest {
                 Box(Modifier.width(paneWidthDp).background(MaterialTheme.colorScheme.surface)) {
                     ThreadListRow(
                         item = currentItem,
+                        rowIndex = 0,
                         selected = false,
                         compactLayout = paneWidthDp < FORUM_COMPACT_ROW_WIDTH_THRESHOLD,
                         referenceDate = refDate,
@@ -519,16 +538,18 @@ class ForumListBehaviorTest {
         )
     }
 
-    /** U1 验收 3：选中行具 8dp 水平内缩圆角底且紧邻上下分隔线隐藏，普通分隔线缩进至标题起点（标准 68dp / 紧凑 12dp）。 */
+    /** U1 验收 3 & U25 OLED 纯黑回退：选中行具 8dp 水平内缩圆角底且纯黑下紧邻上下分隔线隐藏、普通分隔线统一缩进 16dp（411dp / 274dp）。 */
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Config(qualifiers = "w411dp-h891dp-xhdpi")
     fun forumPane_selectedRowInsetRoundedPill_hidesAdjacentDividers_andIndentsNormalDividers() {
         val harness = UiHarness()
         var paneWidthDp by mutableStateOf(411.dp)
+        var themeMode by mutableStateOf(HiThemeMode.DARK)
+        var pureBlack by mutableStateOf(true)
 
         composeRule.setContent {
-            HiTheme(themeMode = HiThemeMode.LIGHT, seed = HiColorPresets.Brand.toSeed()) {
+            HiTheme(themeMode = themeMode, pureBlack = pureBlack, seed = HiColorPresets.Brand.toSeed()) {
                 Box(Modifier.width(paneWidthDp).background(MaterialTheme.colorScheme.surface)) {
                     ForumPane(
                         source = ForumListSource.Forum(2),
@@ -559,7 +580,7 @@ class ForumListBehaviorTest {
             return best
         }
 
-        // 标准宽 411dp（缩进 68dp）
+        // 标准宽 411dp（OLED 纯黑保留分隔线，缩进 16dp）
         val bmpWide = composeRule.onRoot().captureToImage().asAndroidBitmap()
         val densityPx = composeRule.density.density
         val row1 = composeRule.onNodeWithText("论坛列表测试帖 1").fetchSemanticsNode().boundsInRoot
@@ -602,6 +623,20 @@ class ForumListBehaviorTest {
         assertEquals("紧凑宽普通分隔线在 16dp 缩进左侧不得绘制", 0, maxDeltaAcrossBand(bmpCompact, (10 * densityPx).roundToInt(), cSeamStart, cSeamEnd, cSurfaceBg))
         assertTrue("紧凑宽普通分隔线在 16dp 缩进右侧(24dp)必须可见", maxDeltaAcrossBand(bmpCompact, (24 * densityPx).roundToInt(), cSeamStart, cSeamEnd, cSurfaceBg) >= 8)
         assertTrue("紧凑宽普通分隔线在 16dp 缩进右侧(100dp)必须可见", maxDeltaAcrossBand(bmpCompact, (100 * densityPx).roundToInt(), cSeamStart, cSeamEnd, cSurfaceBg) >= 8)
+
+        // 切回浅色 411dp：选中行仍保持 8dp 内缩圆角高亮且外缘保持纯 background 底色
+        paneWidthDp = 411.dp
+        themeMode = HiThemeMode.LIGHT
+        pureBlack = false
+        composeRule.waitForIdle()
+        val bmpLight = composeRule.onRoot().captureToImage().asAndroidBitmap()
+        val lRow1 = composeRule.onNodeWithText("论坛列表测试帖 1").fetchSemanticsNode().boundsInRoot
+        val lRow2 = composeRule.onNodeWithText("论坛列表测试帖 2").fetchSemanticsNode().boundsInRoot
+        val lightBg = bmpLight.getPixel((2 * densityPx).roundToInt(), lRow1.center.y.roundToInt())
+        val lightSelectedOuter = bmpLight.getPixel((2 * densityPx).roundToInt(), lRow2.center.y.roundToInt())
+        val lightSelectedInner = bmpLight.getPixel((14 * densityPx).roundToInt(), (lRow2.top + 8 * densityPx).roundToInt())
+        assertEquals("浅色选中行外侧 8dp 缩进区应抑制斑马保持纯 background 底色", 0, pixelDelta(lightSelectedOuter, lightBg))
+        assertTrue("浅色选中行内缩胶囊内部应呈 secondaryContainer 着色底", pixelDelta(lightSelectedInner, lightBg) >= 6)
     }
 
     /** 验收 4：更多排序菜单读写 SettingsRepository，今日新帖下不展示排序菜单；发新帖/管理版块回调正常触发。 */

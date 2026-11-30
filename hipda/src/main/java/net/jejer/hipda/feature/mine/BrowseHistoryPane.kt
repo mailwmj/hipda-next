@@ -17,6 +17,8 @@ import java.time.LocalDate
 import kotlinx.coroutines.flow.collectLatest
 import net.jejer.hipda.R
 import net.jejer.hipda.feature.common.*
+import net.jejer.hipda.feature.forum.resolveThreadRowZebraBackground
+import net.jejer.hipda.ui.designsystem.HiTheme
 import net.jejer.hipda.ui.designsystem.feedback.hiPressScale
 import net.jejer.hipda.ui.designsystem.motion.HiMotion
 import net.jejer.hipda.ui.designsystem.state.HiEmptyState
@@ -55,6 +57,7 @@ internal fun BrowseHistoryScreenContent(
     referenceDate: LocalDate = LocalDate.now(),
 ) {
     val cs = MaterialTheme.colorScheme
+    val pureBlack = HiTheme.state.pureBlack
     val title = stringResource(R.string.shell_sidebar_history)
     val isScrolled by rememberListScrolled(listState)
     val scrollToTop = rememberHiScrollToTopAction(listState)
@@ -76,10 +79,15 @@ internal fun BrowseHistoryScreenContent(
                 uiState.isLoading && uiState.items.isEmpty() -> MineListSkeleton(listBottomPadding)
                 uiState.items.isEmpty() -> Box(Modifier.fillMaxSize().padding(listBottomPadding), Alignment.Center) { HiEmptyState(stringResource(R.string.mine_empty_history)) }
                 else -> LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = listBottomPadding) {
-                    items(items = uiState.items, key = { it.tid }) { item ->
+                    itemsIndexed(items = uiState.items, key = { _, it -> it.tid }) { index, item ->
                         val formattedTime = remember(item.lastVisitedAt) { formatHistoryTimestamp(item.lastVisitedAt) }
                         val navArgs = ThreadNavArgs(item.tid, item.title, item.fid.toIntOrNull() ?: 0, item.forumName.takeIf(String::isNotBlank), item.author.takeIf(String::isNotBlank))
-                        Column(Modifier.animateItem(HiMotion.effectsDefault(), HiMotion.spatialDefault(), HiMotion.exit(HiMotion.effectsDefault()))) {
+                        Column(
+                            Modifier
+                                .animateItem(HiMotion.effectsDefault(), HiMotion.spatialDefault(), HiMotion.exit(HiMotion.effectsDefault()))
+                                .fillMaxWidth()
+                                .background(resolveThreadRowZebraBackground(cs, index, pureBlack)),
+                        ) {
                             MineThreadRow(
                                 title = item.title,
                                 forumName = item.forumName,
@@ -93,7 +101,7 @@ internal fun BrowseHistoryScreenContent(
                             ) {
                                 onOpenThread(navArgs)
                             }
-                            MineThreadDivider()
+                            if (pureBlack) MineThreadDivider()
                         }
                     }
                 }
