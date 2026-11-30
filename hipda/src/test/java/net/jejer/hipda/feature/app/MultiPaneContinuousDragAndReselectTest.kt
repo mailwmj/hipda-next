@@ -78,6 +78,8 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import net.jejer.hipda.data.account.SavedAccount
 import net.jejer.hipda.data.auth.AuthRepository
@@ -168,7 +170,7 @@ class MultiPaneContinuousDragAndReselectTest {
     @Test
     fun dataStoreAndFakeRepo_paneMiddleWidth_persistsMutuallyExclusiveWithSplit_andSanitizesCorruptedValues() = runTest {
         val file = File(tempFolder.newFolder(), "m2_settings.preferences_pb")
-        val scope1 = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val scope1 = CoroutineScope(StandardTestDispatcher(testScheduler) + SupervisorJob())
         try {
             val ds1 = createDataStore(file, scope1)
             val repo1: SettingsRepository = DataStoreSettingsRepository(ds1)
@@ -203,9 +205,11 @@ class MultiPaneContinuousDragAndReselectTest {
             repo1.setPaneMiddleWidthLandscapeDp(312)
         } finally {
             scope1.cancel()
+            advanceUntilIdle()
+            scope1.coroutineContext[Job]?.join()
         }
 
-        val scope2 = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val scope2 = CoroutineScope(StandardTestDispatcher(testScheduler) + SupervisorJob())
         try {
             val ds2 = createDataStore(file, scope2)
             val repo2: SettingsRepository = DataStoreSettingsRepository(ds2)
@@ -232,6 +236,8 @@ class MultiPaneContinuousDragAndReselectTest {
             assertNull("类型损坏值必须回退 null", afterCorrupt.paneMiddleWidthLandscapeDp)
         } finally {
             scope2.cancel()
+            advanceUntilIdle()
+            scope2.coroutineContext[Job]?.join()
         }
 
         // FakeSettingsRepository 与真实 DataStore 严格保持相同语义
@@ -596,6 +602,7 @@ class MultiPaneContinuousDragAndReselectTest {
             }
         } finally {
             dsScope.cancel()
+            runBlocking { dsScope.coroutineContext[Job]?.join() }
             file.delete()
         }
     }
