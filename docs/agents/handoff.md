@@ -8,7 +8,7 @@
 
 ## 进行中
 - U18 已合入（底部胶囊 `BottomPill` 玻璃档，R-U18 APPROVE @2f98632 by Carbon，CI 46339572196）。
-- U19（切版块时顶栏上行不跳，第 2 版卡，`card/U19-forum-switch-top`）已派 Neon（2026-11-30），合入前走 R + V（滚动共享状态）。
+- U19 已合入（切版块时顶栏上行保持收起/展开，收起态切到顶部版块对齐不留空条，切换只请求第 1 页；R-U19 APPROVE @52fd03b，V-U19 首轮 FAIL B1 多发第 2 页 → 修复 @d0df003 复验 PASS，CI 46349108378）。
 - U16 已合入 `main`（`5cc2514`，R-U16 APPROVE）；0.5.1 更新说明已补（`0e66398`）。
 - U17 已合入（`f652997`，R-U17 APPROVE）；0.5.1 更新说明已同步（`ad1e704`）。
 - CI-fast 已合入（`da12e99`）；README 配图已按 U16 重做并合入（`7e3b1e9`，脚本 `docs/screenshots/make_readme_shots.py`）。
@@ -25,6 +25,7 @@
 - `MainActivity` 为 `singleTop`，外部应用不带 `NEW_TASK` 拉起时留在调用方任务栈，按使用习惯确认是否要改（R-M7-1 S2）。
 
 ## 审查遗留建议（未做，按需开卡）
+- 切版块顶栏（R-U19）：`ForumPane` 里一次性对齐标记 `booleanArrayOf(true)` 可换成具名包装，提高可读性。
 - 底部胶囊（R-U18）：去掉 `HiGlassBackdropConfig.specularHighlightEnabled` 冗余派生属性与重复令牌 `BottomPillBlurSaturation`；`HiNavigationPill` 对 `glassSuspended` 的重复判断可合并；真机定稿着色后在对比度单测补 `BottomPill` 用例。
 - 账号头像（R-U17）：测试桩改用默认参数以删去插槽过渡重载（约省 25 行）、折行超长定义；账号浮层循环补 `key(account.uid)`；`AccountAvatarEntriesU17Test` 补切号/删号后的地址断言。
 - `NextAppRootOfflineImageLoaderScanTest`（355 行源码扫描）在已有 Coil SPI 外网拦截下偏重，有误报/漏报风险，可收敛为检查拦截记录的轻量 TestRule（R-U16 R2-S1）。
