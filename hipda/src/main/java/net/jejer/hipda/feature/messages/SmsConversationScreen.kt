@@ -162,11 +162,11 @@ fun SmsConversationScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             items(uiState.messages, key = { it.id }) { bubble ->
+                                val avatarName = peerName.ifBlank { bubble.author }
                                 SmsBubbleRow(
                                     item = bubble,
-                                    peerUid = peerUid,
-                                    peerName = peerName,
-                                    onOpenPeerThreads = { uid, name -> onOpenUserProfile(uid, name, true) },
+                                    avatarName = avatarName,
+                                    onPeerAvatarClick = if (peerUid.isNotEmpty()) ({ onOpenUserProfile(peerUid, avatarName, true) }) else null,
                                     onLinkClick = onSafeLinkClick,
                                     onCopy = {
                                         val copiedLabel = resources.getString(R.string.messages_action_copy)
@@ -283,8 +283,7 @@ fun copySmsBubblePlainTextToClipboard(context: Context, label: String, content: 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SmsBubbleRow(
-    item: SmsBubbleUiItem, peerUid: String, peerName: String,
-    onOpenPeerThreads: (uid: String, username: String) -> Unit,
+    item: SmsBubbleUiItem, avatarName: String, onPeerAvatarClick: (() -> Unit)?,
     onLinkClick: (String) -> Unit, onCopy: () -> Unit, onResend: () -> Unit, onDelete: () -> Unit, modifier: Modifier = Modifier,
 ) {
     val cs = MaterialTheme.colorScheme
@@ -299,11 +298,8 @@ private fun SmsBubbleRow(
     val canCopy = remember(rawContent, isPlainText) { extractSmsBubblePlainText(rawContent, isPlainText).isNotEmpty() }
 
     Row(modifier.fillMaxWidth(), horizontalArrangement = if (item.isMine) Arrangement.End else Arrangement.Start, verticalAlignment = Alignment.Bottom) {
-        if (!item.isMine) {
-            val resolvedName = peerName.ifBlank { item.author }
-            val avatarClick: (() -> Unit)? = if (peerUid.isNotBlank()) ({ onOpenPeerThreads(peerUid, resolvedName) }) else null
-            MessageAvatar(item.avatarUrl, item.author, 32.dp, Modifier.padding(end = 8.dp), onClick = avatarClick, accessibilityName = resolvedName)
-        } else SmsDeliveryStatusSlot(item.deliveryStatus, onResend, onDelete)
+        if (!item.isMine) MessageAvatar(item.avatarUrl, avatarName, 32.dp, Modifier.padding(end = 8.dp), onClick = onPeerAvatarClick)
+        else SmsDeliveryStatusSlot(item.deliveryStatus, onResend, onDelete)
         Column(horizontalAlignment = if (item.isMine) Alignment.End else Alignment.Start, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Box {
                 Surface(shape = HiShapeTokens.Medium, color = bubbleBg, contentColor = bubbleFg, modifier = Modifier.widthIn(max = BUBBLE_MAX_WIDTH)) {

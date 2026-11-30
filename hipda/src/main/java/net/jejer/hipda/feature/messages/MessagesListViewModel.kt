@@ -199,10 +199,9 @@ class MessagesListViewModel internal constructor(
         val isNotify = activeTab == ShellSidebarEntry.Notify
         if (!(if (isNotify) notifyRequestedInGen else smsRequestedInGen)) { loadTab(activeTab, false, AccessPriority.UserBlocking); return }
         syncUnreadWatermark(isNotify, if (isNotify) notifyRepository.notifyUnreadCount.value else notifyRepository.smsUnreadCount.value)
-        val shouldRefresh = if (isNotify) notifyNeedsRefreshOnEntry && notifyLoadJob?.isActive != true && !notifyState.value.isLoading && !notifyState.value.isRefreshing
-        else smsNeedsRefreshOnEntry && smsLoadJob?.isActive != true && !smsState.value.isLoading && !smsState.value.isRefreshing
+        val shouldRefresh = if (isNotify) notifyNeedsRefreshOnEntry && notifyLoadJob?.isActive != true
+        else smsNeedsRefreshOnEntry && smsLoadJob?.isActive != true
         if (!shouldRefresh) return
-        if (isNotify) notifyNeedsRefreshOnEntry = false else smsNeedsRefreshOnEntry = false
         val hasItems = if (isNotify) uiState.value.notify.entries.isNotEmpty() else smsState.value.items.isNotEmpty()
         loadTab(activeTab, hasItems, AccessPriority.UserBlocking)
     }
@@ -251,7 +250,9 @@ class MessagesListViewModel internal constructor(
 
     private fun loadTab(entry: ShellSidebarEntry, isRefresh: Boolean, priority: AccessPriority) {
         if (entry == ShellSidebarEntry.Sms) {
-            smsRequestedInGen = true; smsLoadJob?.cancel()
+            smsRequestedInGen = true; smsNeedsRefreshOnEntry = false
+            syncedSmsUnread = notifyRepository.smsUnreadCount.value
+            smsLoadJob?.cancel()
             val had = smsState.value.items.isNotEmpty()
             smsState.update { it.copy(isLoading = !isRefresh && !had, isRefreshing = isRefresh && had, error = if (had) it.error else null, challengeFailure = if (had) it.challengeFailure else null) }
             smsLoadJob = launchTabFetch({ smsRepository.getConversations(false, priority) }, { smsState.value.items.isNotEmpty() },
@@ -262,7 +263,9 @@ class MessagesListViewModel internal constructor(
                 { err, ch, ex, auth -> smsState.update { it.copy(hasLoadedOnce = true, isLoading = false, isRefreshing = false, error = if (!ex || auth) err else null, challengeFailure = if (!ex) ch else null, items = if (auth) emptyList() else it.items) } },
             )
         } else {
-            notifyRequestedInGen = true; notifyLoadJob?.cancel()
+            notifyRequestedInGen = true; notifyNeedsRefreshOnEntry = false
+            syncedNotifyUnread = notifyRepository.notifyUnreadCount.value
+            notifyLoadJob?.cancel()
             val had = uiState.value.notify.entries.isNotEmpty()
             notifyState.update { it.copy(isLoading = !isRefresh && !had, isRefreshing = isRefresh && had, error = if (had) it.error else null, challengeFailure = if (had) it.challengeFailure else null) }
             notifyLoadJob = launchTabFetch({ notifyRepository.getNotifications(priority) }, { uiState.value.notify.entries.isNotEmpty() },
