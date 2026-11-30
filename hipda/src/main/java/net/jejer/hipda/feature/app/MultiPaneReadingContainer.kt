@@ -224,7 +224,6 @@ fun MultiPaneReadingContainer(
     smsConversationContent: @Composable (SmsConversationArgs, Boolean, () -> Unit, PaddingValues) -> Unit = { _, _, _, _ -> },
 ) {
     val density = LocalDensity.current
-    val scope = rememberCoroutineScope()
     val reducedMotion = HiTheme.isReducedMotion
     val middleGlassState = rememberHiGlassState()
     val isActiveDestination = destination == appState.selectedDestination
@@ -392,7 +391,8 @@ fun MultiPaneReadingContainer(
         val maxExpandedPx = with(density) { dragRangeDp.last.dp.toPx() }
         val dragMinPx = if (branchAppState.hasDetailContent) 0f else minExpandedPx
 
-        val controller = remember(scope) { PaneDividerController(initialPx = targetMiddlePx, scope = scope) }
+        val threePaneScope = rememberCoroutineScope()
+        val controller = remember(threePaneScope) { PaneDividerController(initialPx = targetMiddlePx, scope = threePaneScope) }
         var localActivePreset by remember { mutableStateOf<PaneSplit?>(if (persistedMiddleWidthDp != null) null else effectiveSplit) }
         var isDividerFocused by remember { mutableStateOf(false) }
         var hadDetailContent by remember { mutableStateOf(branchAppState.hasDetailContent) }
@@ -458,14 +458,8 @@ fun MultiPaneReadingContainer(
                     getDragRangeDp = { latestDragRangeDp },
                     getDividerX = { latestMiddlePx },
                     getContentWidthPx = { latestContentPx },
-                    onPersistSplit = { split ->
-                        localActivePreset = split
-                        latestOnSplitChange(split)
-                    },
-                    onPersistWidth = { widthDp ->
-                        localActivePreset = null
-                        latestOnMiddleWidthChange(widthDp)
-                    },
+                    getOnPersistSplit = { val commit = latestOnSplitChange; { s -> localActivePreset = s; commit(s) } },
+                    getOnPersistWidth = { val commit = latestOnMiddleWidthChange; { w -> localActivePreset = null; commit(w) } },
                 ),
         ) {
             Row(modifier = Modifier.fillMaxSize()) {
@@ -504,9 +498,10 @@ fun MultiPaneReadingContainer(
                     onFocusedChanged = { isDividerFocused = it },
                     onSelectSplit = { target ->
                         val targetDp = anchorsDp[target] ?: return@PaneDividerHandle
+                        val commit = latestOnSplitChange
                         controller.animateTo(with(density) { targetDp.dp.toPx() }, reducedMotion) {
                             localActivePreset = target
-                            latestOnSplitChange(target)
+                            commit(target)
                         }
                     },
                     modifier = Modifier.align(Alignment.CenterStart).offset { IntOffset(handleOffsetPx, 0) },

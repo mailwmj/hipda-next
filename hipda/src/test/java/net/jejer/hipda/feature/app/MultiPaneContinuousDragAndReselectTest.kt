@@ -610,6 +610,149 @@ class MultiPaneContinuousDragAndReselectTest {
         }
     }
 
+    /**
+     * 闭合 V-M2 第二轮 probe2c 场景 3：
+     * 1. 横屏三栏（933×696，预置 paneMiddleWidthLandscapeDp=300、paneSplitPortrait=DEFAULT）触发折叠动画中途，
+     *    将窗口缩为竖屏单栏（411×891）并驻留跑完 70 帧再扩回 933×696：
+     *    三栏局部作用域必须随离栏立即取消动画协程，既不污染竖屏 paneSplitPortrait，也不在离栏后写入横屏 COLLAPSED，回三栏 UI 与 DataStore 恒为 300dp；
+     * 2. 即便动画进行中回调切换为另一方向，持久化仍严格绑定动画启动时的方向回调，绝不跨方向串写。
+     */
+    @Test
+    @Config(qualifiers = "w933dp-h696dp-xhdpi")
+    fun continuousDrag_midCollapseShrinkToPortraitSinglePaneAndStay_cancelsThreePaneAnimationWithoutPollutingPortrait() {
+        val file = File(tempFolder.newFolder(), "m2_shrink_single_pane.preferences_pb")
+        val dsScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val ds = createDataStore(file, dsScope)
+            val repo = DataStoreSettingsRepository(ds)
+            runBlocking {
+                repo.setPaneSplitPortrait(PaneSplit.DEFAULT)
+                repo.setPaneMiddleWidthLandscapeDp(300)
+            }
+            val harness = MultiPaneTestHarness()
+            val hostVm = NextAppHostViewModel(repo, null, null, null, 1)
+            val windowSize = mutableStateOf(DpSize(933.dp, 696.dp))
+
+            composeRule.setContent {
+                Box(Modifier.size(windowSize.value)) {
+                    MultiPaneResizableWindowHost(windowSize.value) {
+                        CompositionLocalProvider(LocalViewModelStoreOwner provides harness.parentOwner) {
+                            NextAppRoot(
+                                settingsFlow = repo.settings,
+                                currentAccountFlow = harness.authRepo.currentAccount,
+                                smsUnreadCountFlow = harness.smsUnread,
+                                notifyUnreadCountFlow = harness.notifyUnread,
+                                imageLoader = OfflineTestImageLoader,
+                                hostViewModel = hostVm,
+                                forumViewModel = harness.forumViewModel,
+                            )
+                        }
+                    }
+                }
+            }
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("测试帖子标题 1001").performClick()
+            composeRule.waitForIdle()
+            assertEquals(300f, readPaneWidthDp("列表"), 1f)
+
+            val density = composeRule.density
+            composeRule.mainClock.autoAdvance = false
+            try {
+                // 在 933×696 横屏三栏把分隔线拖入 < 110dp 死区（约 70dp）并松手，启动收起动画
+                composeRule.onNodeWithTag(HiShellTestTags.PaneDivider).performTouchInput {
+                    down(center)
+                    repeat(7) {
+                        moveBy(Offset(with(density) { -33.dp.toPx() }, 0f), delayMillis = 45L)
+                    }
+                    advanceEventTime(220L)
+                    up()
+                }
+                composeRule.mainClock.advanceTimeByFrame()
+                composeRule.mainClock.advanceTimeByFrame()
+                val midW = readPaneWidthDp("列表")
+                assertTrue("收起动画中途应位于 (5dp, 95dp)，实际=$midW", midW > 5f && midW < 95f)
+
+                // 动画飞行中途缩窄至竖屏单栏 411×891 并驻留 70 帧（远超完整 spring 时长）
+                composeRule.runOnIdle {
+                    windowSize.value = DpSize(411.dp, 891.dp)
+                    Snapshot.sendApplyNotifications()
+                }
+                repeat(70) { composeRule.mainClock.advanceTimeByFrame() }
+                composeRule.onNodeWithTag(HiShellTestTags.PaneDivider).assertDoesNotExist()
+
+                val afterShrink = runBlocking { repo.settings.first() }
+                assertEquals("横屏折叠动画中途缩单栏驻留：绝不得污染竖屏 paneSplitPortrait", PaneSplit.DEFAULT, afterShrink.paneSplitPortrait)
+                assertNull("横屏操作绝不得污染竖屏 paneMiddleWidthPortraitDp", afterShrink.paneMiddleWidthPortraitDp)
+                assertEquals("离开三栏布局必须立即取消动画协程，横屏原自定义宽 300dp 保持不变", 300, afterShrink.paneMiddleWidthLandscapeDp)
+                assertEquals("离开三栏后横屏档位不得被孤儿协程改为 COLLAPSED", PaneSplit.DEFAULT, afterShrink.paneSplitLandscape)
+
+                // 扩回 933×696 三栏，UI 与 DataStore 宽度均保持 300dp 且右栏 ≥ 360dp
+                composeRule.runOnIdle {
+                    windowSize.value = DpSize(933.dp, 696.dp)
+                    Snapshot.sendApplyNotifications()
+                }
+                repeat(4) { composeRule.mainClock.advanceTimeByFrame() }
+                assertEquals("回三栏后中栏宽度应与 DataStore 保持 300dp", 300f, readPaneWidthDp("列表"), 1f)
+                assertTrue("回三栏后右栏必须 ≥ 360dp", readPaneWidthDp("正文") >= 359.5f)
+            } finally {
+                composeRule.mainClock.autoAdvance = true
+            }
+        } finally {
+            dsScope.cancel()
+            runBlocking { dsScope.coroutineContext[Job]?.join() }
+            file.delete()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w749dp-h559dp-xhdpi")
+    fun continuousDrag_orientationCallbackCapturedAtAnimationStart_neverWritesNewOrientationKey() {
+        val hostVm = NextAppHostViewModel()
+        hostVm.openThread(ThreadNavArgs("1001", "标题", 2))
+        val layout = calculateShellPaneLayout(749f, 559f, hasDetailContent = true)
+        val landscapeWrites = mutableListOf<PaneSplit>()
+        val portraitWrites = mutableListOf<PaneSplit>()
+        val isLandscape = mutableStateOf(true)
+
+        composeRule.setContent {
+            val landscapeNow = isLandscape.value
+            HiTheme {
+                MultiPaneReadingContainer(
+                    paneLayout = layout,
+                    appState = hostVm.state.value,
+                    hostViewModel = hostVm,
+                    contentPadding = PaddingValues(0.dp),
+                    persistedPaneSplit = PaneSplit.DEFAULT,
+                    persistedMiddleWidthDp = null,
+                    onPaneSplitChange = { split -> if (landscapeNow) landscapeWrites += split else portraitWrites += split },
+                    onMiddleWidthChange = {},
+                    forumSwitchStyle = ForumSwitchStyle.TABS,
+                    onOpenSidebarDrawer = null,
+                    forumContent = { _, _, _ -> Text("列表正文") },
+                    detailContent = { _, _, _, _, _ -> Text("详情正文") },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.mainClock.autoAdvance = false
+        try {
+            // 横屏启动切档动画（DEFAULT -> BALANCED），第 2 帧切换方向回调为竖屏，动画结束时仍只写入动画启动时的横屏键
+            invokeDividerAction("均衡")
+            composeRule.mainClock.advanceTimeByFrame()
+            composeRule.mainClock.advanceTimeByFrame()
+            composeRule.runOnIdle {
+                isLandscape.value = false
+                Snapshot.sendApplyNotifications()
+            }
+            repeat(60) { composeRule.mainClock.advanceTimeByFrame() }
+            assertEquals("动画启动于横屏，完成后只允许写入横屏键", listOf(PaneSplit.BALANCED), landscapeWrites)
+            assertTrue("动画中途方向回调切换后绝不得写入竖屏键：$portraitWrites", portraitWrites.isEmpty())
+        } finally {
+            composeRule.mainClock.autoAdvance = true
+        }
+    }
+
     @Test
     @Config(qualifiers = "w933dp-h696dp-xhdpi")
     fun coldSettingsFlow_restoresPersistedCustomMiddleWidthOnFirstFrameWithoutFlash() {

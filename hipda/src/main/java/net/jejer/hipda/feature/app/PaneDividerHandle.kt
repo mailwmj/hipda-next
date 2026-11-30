@@ -167,8 +167,8 @@ internal fun Modifier.paneDividerDrag(
     getDragRangeDp: () -> IntRange,
     getDividerX: () -> Float,
     getContentWidthPx: () -> Float,
-    onPersistSplit: (PaneSplit) -> Unit,
-    onPersistWidth: (Int) -> Unit,
+    getOnPersistSplit: () -> (PaneSplit) -> Unit,
+    getOnPersistWidth: () -> (Int) -> Unit,
 ): Modifier = if (!enabled) this else pointerInput(controller) {
     val touchSlop = viewConfiguration.touchSlop
     val hitW = PANE_DIVIDER_HIT_WIDTH.toPx()
@@ -182,6 +182,8 @@ internal fun Modifier.paneDividerDrag(
         var dragging = false
         var settled = false
         var lastX = down.position.x
+        var persistSplit: ((PaneSplit) -> Unit)? = null
+        var persistWidth: ((Int) -> Unit)? = null
         val tracker = VelocityTracker()
         try {
             while (true) {
@@ -193,6 +195,8 @@ internal fun Modifier.paneDividerDrag(
                     if (abs(dy) > touchSlop && abs(dy) > abs(dx)) break
                     if (abs(dx) <= touchSlop || abs(dx) < abs(dy)) continue
                     dragging = true
+                    persistSplit = getOnPersistSplit()
+                    persistWidth = getOnPersistWidth()
                     controller.beginDrag()
                     tracker.resetTracking()
                     tracker.addPointerInputChange(down)
@@ -213,7 +217,7 @@ internal fun Modifier.paneDividerDrag(
                 if (!change.pressed) {
                     settled = true
                     val vx = tracker.calculateVelocity().x.takeIf { it.isFinite() } ?: 0f
-                    controller.endDrag(vx, range, pxPerDp, hasDetail, velocityThresholdPx, getReducedMotion(), onPersistSplit, onPersistWidth)
+                    controller.endDrag(vx, range, pxPerDp, hasDetail, velocityThresholdPx, getReducedMotion(), requireNotNull(persistSplit), requireNotNull(persistWidth))
                     Snapshot.sendApplyNotifications()
                     break
                 }
