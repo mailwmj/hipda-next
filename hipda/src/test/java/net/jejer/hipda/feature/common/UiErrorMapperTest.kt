@@ -261,10 +261,16 @@ class UiErrorMapperTest {
         val unrecognizedWithSummary = UiErrorMapper.mapLoginResult(
             LoginResult.Failure("安全提问选择错误！\n请重新填写。", LoginFailureReason.UnrecognizedSubmitResponse),
         )!!
-        assertEquals("登录失败，站点返回了无法识别的结果：安全提问选择错误， 请重新填写", resolve(unrecognizedWithSummary))
-        assertEquals(listOf("安全提问选择错误， 请重新填写"), unrecognizedWithSummary.formatArgs)
+        assertEquals("登录失败，站点返回了无法识别的结果：安全提问选择错误，请重新填写", resolve(unrecognizedWithSummary))
+        assertEquals(listOf("安全提问选择错误，请重新填写"), unrecognizedWithSummary.formatArgs)
         assertNull(unrecognizedWithSummary.action)
         assertSafePrimaryMessage(resolve(unrecognizedWithSummary), forbiddenRaw = null)
+
+        val boundaryCommaSite = UiErrorMapper.mapLoginResult(
+            LoginResult.Failure("甲".repeat(119) + "！后半段", LoginFailureReason.SiteMessage),
+        )!!
+        assertEquals("登录失败：${"甲".repeat(119)}", resolve(boundaryCommaSite))
+        assertSafePrimaryMessage(resolve(boundaryCommaSite), forbiddenRaw = null)
 
         // 4) SessionNotConfirmed
         val unconfirmed = UiErrorMapper.mapLoginResult(

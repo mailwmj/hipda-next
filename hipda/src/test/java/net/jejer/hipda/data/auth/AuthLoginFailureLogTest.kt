@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import dagger.Provides
 import java.io.File
 import java.io.IOException
+import java.net.URLEncoder
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
@@ -33,6 +34,7 @@ import net.jejer.hipda.data.network.access.SiteAccessGateway
 import net.jejer.hipda.data.network.access.SolveResult
 import net.jejer.hipda.data.settings.AppSettings
 import net.jejer.hipda.di.AuthModule
+import net.jejer.hipda.feature.common.UiErrorMapper
 import net.jejer.hipda.feature.settings.AndroidSettingsErrorLogStore
 import net.jejer.hipda.ui.CrashLogExceptionHandler
 import okhttp3.Cookie
@@ -500,6 +502,187 @@ class AuthLoginFailureLogTest {
         assertTrue("Disk log should contain [USER] placeholder:\n$rawOnDisk", rawOnDisk.contains("[USER]"))
         assertTrue("Disk log should contain [REDACTED] placeholder:\n$rawOnDisk", rawOnDisk.contains("[REDACTED]"))
         assertTrue("Settings store should include login-errors.log header:\n$fromSettingsStore", fromSettingsStore.contains("=== login-errors.log ==="))
+    }
+
+    @Test
+    fun b1_uiRenderedCopyDetailsAndSwitchSessionExpiredReason_neverLeakCredentialsOrCookies() = runBlocking {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val repo = createRepo()
+        val forumUrl = server.url("/forum/")
+        val username = "RealUiAlice99"
+        val plainPassword = "UiSecretPw!77"
+        val md5Password = computeLegacyPasswordMd5(plainPassword)
+        val securityAnswer = "蓝色星星"
+        val utf8Answer = URLEncoder.encode(securityAnswer, "UTF-8")
+        val gbkAnswer = URLEncoder.encode(securityAnswer, "GBK")
+        val formhash = "fh_ui_secret_99"
+        val cdbAuth = "ck_ui_auth_11"
+        val cdbSid = "ck_ui_sid_22"
+        val cfClearance = "cf_ui_clr_33"
+        val cfBm = "cf_ui_bm_44"
+
+        cookieStore.saveFromResponse(
+            forumUrl,
+            listOf(
+                Cookie.Builder().name("cf_clearance").value(cfClearance).hostOnlyDomain(forumUrl.host).path("/").build(),
+                Cookie.Builder().name("__cf_bm").value(cfBm).hostOnlyDomain(forumUrl.host).path("/").build(),
+            ),
+        )
+        val cookieHeaders = listOf(
+            "Set-Cookie" to "cdb_auth=$cdbAuth; Path=/",
+            "Set-Cookie" to "cdb_sid=$cdbSid; Path=/",
+            "Set-Cookie" to "cf_clearance=$cfClearance; Path=/",
+            "Set-Cookie" to "__cf_bm=$cfBm; Path=/",
+        )
+
+        val forbidden = listOf(
+            username,
+            plainPassword,
+            md5Password,
+            securityAnswer,
+            utf8Answer,
+            gbkAnswer,
+            formhash,
+            cdbAuth,
+            cdbSid,
+            cfClearance,
+            cfBm,
+        )
+
+        suspend fun assertSurfacesClean(label: String, result: LoginResult, extraState: String = "") {
+            val uiErr = requireNotNull(UiErrorMapper.mapLoginResult(result))
+            val uiText = if (uiErr.formatArgs.isEmpty()) {
+                context.getString(uiErr.messageRes)
+            } else {
+                context.getString(uiErr.messageRes, *uiErr.formatArgs.toTypedArray())
+            }
+            val uiDetails = uiErr.details.orEmpty()
+            val resultMsg = when (result) {
+                is LoginResult.Failure -> result.message
+                is LoginResult.InvalidCredentials -> result.message
+                else -> ""
+            }
+            val disk = File(logsDir, FileLoginErrorLogWriter.LOG_FILE_NAME).readText(Charsets.UTF_8)
+            val settingsLog = AndroidSettingsErrorLogStore(logsDir).readSanitizedLogs()
+            val surfaces = mapOf(
+                "result.message" to resultMsg,
+                "UI text" to uiText,
+                "UI details" to uiDetails,
+                "state" to extraState,
+                "disk" to disk,
+                "settings" to settingsLog,
+            )
+            for ((name, value) in surfaces) {
+                for (secret in forbidden) {
+                    assertFalse("$label leaked '$secret' into $name:\n$value", value.contains(secret, ignoreCase = true))
+                }
+            }
+        }
+
+        // 1) GET SiteAlert with GET-page formhash link, bare cookies, URL-encoded answer, plaintext/MD5 password, username
+        for (echo in listOf(plainPassword, md5Password, securityAnswer, utf8Answer, gbkAnswer, formhash, cdbAuth, cdbSid, cfClearance, cfBm, username)) {
+            server.enqueue(
+                gbkHtmlResponse(
+                    """<html><body><a href="logging.php?action=logout&amp;formhash=$formhash">退出</a><div class="alert_error">站点提示 $echo 已拒绝</div></body></html>""",
+                    headers = cookieHeaders,
+                ),
+            )
+            val res = repo.login(username, plainPassword, securityQuestionId = 2, securityAnswer = securityAnswer)
+            assertEquals(LoginFailureReason.SiteMessage, (res as LoginResult.Failure).reason)
+            assertSurfacesClean("GET SiteAlert($echo)", res)
+        }
+
+        // 2) POST non-XML HTTP 200 fallback echoing secrets in body().text()
+        for (echo in listOf(plainPassword, md5Password, securityAnswer, utf8Answer, gbkAnswer, formhash, cdbAuth, cdbSid, cfClearance, cfBm, username)) {
+            server.enqueue(gbkHtmlResponse(AuthTestFixtures.loginFormHtml(formhash), headers = cookieHeaders))
+            server.enqueue(gbkHtmlResponse("""<html><body><p>未知回退 $echo 结束</p></body></html>""", headers = cookieHeaders))
+            val res = repo.login(username, plainPassword, securityQuestionId = 2, securityAnswer = securityAnswer)
+            assertEquals(LoginFailureReason.UnrecognizedSubmitResponse, (res as LoginResult.Failure).reason)
+            assertSurfacesClean("POST UnknownError($echo)", res)
+        }
+
+        // 3) switchAccount with stored passwordMd5 & securityAnswer: UI text, details, AND SessionExpired.reason must stay clean
+        val savedA = SavedAccount("30001", "ActiveA", computeLegacyPasswordMd5("ActivePw"), lastLoginAt = 1_000L)
+        val savedB = SavedAccount("30002", username, md5Password, securityQuestionId = 2, securityAnswer = securityAnswer, lastLoginAt = 2_000L)
+        credentialsStore.upsert(savedA)
+        credentialsStore.upsert(savedB)
+        credentialsStore.setActive(savedA.uid)
+
+        server.enqueue(gbkHtmlResponse(AuthTestFixtures.loginFormHtml(formhash), headers = cookieHeaders))
+        server.enqueue(gbkHtmlResponse("""<html><body><div class="alert_error">切号失败 $md5Password $securityAnswer $cdbAuth</div></body></html>""", headers = cookieHeaders))
+        val switchRes = repo.switchAccount(savedB.uid)
+        assertEquals(LoginFailureReason.UnrecognizedSubmitResponse, (switchRes as LoginResult.Failure).reason)
+        val expiredState = repo.authState.value as AuthState.SessionExpired
+        assertSurfacesClean("switchAccount", switchRes, extraState = expiredState.reason.orEmpty())
+
+        // S1: switchAccount empty UnknownError sets SessionExpired.reason to null instead of ""
+        server.enqueue(gbkHtmlResponse(AuthTestFixtures.loginFormHtml(formhash)))
+        server.enqueue(gbkXmlResponse("""<?xml version="1.0" encoding="gbk"?><root><![CDATA[<script>only()</script>]]></root>"""))
+        val emptySwitchRes = repo.switchAccount(savedB.uid)
+        assertEquals(LoginFailureReason.UnrecognizedSubmitResponse, (emptySwitchRes as LoginResult.Failure).reason)
+        assertEquals(null, (repo.authState.value as AuthState.SessionExpired).reason)
+    }
+
+    @Test
+    fun b2a_crossBoundarySecretsPast120And200Chars_redactedBeforeTruncationInBothUiAndDiskLog() = runBlocking {
+        val repo = createRepo()
+        val secretPw = "BoundaryPass_987654"
+        val secretAns = "BoundaryAnswer_123456"
+        val formhash = "fh_b2a_01"
+
+        // POST UnknownError: bare secret starts at char 104 (crosses 120-char boundary!)
+        server.enqueue(gbkHtmlResponse(AuthTestFixtures.loginFormHtml(formhash)))
+        val longUnknownBody = "提示".repeat(52) + secretPw
+        server.enqueue(gbkXmlResponse("""<?xml version="1.0" encoding="gbk"?><root><![CDATA[$longUnknownBody]]></root>"""))
+        val unknownRes = repo.login("UserB2a", secretPw, securityQuestionId = 1, securityAnswer = secretAns) as LoginResult.Failure
+        assertEquals(LoginFailureReason.UnrecognizedSubmitResponse, unknownRes.reason)
+        assertTrue(unknownRes.message.length <= 120)
+        assertFalse("UnknownError UI message leaked secret prefix: ${unknownRes.message}", unknownRes.message.contains("Boundary"))
+
+        // POST InvalidCredentials without "次": bare secret starts at char 189 (crosses old 200-char parser cap!)
+        server.enqueue(gbkHtmlResponse(AuthTestFixtures.loginFormHtml(formhash)))
+        val longFailBody = "登录失败，" + "说明".repeat(92) + secretAns
+        server.enqueue(gbkXmlResponse("""<?xml version="1.0" encoding="gbk"?><root><![CDATA[$longFailBody]]></root>"""))
+        val failRes = repo.login("UserB2a", secretPw, securityQuestionId = 1, securityAnswer = secretAns) as LoginResult.InvalidCredentials
+        assertFalse("InvalidCredentials message leaked secret prefix: ${failRes.message}", failRes.message.contains("Boundary"))
+
+        val disk = File(logsDir, FileLoginErrorLogWriter.LOG_FILE_NAME).readText(Charsets.UTF_8)
+        assertFalse("Disk log leaked boundary password/answer prefix:\n$disk", disk.contains("Boundary"))
+    }
+
+    @Test
+    fun b2b_untrimmedAndMultiSpaceCredentialsAndUsername_redactedAfterJsoupWhitespaceCollapse() = runBlocking {
+        val repo = createRepo()
+        val rawPassword = "My  Secret\tPw "
+        val rawAnswer = "  MySecretAns  End "
+        val rawUsername = "Alice  Bob"
+        val formhash = "fh_b2b_01"
+
+        // Server echoes secrets inside HTML; Jsoup collapses whitespace to single space & trims edges
+        server.enqueue(gbkHtmlResponse(AuthTestFixtures.loginFormHtml(formhash)))
+        server.enqueue(
+            gbkHtmlResponse(
+                """<html><body><div class="alert_error">用户 $rawUsername 密码 $rawPassword 回答 $rawAnswer 错误</div></body></html>""",
+            ),
+        )
+        val res = repo.login(
+            username = rawUsername,
+            passwordOrMd5 = rawPassword,
+            securityQuestionId = 1,
+            securityAnswer = rawAnswer,
+        ) as LoginResult.Failure
+        assertEquals(LoginFailureReason.UnrecognizedSubmitResponse, res.reason)
+
+        val disk = File(logsDir, FileLoginErrorLogWriter.LOG_FILE_NAME).readText(Charsets.UTF_8)
+        val settingsLog = AndroidSettingsErrorLogStore(logsDir).readSanitizedLogs()
+        val leakedTokens = listOf("My Secret Pw", "MySecretAns End", "MySecretAns", "Alice Bob")
+        for (surface in listOf(res.message, disk, settingsLog)) {
+            for (token in leakedTokens) {
+                assertFalse("Leaked whitespace-collapsed token '$token':\n$surface", surface.contains(token, ignoreCase = true))
+            }
+        }
+        assertTrue("Expected [USER] in disk log:\n$disk", disk.contains("[USER]"))
+        assertTrue("Expected [REDACTED] in disk log:\n$disk", disk.contains("[REDACTED]"))
     }
 
     companion object {

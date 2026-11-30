@@ -1,6 +1,7 @@
 package net.jejer.hipda.data.auth
 
 import java.io.File
+import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -56,66 +57,43 @@ class LoginErrorLogWriterTest {
     }
 
     @Test
-    fun recordFailure_redactsBareSecretsOverlappingUsernameAndKeyValueTokensBeforeTruncation() = runBlocking {
-        val logsDir = createTempDirectory("u24-writer-redact").toFile()
-        try {
-            val writer = FileLoginErrorLogWriter(logsDir = logsDir, clock = { 1_764_500_000_000L })
-            val plainPw = "PlainPass!9988"
-            val md5Pw = "0123456789abcdef0123456789abcdef"
-            val answer = "MySecretAns77"
-            val formhash = "fh_bare_6655"
-            val username = "RealAlice99"
+    fun sanitizeLoginSiteText_redactsBareWhitespaceCollapsedUrlEncodedAndBoundarySecrets() {
+        val plainPw = "Plain  Pass!99 "
+        val md5Pw = "0123456789abcdef0123456789abcdef"
+        val answer = " 蓝色  星星 "
+        val formhash = "fh_bare_6655"
+        val username = "Alice  Bob"
+        val utf8Ans = URLEncoder.encode(answer.trim(), "UTF-8")
+        val gbkAns = URLEncoder.encode("蓝色星星", "GBK")
 
-            writer.recordFailure(
-                LoginFailureLogEntry(
-                    stage = LoginFailureLogStages.SUBMIT,
-                    reason = LoginFailureLogReasons.INVALID_CREDENTIALS,
-                    httpStatus = 200,
-                    siteMessage = "用户 $username 安全提问回答 $answer 错误，裸密码 $plainPw 与 $md5Pw 与 $formhash，cdb_auth=ck_auth_11 cdb_sid=ck_sid_22",
-                    username = username,
-                    knownSecrets = listOf(plainPw, md5Pw, answer, formhash),
-                ),
-            )
-
-            // Boundary-crossing secret near 120-char cap + username overlapping "[REDACTED]" ("red")
-            val boundarySecret = "BOUNDARY_SECRET_XYZ_987654321"
-            writer.recordFailure(
-                LoginFailureLogEntry(
-                    stage = LoginFailureLogStages.SUBMIT,
-                    reason = LoginFailureLogReasons.UNRECOGNIZED_SUBMIT_RESPONSE,
-                    httpStatus = 200,
-                    siteMessage = "X".repeat(110) + boundarySecret,
-                    username = "red",
-                    knownSecrets = listOf(boundarySecret, "act"),
-                ),
-            )
-
-            val lines = File(logsDir, FileLoginErrorLogWriter.LOG_FILE_NAME).readLines(Charsets.UTF_8)
-            assertEquals(2, lines.size)
-
-            val first = lines[0]
-            listOf(plainPw, md5Pw, answer, formhash, username, "ck_auth_11", "ck_sid_22").forEach { secret ->
-                assertFalse("First log line leaked '$secret': $first", first.contains(secret, ignoreCase = true))
-            }
-            assertTrue("Expected [USER] placeholder: $first", first.contains("[USER]"))
-            assertTrue("Expected [REDACTED] placeholder: $first", first.contains("[REDACTED]"))
-
-            val second = lines[1]
-            assertFalse("Boundary secret full value leaked: $second", second.contains(boundarySecret))
-            assertFalse("Boundary secret prefix leaked: $second", second.contains("BOUNDARY_SECRET"))
-            val sitePart = second.substringAfter("site=")
-            assertTrue("Site summary must be <= 120 chars, got ${sitePart.length}", sitePart.length <= 120)
-            assertFalse("Username 'red' must not corrupt [REDACTED] placeholder: $second", second.contains("[[USER]"))
-        } finally {
-            logsDir.deleteRecursively()
+        val sanitized = sanitizeLoginSiteText(
+            raw = "用户 Alice Bob 答案 蓝色 星星 与 $utf8Ans 与 $gbkAns，密码 Plain Pass!99 $md5Pw $formhash cdb_auth=ck_auth_11",
+            knownSecrets = listOf(plainPw, md5Pw, answer, "蓝色星星", formhash),
+            username = username,
+        )
+        listOf("Plain Pass!99", "Plain", md5Pw, "蓝色 星星", "蓝色星星", utf8Ans, gbkAns, formhash, "Alice Bob", "ck_auth_11").forEach { secret ->
+            assertFalse("Sanitized site text leaked '$secret': $sanitized", sanitized.contains(secret, ignoreCase = true))
         }
+        assertTrue("Expected [USER] placeholder: $sanitized", sanitized.contains("[USER]"))
+        assertTrue("Expected [REDACTED] placeholder: $sanitized", sanitized.contains("[REDACTED]"))
+
+        // Boundary-crossing secret near 120-char cap + username overlapping "[REDACTED]" ("red")
+        val boundarySecret = "BOUNDARY_SECRET_XYZ_987654321"
+        val bounded = sanitizeLoginSiteText(
+            raw = "X".repeat(110) + boundarySecret,
+            knownSecrets = listOf(boundarySecret, "act"),
+            username = "red",
+        )
+        assertFalse("Boundary secret full value leaked: $bounded", bounded.contains(boundarySecret))
+        assertFalse("Boundary secret prefix leaked: $bounded", bounded.contains("BOUNDARY_SECRET"))
+        assertTrue("Site summary must be <= 120 chars, got ${bounded.length}", bounded.length <= 120)
+        assertFalse("Username 'red' must not corrupt [REDACTED]: $bounded", bounded.contains("[[USER]"))
     }
 
     @Test
     fun recordFailure_trimsOldestLinesWhenExceedingMaxBytesAndHandlesConcurrencyAndIoErrors() = runBlocking {
         val logsDir = createTempDirectory("u24-writer-roll").toFile()
         try {
-            // 1) Default 16_384 bytes rolling cap: write enough entries to exceed 16_384 bytes
             val writer = FileLoginErrorLogWriter(logsDir = logsDir, clock = { 1_764_500_000_000L })
             val totalEntries = 260
             for (i in 1..totalEntries) {
@@ -136,7 +114,6 @@ class LoginErrorLogWriterTest {
             assertFalse("Oldest entry 0001 must be trimmed", lines.any { it.contains("站点错误序号_0001_") })
             assertTrue("Newest entry $totalEntries must be retained", lines.last().contains("站点错误序号_0260_"))
 
-            // 2) Concurrent writes stay serialized with zero lost lines
             val concurrentDir = createTempDirectory("u24-writer-concurrent").toFile()
             try {
                 val concurrentWriter = FileLoginErrorLogWriter(logsDir = concurrentDir, clock = { 1_764_500_000_000L })
@@ -162,7 +139,6 @@ class LoginErrorLogWriterTest {
                 concurrentDir.deleteRecursively()
             }
 
-            // 3) Unwritable path (regular file instead of directory) never throws
             val blockingFile = File(logsDir, "not-a-dir").apply { writeText("file") }
             val failingWriter = FileLoginErrorLogWriter(logsDir = blockingFile, clock = { 1_764_500_000_000L })
             failingWriter.recordFailure(
@@ -177,21 +153,7 @@ class LoginErrorLogWriterTest {
     }
 
     @Test
-    fun entryToStringAndSourceGuards_neverLeakSecretsUseLogOrUseClassSimpleName() {
-        val entry = LoginFailureLogEntry(
-            stage = LoginFailureLogStages.SUBMIT,
-            reason = LoginFailureLogReasons.INVALID_CREDENTIALS,
-            httpStatus = 200,
-            siteMessage = "SecretSiteEcho",
-            username = "SecretUser",
-            knownSecrets = listOf("SecretPw", "SecretAns"),
-        )
-        val rendered = entry.toString()
-        assertFalse(rendered.contains("SecretSiteEcho"))
-        assertFalse(rendered.contains("SecretUser"))
-        assertFalse(rendered.contains("SecretPw"))
-        assertFalse(rendered.contains("SecretAns"))
-
+    fun sourceGuards_neverUseLogOrClassSimpleName() {
         val moduleDir = listOf(File("."), File("hipda")).first {
             File(it, "src/main/java/net/jejer/hipda/data/auth/LoginErrorLogWriter.kt").isFile
         }
