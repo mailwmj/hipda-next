@@ -84,6 +84,7 @@ import net.jejer.hipda.feature.compose.referenceRightPaneWidthDp
 import net.jejer.hipda.feature.compose.rememberFullEditorHostController
 import net.jejer.hipda.feature.forum.ForumPane
 import net.jejer.hipda.feature.forum.ForumViewModel
+import net.jejer.hipda.feature.forum.rememberForumTopBarScrollState
 import net.jejer.hipda.feature.imageviewer.ImageViewerBottomBarHeight
 import net.jejer.hipda.feature.routing.AndroidExternalLinkOpener
 import net.jejer.hipda.feature.routing.AttachmentDownloadResult
@@ -379,6 +380,7 @@ fun NextAppRoot(
 
     HiTheme(themeConfig.themeMode, themeConfig.pureBlack, themeConfig.seed, themeConfig.fontSizeStep, themeConfig.lineHeightPreset) {
         SyncHiEdgeToEdge(darkTheme = HiTheme.state.darkTheme || isImageViewerOpen)
+        val forumTopBarScrollState = rememberForumTopBarScrollState(collapsible = !currentPaneLayout.isSidebar)
         CompositionLocalProvider(
             LocalHiImageLoader provides (imageLoader ?: LocalHiImageLoader.current),
             LocalPaneSnackbarController provides snackbarController,
@@ -444,6 +446,7 @@ fun NextAppRoot(
                                     )
                                 },
                                 viewModel = forumViewModel,
+                                topBarScrollState = forumTopBarScrollState,
                             )
                         },
                         detailContent = { args, chromeSpec, padding, listState, onBack ->
