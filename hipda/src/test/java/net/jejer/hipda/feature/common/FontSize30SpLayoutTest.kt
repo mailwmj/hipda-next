@@ -37,6 +37,7 @@ import net.jejer.hipda.data.post.PostSubmitResult
 import net.jejer.hipda.data.post.PrePostResult
 import net.jejer.hipda.data.settings.AppSettings
 import net.jejer.hipda.data.settings.FakeSettingsRepository
+import net.jejer.hipda.data.settings.ForumSwitchStyle
 import net.jejer.hipda.data.threadlist.ThreadListItem
 import net.jejer.hipda.data.threaddetail.ThreadDetailFloorItem
 import net.jejer.hipda.feature.app.OfflineTestImageLoader
@@ -841,6 +842,7 @@ class FontSize30SpLayoutTest {
                                         onNewThreadClick = {},
                                         onSelectSortByPostTime = {},
                                         onManageForumsClick = {},
+                                        onOpenSidebar = null,
                                     )
                                 }
                                 Box(Modifier.fillMaxWidth().testTag("bar_detail")) {
@@ -998,6 +1000,180 @@ class FontSize30SpLayoutTest {
         assertContainedIn("侧栏账号行", accountRowBounds, sidebarBounds)
         val collapseBtnBounds = onNodeWithTag(HiShellTestTags.SidebarToggleButton).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         assertNoHorizontalOverlap("侧栏账号行", accountRowBounds, "收起侧栏按钮", collapseBtnBounds)
+    }
+
+    // ---- 9. U22 窄屏侧边栏模式顶栏、240dp 侧栏浮层与设置「版块切换」分段条（30sp × 1.3） ----
+
+    @Test
+    @Config(qualifiers = FeatureScreenshotQualifiers.PHONE_411_891, fontScale = 1.3f)
+    fun u22NarrowSidebarAndSettingsSwitch_w411_step10_scale130_unclippedAndNonOverlapping() =
+        assertU22NarrowSidebarAndSettingsAt30Sp()
+
+    @Test
+    @Config(qualifiers = FeatureScreenshotQualifiers.NARROW_340_800, fontScale = 1.3f)
+    fun u22NarrowSidebarAndSettingsSwitch_w340_step10_scale130_unclippedAndNonOverlapping() =
+        assertU22NarrowSidebarAndSettingsAt30Sp()
+
+    private fun assertU22NarrowSidebarAndSettingsAt30Sp() = withAnimatorDurationScale(0f) {
+        val settingsRepo = FakeSettingsRepository(
+            AppSettings(
+                fontStep = AppSettings.MAX_FONT_STEP,
+                forumSwitchStyle = ForumSwitchStyle.TABS,
+            ),
+        )
+        val settingsVm = SettingsViewModel(
+            settingsRepository = settingsRepo,
+            notificationScheduler = object : NotificationScheduler {
+                override fun syncSchedule(notificationsEnabled: Boolean) = Unit
+                override suspend fun syncFromSettings() = Unit
+                override fun schedule() = Unit
+                override fun cancel() = Unit
+            },
+            cacheManager = object : SettingsCacheManager {
+                override suspend fun getImageCacheSizeBytes(): Long = 0L
+                override suspend fun clearImageCache(): Long = 0L
+                override suspend fun clearWebCache(): Long = 0L
+            },
+            errorLogStore = SettingsErrorLogStore { "" },
+        )
+        var showSettings by mutableStateOf(false)
+
+        setContent {
+            CompositionLocalProvider(LocalHiImageLoader provides OfflineTestImageLoader) {
+                HiTheme(
+                    themeMode = HiThemeMode.LIGHT,
+                    seed = HiColorPresets.Brand.toSeed(),
+                    fontSizeStep = HiFontSizeStep.STEP_10,
+                ) {
+                    if (!showSettings) {
+                        HiAdaptiveShell(
+                            selected = ShellDestination.Forum,
+                            onSelect = {},
+                            sidebarState = HiSidebarState(
+                                selectedEntry = ShellSidebarEntry.Forum(6),
+                                followedForumIds = ForumMetadataRegistry.DefaultFollowedForumIds,
+                                unreadSmsCount = 2,
+                                unreadNotifyCount = 5,
+                                account = HiSidebarAccount(username = "HiPDA_User"),
+                            ),
+                            allowNarrowModalSidebar = true,
+                        ) { _, _ ->
+                            val scrollState = rememberForumTopBarScrollState(collapsible = false)
+                            Column(Modifier.fillMaxSize()) {
+                                Box(Modifier.fillMaxWidth().testTag("u22_sidebar_topbar")) {
+                                    ForumTopBar(
+                                        title = "Buy & Sell",
+                                        source = ForumListSource.Forum(6),
+                                        followedForums = ForumMetadataRegistry.DefaultFollowedForumIds,
+                                        sortByPostTime = false,
+                                        showForumTabs = false,
+                                        glassState = null,
+                                        isScrolled = { false },
+                                        scrollState = scrollState,
+                                        onSelectSource = {},
+                                        onNewThreadClick = {},
+                                        onSelectSortByPostTime = {},
+                                        onManageForumsClick = {},
+                                        onOpenSidebar = onOpenSidebarDrawer,
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        SettingsDetailPane(
+                            group = SettingsGroup.ForumAndPost,
+                            viewModel = settingsVm,
+                            onOpenSystemNotificationSettings = { false },
+                            showBack = true,
+                            onBack = {},
+                            onOpenThread = {},
+                            blacklistContent = { _, _ -> },
+                            contentPadding = PaddingValues(0.dp),
+                        )
+                    }
+                }
+            }
+        }
+        waitForIdle()
+
+        // 9a. 侧边栏模式顶栏：菜单按钮 + 标题 + 筛选/发帖/更多按钮在 48dp 顶栏内无裁切不重叠
+        val barBounds = onNodeWithTag("u22_sidebar_topbar").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val menuBtnNode = onNodeWithContentDescription("展开侧栏").assertIsDisplayed().fetchSemanticsNode()
+        val filterBtnBounds = onNodeWithContentDescription("分类").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val titleNode = onNodeWithText("Buy & Sell").assertIsDisplayed().fetchSemanticsNode()
+        val titleLayout = getTextLayoutResult(titleNode)
+        val bar48Px = with(density) { 48.dp.toPx() }
+        assertTrue("侧栏菜单按钮宽应 >= 48dp", with(density) { menuBtnNode.boundsInRoot.width.toDp() } >= 48.dp)
+        assertTrue("侧栏菜单按钮高应 >= 48dp", with(density) { menuBtnNode.boundsInRoot.height.toDp() } >= 48.dp)
+        assertEquals("侧栏顶栏标题 titleLarge 必须封顶 20sp", 20.sp, titleLayout.layoutInput.style.fontSize)
+        assertRenderedLinesUnclipped("侧栏顶栏标题", titleNode, titleLayout)
+        assertTrue(
+            "侧栏顶栏标题行高必须 <= 48dp",
+            (titleLayout.getLineBottom(0) - titleLayout.getLineTop(0)) <= bar48Px + 0.5f,
+        )
+        assertContainedIn("侧栏菜单按钮", menuBtnNode.boundsInRoot, barBounds)
+        assertContainedIn("侧栏顶栏标题", titleNode.boundsInRoot, barBounds)
+        assertNoHorizontalOverlap("侧栏菜单按钮", menuBtnNode.boundsInRoot, "侧栏顶栏标题", titleNode.boundsInRoot)
+        assertNoHorizontalOverlap("侧栏顶栏标题", titleNode.boundsInRoot, "分类筛选按钮", filterBtnBounds)
+
+        // 9b. 240dp 侧栏浮层打开态：宽度 240dp，48dp 账号行与版块条目在 30sp × 1.3 下不裁切不重叠
+        onNodeWithContentDescription("展开侧栏").performClick()
+        waitForIdle()
+        val drawerBounds = onNodeWithTag(HiShellTestTags.SidebarModalDrawer).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertEquals("240dp 侧栏浮层宽度应精确匹配", 240f, with(density) { drawerBounds.width.toDp().value }, 1.5f)
+        val accountRowBounds = onNodeWithTag(HiShellTestTags.SidebarAccountRow).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val accountText = onNodeWithText("HiPDA_User", useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode()
+        val accountLayout = getTextLayoutResult(accountText)
+        assertEquals("侧栏浮层账号行 titleSmall 必须封顶 16sp", 16.sp, accountLayout.layoutInput.style.fontSize)
+        assertRenderedLinesUnclipped("侧栏浮层账号行", accountText, accountLayout)
+        assertTrue(
+            "侧栏浮层账号行文字行高必须落在 48dp 行高内",
+            (accountLayout.getLineBottom(0) - accountLayout.getLineTop(0)) <= accountRowBounds.height + 0.5f,
+        )
+        assertContainedIn("侧栏浮层账号行", accountRowBounds, drawerBounds)
+        val collapseBtnBounds = onNodeWithTag(HiShellTestTags.SidebarToggleButton).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue("侧栏收起按钮高应 >= 48dp", with(density) { collapseBtnBounds.height.toDp() } >= 48.dp)
+        assertNoHorizontalOverlap("侧栏浮层账号行", accountRowBounds, "收起侧栏按钮", collapseBtnBounds)
+        listOf("今日新帖", "Discovery", "Buy & Sell", "Geek Talks").forEach { entryLabel ->
+            val entryNode = onNode(
+                hasText(entryLabel) and hasAnyAncestor(hasTestTag(HiShellTestTags.SidebarModalDrawer)),
+                useUnmergedTree = true,
+            ).assertIsDisplayed().fetchSemanticsNode()
+            val entryLayout = getTextLayoutResult(entryNode)
+            assertEquals("侧栏浮层「$entryLabel」必须单行", 1, entryLayout.lineCount)
+            assertRenderedLinesUnclipped("侧栏浮层「$entryLabel」", entryNode, entryLayout)
+            assertContainedIn("侧栏浮层「$entryLabel」", entryNode.boundsInRoot, drawerBounds)
+        }
+        val manageForumsBounds = onNodeWithTag(HiShellTestTags.SidebarManageForumsButton).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue("侧栏浮层管理版块按钮高应 >= 48dp", with(density) { manageForumsBounds.height.toDp() } >= 48.dp)
+        assertContainedIn("侧栏浮层管理版块按钮", manageForumsBounds, drawerBounds)
+
+        // 9c. 设置「版块切换」分段条：标题封顶 18sp，双分段单行不裁切不重叠、热区 >= 48dp 且可切换持久化
+        showSettings = true
+        waitForIdle()
+        val rootBounds = onRoot().fetchSemanticsNode().boundsInRoot
+        val switchTitleNode = onNodeWithText("版块切换").performScrollTo().assertIsDisplayed().fetchSemanticsNode()
+        val switchTitleLayout = getTextLayoutResult(switchTitleNode)
+        assertEquals("「版块切换」标题 titleMedium 必须封顶 18sp", 18.sp, switchTitleLayout.layoutInput.style.fontSize)
+        assertRenderedLinesUnclipped("「版块切换」标题", switchTitleNode, switchTitleLayout)
+        assertContainedIn("「版块切换」标题", switchTitleNode.boundsInRoot, rootBounds)
+
+        val tabsNode = onNodeWithText("标签行").performScrollTo().assertIsDisplayed().fetchSemanticsNode()
+        val sidebarNode = onNodeWithText("侧边栏").assertIsDisplayed().fetchSemanticsNode()
+        listOf("标签行" to tabsNode, "侧边栏" to sidebarNode).forEach { (label, node) ->
+            val layout = getTextLayoutResult(node)
+            assertEquals("「$label」必须单行", 1, layout.lineCount)
+            assertFalse("「$label」不得纵向溢出", layout.didOverflowHeight)
+            assertFalse("「$label」不得省略号截断", layout.isLineEllipsized(0))
+            assertRenderedLinesUnclipped("版块切换「$label」", node, layout)
+            assertContainedIn("版块切换「$label」", node.boundsInRoot, rootBounds)
+            assertTrue("版块切换「$label」触控高应 >= 48dp", with(density) { node.boundsInRoot.height.toDp() } >= 48.dp)
+        }
+        assertNoHorizontalOverlap("标签行", tabsNode.boundsInRoot, "侧边栏", sidebarNode.boundsInRoot)
+
+        onNodeWithText("侧边栏").performClick()
+        waitForIdle()
+        assertEquals("点击「侧边栏」必须写入仓库", ForumSwitchStyle.SIDEBAR, settingsRepo.state.value.forumSwitchStyle)
     }
 
     // ---- 几何与排版断言工具 ----
