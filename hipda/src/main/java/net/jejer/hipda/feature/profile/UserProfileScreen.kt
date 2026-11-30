@@ -335,7 +335,8 @@ private fun ProfileThreadsTab(uiState: UserProfileUiState, listState: LazyListSt
             itemsIndexed(items, key = { idx, it -> "${idx}:${it.tid.orEmpty()}:${it.pid.orEmpty()}" }) { index, item ->
                 val tid = item.tid?.trim().orEmpty()
                 val navArgs = ThreadNavArgs(tid, item.title, forumName = item.forumName, author = item.author ?: uiState.displayUsername.ifBlank { null }, targetPid = item.pid)
-                Column(Modifier.fillMaxWidth().background(resolveThreadRowZebraBackground(MaterialTheme.colorScheme, index, pureBlack))) {
+                val rowBg = resolveThreadRowZebraBackground(MaterialTheme.colorScheme, index, pureBlack)
+                Column(Modifier.fillMaxWidth().background(rowBg)) {
                     MineThreadRow(
                         title = item.title,
                         forumName = item.forumName,
@@ -344,6 +345,9 @@ private fun ProfileThreadsTab(uiState: UserProfileUiState, listState: LazyListSt
                         enabled = tid.isNotEmpty(),
                         onLongClickLabel = openLastPageLabel,
                         onLongClick = { onOpenThread(navArgs.copy(openLastPage = true)) },
+                        titleColor = item.titleColor,
+                        isTitleBold = item.isTitleBold,
+                        rowBackground = rowBg,
                     ) {
                         onOpenThread(navArgs)
                     }

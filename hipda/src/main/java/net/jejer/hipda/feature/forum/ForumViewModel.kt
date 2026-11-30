@@ -361,5 +361,5 @@ internal fun computeTopNewThreadsCount(previousItems: List<ThreadListItem>, upda
 }
 
 private fun SearchItem.toThreadSummary(): ThreadSummary? = tid?.takeIf(String::isNotBlank)?.let {
-    ThreadSummary(it, title, null, forumName, false, false, false, author.orEmpty(), authorUid.orEmpty(), avatarUrl, time.orEmpty(), time, "", "", "", false, 1)
+    ThreadSummary(it, title, titleColor, forumName, false, false, false, author.orEmpty(), authorUid.orEmpty(), avatarUrl, time.orEmpty(), time, "", "", "", false, 1, isTitleBold)
 }
