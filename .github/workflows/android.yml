@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - 'iter/**'
       - 'card/**'
     paths-ignore:
       - 'docs/**'
