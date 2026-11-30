@@ -7,8 +7,14 @@ import android.os.Build
 import android.provider.Settings
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
+import java.util.Date
 import kotlin.io.path.createTempDirectory
 import kotlinx.coroutines.runBlocking
+import net.jejer.hipda.data.auth.FileLoginErrorLogWriter
+import net.jejer.hipda.data.auth.LoginFailureLogEntry
+import net.jejer.hipda.data.auth.LoginFailureLogReasons
+import net.jejer.hipda.data.auth.LoginFailureLogStages
+import net.jejer.hipda.ui.CrashLogExceptionHandler
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -172,6 +178,71 @@ class SettingsValidatorsAndSupportTest {
             assertTrue(dir.exists())
         } finally {
             dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun loginErrorLog_survivesCrashPruneDoesNotConsumeCrashQuotaAndAppearsFirstInSettingsErrorLogStore() = runBlocking {
+        val logsDir = createTempDirectory("u24-settings-logs").toFile()
+        try {
+            val baseTimeMs = System.currentTimeMillis() - 180_000L
+            val loginWriter = FileLoginErrorLogWriter(logsDir = logsDir, clock = { baseTimeMs })
+            loginWriter.recordFailure(
+                LoginFailureLogEntry(
+                    stage = LoginFailureLogStages.FORM,
+                    reason = LoginFailureLogReasons.SITE_MESSAGE,
+                    httpStatus = 200,
+                    siteMessage = "初次登录失败提示",
+                ),
+            )
+            val loginLogFile = File(logsDir, FileLoginErrorLogWriter.LOG_FILE_NAME)
+            assertTrue(loginLogFile.isFile)
+            // 模拟 login-errors.log 一度早于 12 份崩溃日志，验证 pruneOldLogs 既不删它也不占 10 份配额
+            assertTrue(loginLogFile.setLastModified(baseTimeMs - 10_000L))
+
+            var crashSeq = 0
+            val handler = CrashLogExceptionHandler(
+                logsDirProvider = { logsDir },
+                deviceInfoProvider = { "设备名称 : TestDevice\n" + "填充内容".repeat(1_500) },
+                delegate = null,
+                nowProvider = { Date(baseTimeMs + (++crashSeq) * 1_000L) },
+            )
+            repeat(12) { idx ->
+                val created = handler.writeCrashLog(IllegalStateException("SyntheticCrash_$idx"))
+                assertNotNull(created)
+                created!!.setLastModified(baseTimeMs + (idx + 1) * 1_000L)
+            }
+
+            // (a) 崩溃日志保留完整 10 份（不因 login-errors.log 缩水），且 login-errors.log 未被清理
+            val remainingCrashFiles = logsDir.listFiles().orEmpty()
+                .filter { it.isFile && it.name.startsWith("crash-") && it.name.endsWith(".log") }
+            assertEquals("crash-*.log 应完整保留 10 份配额", CrashLogExceptionHandler.DEFAULT_MAX_LOG_FILES, remainingCrashFiles.size)
+            assertTrue("pruneOldLogs 不得删除 login-errors.log", loginLogFile.isFile)
+
+            // (b) 新的登录失败更新 login-errors.log 后，自然排在 AndroidSettingsErrorLogStore 最前且在 24_000 截断前缀内
+            val secretAnswer = "SettingsLogSecretAns99"
+            val secretUser = "SettingsLogUser88"
+            loginWriter.recordFailure(
+                LoginFailureLogEntry(
+                    stage = LoginFailureLogStages.SUBMIT,
+                    reason = LoginFailureLogReasons.INVALID_CREDENTIALS,
+                    httpStatus = 200,
+                    siteMessage = "登录失败，用户 $secretUser 安全提问回答 $secretAnswer 错误",
+                    username = secretUser,
+                    knownSecrets = listOf(secretAnswer),
+                ),
+            )
+
+            val combined = AndroidSettingsErrorLogStore(logsDir).readSanitizedLogs()
+            assertTrue("login-errors.log 必须排在设置页错误日志最前:\n${combined.take(300)}", combined.startsWith("=== login-errors.log ===\n"))
+            assertTrue("应位于 24_000 截断前缀内且可见最新登录失败", combined.contains("reason=INVALID_CREDENTIALS"))
+            assertTrue("应保留非敏感站点提示", combined.contains("安全提问回答 [REDACTED] 错误"))
+            assertTrue("应将用户名脱敏为 [USER]", combined.contains("[USER]"))
+            assertFalse("不得泄露安全提问答案", combined.contains(secretAnswer))
+            assertFalse("不得泄露用户名", combined.contains(secretUser))
+            assertTrue("总长度应遵守 24_000 截断上限", combined.length <= 24_000)
+        } finally {
+            logsDir.deleteRecursively()
         }
     }
 }

@@ -185,7 +185,7 @@ class LoginViewModel @Inject constructor(
             it.copy(isSubmitting = false, generalError = UiError(R.string.login_error_network))
         }
         is LoginResult.Failure -> _uiState.update {
-            it.copy(isSubmitting = false, generalError = UiErrorMapper.mapLoginResult(result) ?: UiError(R.string.common_error_load_failed))
+            it.copy(isSubmitting = false, generalError = UiErrorMapper.mapLoginResult(result) ?: UiError(R.string.login_error_failed))
         }
     }
 

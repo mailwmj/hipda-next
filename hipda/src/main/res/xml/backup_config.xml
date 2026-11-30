@@ -12,4 +12,5 @@
     <exclude domain="sharedpref" path="hx_tink_keysets.xml" />
     <exclude domain="file" path="datastore/hx_credentials" />
     <exclude domain="file" path="datastore/hx_site_cookies" />
+    <exclude domain="file" path="logs" />
 </full-backup-content>

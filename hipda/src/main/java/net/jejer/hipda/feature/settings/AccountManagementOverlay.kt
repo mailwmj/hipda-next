@@ -82,7 +82,7 @@ class AccountManagementViewModel(private val authRepository: AuthRepository) : V
                 .also { _uiState.update { cur -> cur.copy(switchingUid = null) } }
             when (result) {
                 is LoginResult.Success -> { onDone(); snackbar.show(String.format(switchedTemplate, result.account.username), PaneSnackbarTarget.ContentArea) }
-                else -> _uiState.update { it.copy(error = UiErrorMapper.mapLoginResult(result) ?: UiError(R.string.common_error_load_failed)) }
+                else -> _uiState.update { it.copy(error = UiErrorMapper.mapLoginResult(result) ?: UiError(R.string.login_error_failed)) }
             }
         }
     }

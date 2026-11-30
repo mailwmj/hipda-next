@@ -596,20 +596,55 @@ class LoginScreenTest {
             onNode(hasSetTextAction() and hasText("用户名")).performTextInput("alice")
             onNode(hasSetTextAction() and hasText("密码")).performTextInput("pass1234")
 
-            repo.nextLoginResult = LoginResult.Failure("raw", LoginFailureReason.UnrecognizedSubmitResponse)
+            repo.nextLoginResult = LoginResult.Failure("", LoginFailureReason.UnrecognizedSubmitResponse)
             onNodeWithText("登录").performClick()
             waitForIdle()
             onNodeWithText("登录失败，站点返回了无法识别的结果").assertIsDisplayed()
+            onNodeWithText("加载失败", substring = true).assertDoesNotExist()
+
+            repo.nextLoginResult = LoginResult.Failure("安全提问选择错误，请重新填写。", LoginFailureReason.UnrecognizedSubmitResponse)
+            onNodeWithText("登录").performClick()
+            waitForIdle()
+            onNodeWithText("登录失败，站点返回了无法识别的结果：安全提问选择错误，请重新填写").assertIsDisplayed()
+            onNodeWithText("加载失败", substring = true).assertDoesNotExist()
+
+            repo.nextLoginResult = LoginResult.Failure("登录失败：密码错误次数过多，请 15 分钟后再试！", LoginFailureReason.SiteMessage)
+            onNodeWithText("登录").performClick()
+            waitForIdle()
+            onNodeWithText("登录失败：密码错误次数过多，请 15 分钟后再试").assertIsDisplayed()
+            onNodeWithText("加载失败", substring = true).assertDoesNotExist()
+
+            repo.nextLoginResult = LoginResult.Failure("论坛服务器地址无效", LoginFailureReason.InvalidServerAddress)
+            onNodeWithText("登录").performClick()
+            waitForIdle()
+            onNodeWithText("论坛服务器地址无效，请在设置中检查").assertIsDisplayed()
+            onNodeWithText("加载失败", substring = true).assertDoesNotExist()
 
             repo.nextLoginResult = LoginResult.Failure("raw", LoginFailureReason.SessionNotConfirmed)
             onNodeWithText("登录").performClick()
             waitForIdle()
             onNodeWithText("登录未完成，请重试").assertIsDisplayed()
+            onNodeWithText("加载失败", substring = true).assertDoesNotExist()
 
             repo.nextLoginResult = LoginResult.Failure("raw", LoginFailureReason.HttpStatus(503))
             onNodeWithText("登录").performClick()
             waitForIdle()
             onNodeWithText("登录失败，站点返回错误 503").assertIsDisplayed()
+            onNodeWithText("加载失败", substring = true).assertDoesNotExist()
+
+            repo.nextLoginResult = LoginResult.Failure("无法获取登录凭据", LoginFailureReason.Other)
+            onNodeWithText("登录").performClick()
+            waitForIdle()
+            onNodeWithText("登录失败，请重试").assertIsDisplayed()
+            onNodeWithText("加载失败", substring = true).assertDoesNotExist()
+
+            // 缺「次」安全提问回答错误精确聚焦安全提问下拉框（展开时聚焦提问回答）
+            repo.nextLoginResult = LoginResult.InvalidCredentials("登录失败，安全提问回答错误", remainingAttempts = null)
+            onNodeWithText("登录").performClick()
+            waitForIdle()
+            onNodeWithText("安全提问回答错误").assertIsDisplayed()
+            onNodeWithText("安全提问").assertIsFocused()
+            onNodeWithText("加载失败", substring = true).assertDoesNotExist()
         } finally {
             scope.cancel()
         }

@@ -159,13 +159,14 @@ class UiErrorMapperTest {
             LoginResult.NetworkError("SocketException: broken pipe", IOException("pipe_secret")) to
                 Pair("网络连接失败", UiErrorAction.Retry),
             LoginResult.Failure("formhash missing HTTP 500") to
-                Pair("加载失败", UiErrorAction.Retry),
+                Pair("登录失败，请重试", null),
         )
         for ((result, expected) in loginCases) {
             val mapped = UiErrorMapper.mapLoginResult(result)!!
             val resolved = context.getString(mapped.messageRes)
             assertEquals(expected.first, resolved)
             assertEquals(expected.second, mapped.action)
+            assertFalse("Login error must never display 加载失败", resolved.contains("加载失败"))
             assertSafePrimaryMessage(resolved, forbiddenRaw = "pipe_secret")
         }
 
@@ -204,27 +205,115 @@ class UiErrorMapperTest {
 
     @Test
     fun mapLoginResult_mapsCategorizedLoginFailureReasonsToDistinctCopy() {
-        val unrecognized = UiErrorMapper.mapLoginResult(
-            LoginResult.Failure("raw unknown", LoginFailureReason.UnrecognizedSubmitResponse),
-        )!!
-        assertEquals("登录失败，站点返回了无法识别的结果", context.getString(unrecognized.messageRes))
-        assertTrue(unrecognized.formatArgs.isEmpty())
+        val resolve: (UiError) -> String = { err ->
+            if (err.formatArgs.isEmpty()) {
+                context.getString(err.messageRes)
+            } else {
+                context.getString(err.messageRes, *err.formatArgs.toTypedArray())
+            }
+        }
 
+        // 1) SiteMessage: normal, duplicate "登录失败：" prefix, trailing period/exclamation, internal exclamation, >120 chars, blank fallback
+        val siteNormal = UiErrorMapper.mapLoginResult(
+            LoginResult.Failure("密码错误次数过多，请 15 分钟后再试。", LoginFailureReason.SiteMessage),
+        )!!
+        assertEquals("登录失败：密码错误次数过多，请 15 分钟后再试", resolve(siteNormal))
+        assertNull(siteNormal.action)
+        assertSafePrimaryMessage(resolve(siteNormal), forbiddenRaw = null)
+
+        val siteDedup = UiErrorMapper.mapLoginResult(
+            LoginResult.Failure("登录失败：账号已锁定！请稍后再试！", LoginFailureReason.SiteMessage),
+        )!!
+        assertEquals("登录失败：账号已锁定，请稍后再试", resolve(siteDedup))
+        assertNull(siteDedup.action)
+        assertSafePrimaryMessage(resolve(siteDedup), forbiddenRaw = null)
+
+        val siteLong = UiErrorMapper.mapLoginResult(
+            LoginResult.Failure("提示".repeat(80) + "。", LoginFailureReason.SiteMessage),
+        )!!
+        val siteLongText = resolve(siteLong)
+        assertTrue(siteLongText.startsWith("登录失败："))
+        assertTrue((siteLong.formatArgs.single() as String).length <= 120)
+        assertSafePrimaryMessage(siteLongText, forbiddenRaw = null)
+
+        val siteBlank = UiErrorMapper.mapLoginResult(
+            LoginResult.Failure("   ", LoginFailureReason.SiteMessage),
+        )!!
+        assertEquals("登录失败，请重试", resolve(siteBlank))
+        assertNull(siteBlank.action)
+
+        // 2) InvalidServerAddress
+        val badServer = UiErrorMapper.mapLoginResult(
+            LoginResult.Failure("论坛服务器地址无效", LoginFailureReason.InvalidServerAddress),
+        )!!
+        assertEquals("论坛服务器地址无效，请在设置中检查", resolve(badServer))
+        assertNull(badServer.action)
+        assertSafePrimaryMessage(resolve(badServer), forbiddenRaw = null)
+
+        // 3) UnrecognizedSubmitResponse: empty summary and non-empty summary
+        val unrecognizedEmpty = UiErrorMapper.mapLoginResult(
+            LoginResult.Failure("", LoginFailureReason.UnrecognizedSubmitResponse),
+        )!!
+        assertEquals("登录失败，站点返回了无法识别的结果", resolve(unrecognizedEmpty))
+        assertTrue(unrecognizedEmpty.formatArgs.isEmpty())
+        assertNull(unrecognizedEmpty.action)
+
+        val unrecognizedWithSummary = UiErrorMapper.mapLoginResult(
+            LoginResult.Failure("安全提问选择错误！\n请重新填写。", LoginFailureReason.UnrecognizedSubmitResponse),
+        )!!
+        assertEquals("登录失败，站点返回了无法识别的结果：安全提问选择错误， 请重新填写", resolve(unrecognizedWithSummary))
+        assertEquals(listOf("安全提问选择错误， 请重新填写"), unrecognizedWithSummary.formatArgs)
+        assertNull(unrecognizedWithSummary.action)
+        assertSafePrimaryMessage(resolve(unrecognizedWithSummary), forbiddenRaw = null)
+
+        // 4) SessionNotConfirmed
         val unconfirmed = UiErrorMapper.mapLoginResult(
             LoginResult.Failure("raw verify", LoginFailureReason.SessionNotConfirmed),
         )!!
-        assertEquals("登录未完成，请重试", context.getString(unconfirmed.messageRes))
+        assertEquals("登录未完成，请重试", resolve(unconfirmed))
         assertTrue(unconfirmed.formatArgs.isEmpty())
+        assertNull(unconfirmed.action)
 
+        // 5) HttpStatus
         val httpStatus = UiErrorMapper.mapLoginResult(
             LoginResult.Failure("raw 502", LoginFailureReason.HttpStatus(502)),
         )!!
         assertEquals(listOf(502), httpStatus.formatArgs)
-        assertEquals(
-            "登录失败，站点返回错误 502",
-            context.getString(httpStatus.messageRes, *httpStatus.formatArgs.toTypedArray()),
-        )
+        assertEquals("登录失败，站点返回错误 502", resolve(httpStatus))
         assertTrue(httpStatus.details.orEmpty().contains("HTTP 502"))
+        assertNull(httpStatus.action)
+
+        // 6) Other (formhash missing / conflicting session / account not found) -> no "加载失败", action == null
+        val other = UiErrorMapper.mapLoginResult(
+            LoginResult.Failure("无法获取登录凭据", LoginFailureReason.Other),
+        )!!
+        assertEquals("登录失败，请重试", resolve(other))
+        assertNull(other.action)
+        assertSafePrimaryMessage(resolve(other), forbiddenRaw = null)
+
+        // Exhaustive check: zero branches ever render "加载失败"
+        val allLoginFailures = listOf(
+            LoginResult.InvalidCredentials("登录失败，密码错误"),
+            LoginResult.InvalidCredentials("登录失败，安全提问回答错误"),
+            LoginResult.ChallengeRequired(rejected = false),
+            LoginResult.ChallengeRequired(rejected = true),
+            LoginResult.NetworkError("timeout"),
+            LoginResult.Failure("站点维护中", LoginFailureReason.SiteMessage),
+            LoginResult.Failure("", LoginFailureReason.SiteMessage),
+            LoginResult.Failure("bad url", LoginFailureReason.InvalidServerAddress),
+            LoginResult.Failure("安全提问选择错误", LoginFailureReason.UnrecognizedSubmitResponse),
+            LoginResult.Failure("", LoginFailureReason.UnrecognizedSubmitResponse),
+            LoginResult.Failure("no umenu", LoginFailureReason.SessionNotConfirmed),
+            LoginResult.Failure("http 503", LoginFailureReason.HttpStatus(503)),
+            LoginResult.Failure("missing formhash", LoginFailureReason.Other),
+        )
+        for (failure in allLoginFailures) {
+            val mapped = UiErrorMapper.mapLoginResult(failure)!!
+            val text = resolve(mapped)
+            assertFalse("Login failure $failure must never map to 加载失败: $text", text.contains("加载失败"))
+            assertFalse("Primary must not end with period: $text", text.endsWith("。") || text.endsWith("."))
+            assertFalse("Primary must not contain exclamation: $text", text.contains("!") || text.contains("！"))
+        }
     }
 
     private fun assertSafePrimaryMessage(primary: String, forbiddenRaw: String?) {
