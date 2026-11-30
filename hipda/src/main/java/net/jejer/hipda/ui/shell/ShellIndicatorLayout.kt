@@ -48,10 +48,12 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
@@ -66,7 +68,8 @@ import net.jejer.hipda.ui.designsystem.motion.HiMotion
 internal val PillOuterPadding: Dp = 4.dp
 private val CompactSelectedAdjacentGap: Dp = 12.dp
 private val MinTouchTarget: Dp = 48.dp
-private val StandardItemMinHeight: Dp = 56.dp
+private val StandardItemMinHeight: Dp = 48.dp
+private val BottomPillLineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both, LineHeightStyle.Mode.Tight)
 private const val IndicatorDragScale: Float = 1.05f
 
 internal fun pillIndicatorColor(dark: Boolean): Color =
@@ -453,6 +456,11 @@ internal fun ShellNavItem(
     val cs = MaterialTheme.colorScheme
     val label = stringResource(destination.labelRes)
     val unreadDesc = if (!sampling && unreadCount > 0) stringResource(R.string.shell_sidebar_unread_cd, label, unreadCount) else null
+    val isBottomPill = mode == ShellNavigationMode.BottomPill
+    val iconSize = if (isBottomPill) 22.dp else 24.dp
+    val labelStyle = MaterialTheme.typography.labelMedium.let {
+        if (isBottomPill) it.copy(fontSize = 11.sp, lineHeight = 14.sp, lineHeightStyle = BottomPillLineHeightStyle) else it
+    }
     val tint = if (highlighted) cs.primary else cs.onSurfaceVariant
     val onClick = remember(destination, onSelect) { { onSelect(destination) } }
     val content: @Composable () -> Unit = {
@@ -461,7 +469,7 @@ internal fun ShellNavItem(
                 imageVector = if (highlighted) destination.selectedIcon else destination.unselectedIcon,
                 contentDescription = if (sampling || showLabel || unreadDesc != null) null else label,
                 tint = tint,
-                modifier = Modifier.size(24.dp),
+                modifier = Modifier.size(iconSize),
             )
             if (unreadCount > 0) {
                 SidebarUnreadBadge(
@@ -477,7 +485,7 @@ internal fun ShellNavItem(
         if (showLabel) Text(
             text = label,
             modifier = if (sampling) Modifier.clearAndSetSemantics {} else Modifier,
-            style = MaterialTheme.typography.labelMedium,
+            style = labelStyle,
             color = tint,
             maxLines = 1,
             softWrap = false,
@@ -520,7 +528,7 @@ internal fun ShellNavItem(
             ) { content() }
         } else {
             Column(
-                modifier = contentScaleModifier.padding(horizontal = 4.dp, vertical = 6.dp),
+                modifier = contentScaleModifier.padding(horizontal = 4.dp, vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) { content() }
