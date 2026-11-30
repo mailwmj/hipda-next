@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import com.kyant.backdrop.highlight.Highlight
 import net.jejer.hipda.ui.designsystem.HiColorPresets
 import net.jejer.hipda.ui.designsystem.HiShapeTokens
 import net.jejer.hipda.ui.designsystem.HiTheme
@@ -946,5 +947,176 @@ class HiGlassSurfaceTest {
         style = HiGlassStyle.Navigation.copy(borderHighlightStrength = 1f)
         composeRule.waitForIdle()
         assertTrue("显式开启 borderHighlightStrength > 0 时应绘制描边", countBorderModifiers() >= 1)
+    }
+
+    @Test
+    fun existingFourPresets_match2026_11_27FinalizedValues_andBottomPillPresetMatchesSpec() {
+        val expectedNavigation = HiGlassStyle(
+            blurRadius = 11.9.dp,
+            lightTintAlpha = 0.66f,
+            darkTintAlpha = 0.70f,
+            saturation = 1.06f,
+            refractionHeight = 8.dp,
+            refractionAmount = 16.dp,
+            depthEffect = false,
+            chromaticAberration = false,
+            vibrancyEnabled = true,
+            borderWidth = 0.75.dp,
+            borderHighlightStrength = 0f,
+            indicatorAlpha = 0.12f,
+            floatingShadowElevation = 4.dp,
+            lightShadowAlpha = 0.07f,
+            darkShadowAlpha = 0.18f,
+            darkBlurRadius = null,
+            specularHighlight = false,
+        )
+        val expectedSheet = expectedNavigation.copy(
+            borderWidth = 1.dp,
+            darkBlurRadius = 11.9.dp,
+        )
+
+        // 验收 2：四个既有预置逐字段与 2026-11-27 定稿值完全相等，且 specularHighlight == false
+        assertEquals("Navigation 必须与 2026-11-27 定稿完全相等", expectedNavigation, HiGlassStyle.Navigation)
+        assertEquals("TopBar 必须与 2026-11-27 定稿完全相等", expectedNavigation, HiGlassStyle.TopBar)
+        assertEquals("Toolbar 必须与 2026-11-27 定稿完全相等", expectedNavigation, HiGlassStyle.Toolbar)
+        assertEquals("Sheet 必须与 2026-11-27 定稿完全相等", expectedSheet, HiGlassStyle.Sheet)
+        listOf(
+            "Navigation" to HiGlassStyle.Navigation,
+            "TopBar" to HiGlassStyle.TopBar,
+            "Toolbar" to HiGlassStyle.Toolbar,
+            "Sheet" to HiGlassStyle.Sheet,
+        ).forEach { (name, style) ->
+            assertFalse("$name specularHighlight 必须为 false", style.specularHighlight)
+        }
+
+        // BottomPill 令牌与预置逐字段核对
+        assertEquals(5.dp, HiGlassTokens.BottomPillBlurRadius)
+        assertEquals(0.45f, HiGlassTokens.BottomPillLightBlurTintAlpha, 0.0001f)
+        assertEquals(0.35f, HiGlassTokens.BottomPillDarkBlurTintAlpha, 0.0001f)
+        assertEquals(1.06f, HiGlassTokens.BottomPillBlurSaturation, 0.0001f)
+        assertEquals(24.dp, HiGlassTokens.BottomPillRefractionHeight)
+        assertEquals(24.dp, HiGlassTokens.BottomPillRefractionAmount)
+        assertTrue(HiGlassTokens.BottomPillSpecularHighlight)
+
+        val expectedBottomPill = HiGlassStyle(
+            blurRadius = 5.dp,
+            lightTintAlpha = 0.45f,
+            darkTintAlpha = 0.35f,
+            saturation = 1.06f,
+            refractionHeight = 24.dp,
+            refractionAmount = 24.dp,
+            depthEffect = false,
+            chromaticAberration = false,
+            vibrancyEnabled = true,
+            borderWidth = 0.75.dp,
+            borderHighlightStrength = 0f,
+            indicatorAlpha = 0.12f,
+            floatingShadowElevation = 4.dp,
+            lightShadowAlpha = 0.07f,
+            darkShadowAlpha = 0.18f,
+            darkBlurRadius = null,
+            specularHighlight = true,
+        )
+        assertEquals("BottomPill 预置必须逐字段符合 U18 规格", expectedBottomPill, HiGlassStyle.BottomPill)
+    }
+
+    @Test
+    fun specularHighlight_appliesOnlyInRefractionAndBlurTier() {
+        val lightScheme = hiColorSchemeFromSeed(HiColorPresets.Brand.color, darkTheme = false)
+        val darkScheme = hiColorSchemeFromSeed(HiColorPresets.Brand.color, darkTheme = true)
+
+        // 1) spec 与 backdropConfig 解析层断言
+        val refractionSpec = resolveHiGlassStyleSpec(
+            colorScheme = lightScheme,
+            darkTheme = false,
+            renderTier = GlassRenderTier.REFRACTION_AND_BLUR,
+            style = HiGlassStyle.BottomPill,
+        )
+        assertTrue("REFRACTION_AND_BLUR + BottomPill spec 应启用 specularHighlight", refractionSpec.specularHighlight)
+        val refractionConfig = refractionSpec.toBackdropConfig()
+        assertTrue("REFRACTION_AND_BLUR + BottomPill config 应启用 specularHighlight", refractionConfig.specularHighlight)
+        assertTrue("REFRACTION_AND_BLUR + BottomPill config.specularHighlightEnabled 应为 true", refractionConfig.specularHighlightEnabled)
+
+        val blurOnlySpec = resolveHiGlassStyleSpec(
+            colorScheme = darkScheme,
+            darkTheme = true,
+            renderTier = GlassRenderTier.BLUR_ONLY,
+            style = HiGlassStyle.BottomPill,
+        )
+        assertFalse("BLUR_ONLY 下即使传入 specularHighlight=true 也不得启用高光", blurOnlySpec.specularHighlight)
+        assertFalse(blurOnlySpec.toBackdropConfig().specularHighlight)
+        assertFalse(blurOnlySpec.toBackdropConfig().specularHighlightEnabled)
+        assertFalse(refractionSpec.toBackdropConfig(GlassRenderTier.BLUR_ONLY).specularHighlight)
+        assertFalse(refractionSpec.toBackdropConfig(GlassRenderTier.SOLID_DEGRADED).specularHighlight)
+
+        listOf(HiGlassStyle.Navigation, HiGlassStyle.TopBar, HiGlassStyle.Toolbar, HiGlassStyle.Sheet).forEach { preset ->
+            val spec = resolveHiGlassStyleSpec(lightScheme, false, GlassRenderTier.REFRACTION_AND_BLUR, style = preset)
+            assertFalse("既有预置不得启用 specularHighlight", spec.specularHighlight)
+            assertFalse("既有预置 config 不得启用 specularHighlight", spec.toBackdropConfig().specularHighlightEnabled)
+        }
+
+        // 2) HiGlassSurface 实际挂载 Modifier 断言：仅 REFRACTION_AND_BLUR + specularHighlight=true 挂 HighlightElement
+        var envState by mutableStateOf(GlassEnvironmentState.RefractionAndBlur)
+        var style by mutableStateOf(HiGlassStyle.BottomPill)
+
+        composeRule.setContent {
+            HiTheme(themeMode = HiThemeMode.LIGHT, seed = HiColorPresets.Brand.toSeed()) {
+                ProvideGlassEnvironment(state = envState) {
+                    val glassState = rememberHiGlassState()
+                    Box(modifier = Modifier.size(220.dp, 120.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .hiGlassSource(glassState)
+                                .background(Color.Cyan),
+                        )
+                        HiGlassSurface(
+                            state = glassState,
+                            modifier = Modifier.size(180.dp, 64.dp),
+                            style = style,
+                        ) {
+                            Text("高光检测")
+                        }
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        fun findHighlightElements(): List<Modifier> {
+            val node = composeRule.onAllNodes(
+                matcher = SemanticsMatcher.keyIsDefined(HiGlassBlurActive),
+                useUnmergedTree = true,
+            ).fetchSemanticsNodes().single()
+            return node.layoutInfo.getModifierInfo()
+                .map { it.modifier }
+                .filter { it.javaClass.name == "com.kyant.backdrop.highlight.HighlightElement" }
+        }
+
+        // REFRACTION_AND_BLUR + BottomPill -> 挂 HighlightElement 且使用 SafeDefaultHighlightStyle
+        val refractionHighlights = findHighlightElements()
+        assertEquals("REFRACTION_AND_BLUR + BottomPill 应挂载 1 个 HighlightElement", 1, refractionHighlights.size)
+        @Suppress("UNCHECKED_CAST")
+        val highlightProvider = refractionHighlights.single().javaClass.getMethod("getHighlight")
+            .invoke(refractionHighlights.single()) as () -> Highlight?
+        val resolvedHighlight = highlightProvider()
+        assertEquals(Highlight.Default.copy(style = SafeDefaultHighlightStyle), resolvedHighlight)
+        assertSame(SafeDefaultHighlightStyle, resolvedHighlight?.style)
+
+        // 同一 BottomPill 切到 BLUR_ONLY -> 不挂 HighlightElement
+        envState = GlassEnvironmentState.BlurOnly
+        composeRule.waitForIdle()
+        assertEquals("BLUR_ONLY 下同一 style 不得挂 HighlightElement", 0, findHighlightElements().size)
+
+        // 同一 BottomPill 切到 SOLID_DEGRADED -> 不挂 HighlightElement
+        envState = GlassEnvironmentState(setOf(GlassDegradationReason.POWER_SAVE_MODE))
+        composeRule.waitForIdle()
+        assertEquals("SOLID_DEGRADED 下不得挂 HighlightElement", 0, findHighlightElements().size)
+
+        // 切回 REFRACTION_AND_BLUR 但 style=Navigation (specularHighlight=false) -> 不挂 HighlightElement
+        envState = GlassEnvironmentState.RefractionAndBlur
+        style = HiGlassStyle.Navigation
+        composeRule.waitForIdle()
+        assertEquals("specularHighlight=false 时不得挂 HighlightElement", 0, findHighlightElements().size)
     }
 }

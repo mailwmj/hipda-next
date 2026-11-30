@@ -26,8 +26,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.Layout
@@ -39,8 +37,6 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.RuntimeShader
-import com.kyant.backdrop.RuntimeShaderCache
 import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
@@ -50,7 +46,6 @@ import com.kyant.backdrop.effects.colorControls
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
-import com.kyant.backdrop.highlight.HighlightStyle
 import com.kyant.backdrop.shadow.InnerShadow
 import com.kyant.backdrop.shadow.Shadow
 import kotlin.math.abs
@@ -66,6 +61,8 @@ import kotlinx.coroutines.launch
 import net.jejer.hipda.ui.designsystem.HiShapeTokens
 import net.jejer.hipda.ui.designsystem.HiTheme
 import net.jejer.hipda.ui.designsystem.glass.GlassRenderTier
+import net.jejer.hipda.ui.designsystem.glass.HiGlassStyle
+import net.jejer.hipda.ui.designsystem.glass.SafeDefaultHighlightStyle
 import net.jejer.hipda.ui.designsystem.glass.resolveHiGlassStyleSpec
 import net.jejer.hipda.ui.designsystem.glass.toBackdropConfig
 import net.jejer.hipda.ui.designsystem.motion.HiMotion
@@ -93,15 +90,6 @@ private const val LensValueThreshold = 0.001f
 private const val LensVelocityThreshold = 0.01f
 private const val VelocityIdleSettleDelayMs = 100L
 private const val ReleaseSettleThresholdFraction = 0.025f
-
-private object SafeDefaultHighlightStyle : HighlightStyle by HighlightStyle.Default {
-    override fun DrawScope.createShader(shape: Shape, runtimeShaderCache: RuntimeShaderCache): RuntimeShader? =
-        try {
-            with(HighlightStyle.Default) { createShader(shape, runtimeShaderCache) }
-        } catch (_: IllegalArgumentException) {
-            null
-        }
-}
 
 /** 底部导航透镜阻尼拖动状态机：拖动期同步写位置，落位与缩放走 `HiMotion.liquidLens*` 弹簧并在归零后卸载。 */
 @Stable
@@ -243,17 +231,17 @@ internal fun PillLensSamplingLayer(
     geometry: PillLayoutGeometry,
     dragState: PillDampedDragState,
     renderTier: GlassRenderTier,
+    style: HiGlassStyle,
     compact: Boolean,
     modifier: Modifier = Modifier,
     itemsContent: @Composable () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
     val dark = HiTheme.state.darkTheme
-    val style = HiTheme.glass
     val config = remember(cs, dark, renderTier, style) {
         resolveHiGlassStyleSpec(cs, dark, renderTier, floating = false, style = style).toBackdropConfig(renderTier)
     }
-    val indicatorColor = cs.primary.copy(alpha = style.indicatorAlpha.coerceIn(0f, 1f))
+    val indicatorColor = pillIndicatorColor(dark = dark)
     val verticalPad = if (compact) 0.dp else PillOuterPadding
     Layout(
         content = itemsContent,
