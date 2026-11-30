@@ -7,10 +7,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.AnchoredDraggableState
-import androidx.compose.foundation.gestures.DraggableAnchors
-import androidx.compose.foundation.gestures.animateTo
-import androidx.compose.foundation.gestures.snapTo
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -46,7 +42,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -65,8 +60,6 @@ import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import dagger.hilt.internal.GeneratedComponentManagerHolder
 import kotlin.math.roundToInt
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.launch
 import net.jejer.hipda.R
 import net.jejer.hipda.data.settings.ForumSwitchStyle
 import net.jejer.hipda.data.settings.PaneSplit
@@ -197,8 +190,8 @@ fun rememberMultiPaneSlotHolder(hostViewModel: NextAppHostViewModel): MultiPaneS
 
 /**
  * M5 完整多栏阅读引擎（单栏 / 图标轨单栏 / 紧凑与完整三栏 / 物理铰链双栏 / 全屏阅读）：
- * - 三栏中右分隔线由父容器 `Box` 横向门控手势驱动标准 `AnchoredDraggableState` + `HiMotion.spatialSnap()`，
- *   不遮挡中栏右上「更多」/右栏左上「返回」及列表竖滑（R-E3 B1），空右栏锚点集严格不含 `0dp`（B4-E3 ①）；
+ * - 三栏中右分隔线由父容器 `Box` 横向门控手势驱动 [PaneDividerController] 连续拖拽（拖动态同步像素状态、松手死区与切档走 `Animatable` + `HiMotion.spatialSnap()`），
+ *   不遮挡中栏右上「更多」/右栏左上「返回」及列表竖滑（R-E3 B1），空右栏每帧严格 `≥ 220dp` 且不含 `0dp`（B4-E3 ①）；
  * - 消费外层提升的 [slotHolder] 并按分支快照 [destination] 渲染，跨一级目的地保留全部 `LazyListState`
  *   且切页过渡期间同页与同玻璃源绝不双份挂载（R-E3 B2）；
  * - 详情顶栏 `全屏阅读 / 显示列表` 联动隐藏左中栏并释放中栏玻璃源；铰链双栏强制 `useGlassTopBar = false` 守 3 区域上限。
@@ -210,7 +203,9 @@ fun MultiPaneReadingContainer(
     hostViewModel: NextAppHostViewModel,
     contentPadding: PaddingValues,
     persistedPaneSplit: PaneSplit,
+    persistedMiddleWidthDp: Int?,
     onPaneSplitChange: (PaneSplit) -> Unit,
+    onMiddleWidthChange: (Int?) -> Unit,
     forumSwitchStyle: ForumSwitchStyle,
     onOpenSidebarDrawer: (() -> Unit)?,
     modifier: Modifier = Modifier,
@@ -242,6 +237,7 @@ fun MultiPaneReadingContainer(
     val currentUserProfile by rememberUpdatedState(userProfileContent)
     val currentSmsConversation by rememberUpdatedState(smsConversationContent)
     val latestOnSplitChange by rememberUpdatedState(onPaneSplitChange)
+    val latestOnMiddleWidthChange by rememberUpdatedState(onMiddleWidthChange)
     if (isActiveDestination) {
         slotHolder.detailRenderer = detailContent
         slotHolder.activeThreadTids = appState.activeThreadTids()
@@ -386,47 +382,49 @@ fun MultiPaneReadingContainer(
     // 三栏（≥ 680dp）
     if (paneLayout.isThreePane) {
         val anchorsDp = remember(paneLayout, branchAppState.hasDetailContent) { resolvePaneSplitAnchors(paneLayout, branchAppState.hasDetailContent) }
-        val availableSplits = remember(anchorsDp) { anchorsDp.keys.toList() }
+        val dragRangeDp = remember(paneLayout) { resolveMiddlePaneDragRangeDp(paneLayout) }
         val effectiveSplit = remember(persistedPaneSplit, anchorsDp) { resolveEffectivePaneSplit(persistedPaneSplit, anchorsDp) }
-        val draggableAnchors = remember(anchorsDp, density) {
-            DraggableAnchors { anchorsDp.forEach { (split, wDp) -> split at with(density) { wDp.dp.toPx() } } }
+        val targetMiddleDp = remember(paneLayout, branchAppState.hasDetailContent, persistedPaneSplit, persistedMiddleWidthDp) {
+            resolveEffectiveMiddlePaneWidthDp(paneLayout, branchAppState.hasDetailContent, persistedPaneSplit, persistedMiddleWidthDp)
         }
-        val dragState = remember { AnchoredDraggableState(initialValue = effectiveSplit, anchors = draggableAnchors) }
-        val currentAnchorsDp by rememberUpdatedState(anchorsDp)
-        val currentEffectiveSplit by rememberUpdatedState(effectiveSplit)
-        var isDividerDragged by remember { mutableStateOf(false) }
+        val targetMiddlePx = with(density) { targetMiddleDp.dp.toPx() }
+        val minExpandedPx = with(density) { dragRangeDp.first.dp.toPx() }
+        val maxExpandedPx = with(density) { dragRangeDp.last.dp.toPx() }
+        val dragMinPx = if (branchAppState.hasDetailContent) 0f else minExpandedPx
+
+        val controller = remember(scope) { PaneDividerController(initialPx = targetMiddlePx, scope = scope) }
+        var localActivePreset by remember { mutableStateOf<PaneSplit?>(if (persistedMiddleWidthDp != null) null else effectiveSplit) }
         var isDividerFocused by remember { mutableStateOf(false) }
         var hadDetailContent by remember { mutableStateOf(branchAppState.hasDetailContent) }
+        var lastGeometryKey by remember { mutableStateOf(Triple(paneLayout.contentWidthDp, paneLayout.middlePaneWidthDp, density.density)) }
+        var lastPersistedKey by remember { mutableStateOf(persistedPaneSplit to persistedMiddleWidthDp) }
 
+        val geometryKey = Triple(paneLayout.contentWidthDp, paneLayout.middlePaneWidthDp, density.density)
+        val persistedKey = persistedPaneSplit to persistedMiddleWidthDp
         SideEffect {
-            if (dragState.anchors != draggableAnchors) {
-                val target = if (dragState.currentValue in anchorsDp) dragState.currentValue else effectiveSplit
-                dragState.updateAnchors(draggableAnchors, newTarget = target)
+            val forceExpand = !branchAppState.hasDetailContent && (controller.widthPx < minExpandedPx - 0.5f || localActivePreset == PaneSplit.COLLAPSED)
+            val geometryChanged = lastGeometryKey != geometryKey
+            val persistedChanged = lastPersistedKey != persistedKey
+            lastGeometryKey = geometryKey
+            lastPersistedKey = persistedKey
+            val shouldSnap = forceExpand ||
+                (geometryChanged && !controller.isGestureDragging) ||
+                (persistedChanged && !controller.isGestureDragging && !controller.isAnimating)
+            if (shouldSnap) {
+                localActivePreset = if (persistedMiddleWidthDp != null) null else effectiveSplit
+                controller.snapTo(targetMiddlePx)
             }
         }
         // R-E3 S2：空右栏回退 DEFAULT 后若打开帖子，将持久化档位对齐至当前可见 DEFAULT，防止后续旋转意外收起列表
         LaunchedEffect(isActiveDestination, branchAppState.hasDetailContent) {
             val enteredDetail = !hadDetailContent && branchAppState.hasDetailContent
             hadDetailContent = branchAppState.hasDetailContent
-            if (isActiveDestination && enteredDetail && persistedPaneSplit == PaneSplit.COLLAPSED && dragState.settledValue == PaneSplit.DEFAULT) {
+            if (isActiveDestination && enteredDetail && persistedMiddleWidthDp == null && persistedPaneSplit == PaneSplit.COLLAPSED && localActivePreset == PaneSplit.DEFAULT) {
                 latestOnSplitChange(PaneSplit.DEFAULT)
             }
         }
-        LaunchedEffect(persistedPaneSplit) {
-            val target = resolveEffectivePaneSplit(persistedPaneSplit, currentAnchorsDp)
-            if (dragState.settledValue != target && !dragState.isAnimationRunning) dragState.snapTo(target)
-        }
-        LaunchedEffect(dragState, isActiveDestination) {
-            if (!isActiveDestination) return@LaunchedEffect
-            snapshotFlow { dragState.settledValue }.distinctUntilChanged().collect { settled ->
-                if (settled != currentEffectiveSplit) latestOnSplitChange(settled)
-            }
-        }
 
-        val defaultPx = with(density) { paneLayout.middlePaneWidthDp.dp.toPx() }
-        val minPx = draggableAnchors.minPosition().let { if (it.isNaN()) defaultPx else it }
-        val maxPx = draggableAnchors.maxPosition().let { if (it.isNaN()) defaultPx else it }
-        val currentMiddlePx = if (branchAppState.isFullScreenReading) 0f else dragState.offset.let { if (it.isNaN()) defaultPx else it }.coerceIn(minPx, maxPx)
+        val currentMiddlePx = if (branchAppState.isFullScreenReading) 0f else controller.widthPx.coerceIn(dragMinPx, maxExpandedPx)
         val currentMiddleDp = with(density) { currentMiddlePx.toDp() }
         if (isActiveDestination) SideEffect { onMiddlePaneWidthChanged(currentMiddleDp) }
 
@@ -441,19 +439,29 @@ fun MultiPaneReadingContainer(
         val contentPx = with(density) { paneLayout.contentWidthDp.dp.toPx() }
         val latestMiddlePx by rememberUpdatedState(currentMiddlePx)
         val latestContentPx by rememberUpdatedState(contentPx)
+        val latestReducedMotion by rememberUpdatedState(reducedMotion)
+        val latestHasDetail by rememberUpdatedState(branchAppState.hasDetailContent)
+        val latestDragRangeDp by rememberUpdatedState(dragRangeDp)
 
         Box(
             modifier = modifier
                 .fillMaxSize()
                 .paneDividerDrag(
-                    dragState = dragState,
-                    scope = scope,
-                    enabled = isActiveDestination && !branchAppState.isFullScreenReading && availableSplits.isNotEmpty(),
-                    reducedMotion = reducedMotion,
+                    controller = controller,
+                    enabled = isActiveDestination && !branchAppState.isFullScreenReading && anchorsDp.isNotEmpty(),
+                    getReducedMotion = { latestReducedMotion },
+                    getHasDetailContent = { latestHasDetail },
+                    getDragRangeDp = { latestDragRangeDp },
                     getDividerX = { latestMiddlePx },
                     getContentWidthPx = { latestContentPx },
-                    onDraggingChanged = { isDividerDragged = it },
-                    onSettled = { latestOnSplitChange(it) },
+                    onPersistSplit = { split ->
+                        localActivePreset = split
+                        latestOnSplitChange(split)
+                    },
+                    onPersistWidth = { widthDp ->
+                        localActivePreset = null
+                        latestOnMiddleWidthChange(widthDp)
+                    },
                 ),
         ) {
             Row(modifier = Modifier.fillMaxSize()) {
@@ -480,18 +488,20 @@ fun MultiPaneReadingContainer(
                 val handleOffsetPx = (currentMiddlePx - handleW / 2f).coerceIn(0f, (contentPx - handleW).coerceAtLeast(0f)).roundToInt()
                 val lineOffsetPx = (currentMiddlePx - handleOffsetPx).coerceIn(0f, (handleW - 1f).coerceAtLeast(0f)).roundToInt()
                 PaneDividerLine(
-                    active = isDividerDragged || isDividerFocused,
+                    active = controller.isGestureDragging || isDividerFocused,
                     modifier = Modifier.align(Alignment.CenterStart).offset { IntOffset(currentMiddlePx.roundToInt(), 0) },
                 )
                 PaneDividerHandle(
-                    dragState = dragState,
-                    availableSplits = availableSplits,
-                    isDragged = isDividerDragged,
+                    anchorsDp = anchorsDp,
+                    currentWidthDp = currentMiddleDp.value,
+                    activePresetSplit = localActivePreset,
+                    isDragged = controller.isGestureDragging,
                     visualLineOffsetPx = lineOffsetPx,
                     onFocusedChanged = { isDividerFocused = it },
                     onSelectSplit = { target ->
-                        scope.launch {
-                            if (reducedMotion) dragState.snapTo(target) else dragState.animateTo(target, HiMotion.spatialSnap())
+                        val targetDp = anchorsDp[target] ?: return@PaneDividerHandle
+                        controller.animateTo(with(density) { targetDp.dp.toPx() }, reducedMotion) {
+                            localActivePreset = target
                             latestOnSplitChange(target)
                         }
                     },

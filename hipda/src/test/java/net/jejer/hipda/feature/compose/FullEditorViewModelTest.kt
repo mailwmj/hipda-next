@@ -574,42 +574,42 @@ class FullEditorViewModelTest {
     fun u5a_referenceRightPaneWidthDp_andPlacementMatrix_consistentAcrossRightPaneOnlyStates() {
         // 749×559 (64 / 274 / 411)
         val w749 = calculateShellPaneLayout(749f, 559f, hasDetailContent = true)
-        assertEquals(411.dp, referenceRightPaneWidthDp(w749, w749.middlePaneWidthDp.dp, PaneSplit.DEFAULT))
-        assertEquals(411.dp, referenceRightPaneWidthDp(w749, 0.dp, PaneSplit.DEFAULT))
-        assertEquals(411.dp, referenceRightPaneWidthDp(w749, 0.dp, PaneSplit.COLLAPSED))
-        assertEquals(FullEditorPlacement.CenteredModal, resolveFullEditorPlacement(w749, 559f, referenceRightPaneWidthDp(w749, w749.middlePaneWidthDp.dp, PaneSplit.DEFAULT).value))
-        assertEquals(FullEditorPlacement.CenteredModal, resolveFullEditorPlacement(w749, 559f, referenceRightPaneWidthDp(w749, 0.dp, PaneSplit.DEFAULT).value))
-        assertEquals(FullEditorPlacement.CenteredModal, resolveFullEditorPlacement(w749, 559f, referenceRightPaneWidthDp(w749, 0.dp, PaneSplit.COLLAPSED).value))
+        assertEquals(411.dp, referenceRightPaneWidthDp(w749, w749.middlePaneWidthDp.dp, PaneSplit.DEFAULT, null))
+        assertEquals(411.dp, referenceRightPaneWidthDp(w749, 0.dp, PaneSplit.DEFAULT, null))
+        assertEquals(411.dp, referenceRightPaneWidthDp(w749, 0.dp, PaneSplit.COLLAPSED, null))
+        assertEquals(FullEditorPlacement.CenteredModal, resolveFullEditorPlacement(w749, 559f, referenceRightPaneWidthDp(w749, w749.middlePaneWidthDp.dp, PaneSplit.DEFAULT, null).value))
+        assertEquals(FullEditorPlacement.CenteredModal, resolveFullEditorPlacement(w749, 559f, referenceRightPaneWidthDp(w749, 0.dp, PaneSplit.DEFAULT, null).value))
+        assertEquals(FullEditorPlacement.CenteredModal, resolveFullEditorPlacement(w749, 559f, referenceRightPaneWidthDp(w749, 0.dp, PaneSplit.COLLAPSED, null).value))
 
         // 933×696 (187 / 298 / 448; BALANCED middle=373, right=373)
         val w933 = calculateShellPaneLayout(933f, 696f, hasDetailContent = true)
-        assertEquals(448.dp, referenceRightPaneWidthDp(w933, w933.middlePaneWidthDp.dp, PaneSplit.DEFAULT))
-        assertEquals(448.dp, referenceRightPaneWidthDp(w933, 0.dp, PaneSplit.DEFAULT))
-        assertEquals(448.dp, referenceRightPaneWidthDp(w933, 0.dp, PaneSplit.COLLAPSED))
-        assertEquals(373.dp, referenceRightPaneWidthDp(w933, 373.dp, PaneSplit.BALANCED))
-        assertEquals(373.dp, referenceRightPaneWidthDp(w933, 0.dp, PaneSplit.BALANCED))
+        assertEquals(448.dp, referenceRightPaneWidthDp(w933, w933.middlePaneWidthDp.dp, PaneSplit.DEFAULT, null))
+        assertEquals(448.dp, referenceRightPaneWidthDp(w933, 0.dp, PaneSplit.DEFAULT, null))
+        assertEquals(448.dp, referenceRightPaneWidthDp(w933, 0.dp, PaneSplit.COLLAPSED, null))
+        assertEquals(373.dp, referenceRightPaneWidthDp(w933, 373.dp, PaneSplit.BALANCED, null))
+        assertEquals(373.dp, referenceRightPaneWidthDp(w933, 0.dp, PaneSplit.BALANCED, null))
         for ((mid, split) in listOf(w933.middlePaneWidthDp.dp to PaneSplit.DEFAULT, 0.dp to PaneSplit.DEFAULT, 0.dp to PaneSplit.COLLAPSED, 373.dp to PaneSplit.BALANCED, 0.dp to PaneSplit.BALANCED)) {
-            assertEquals(FullEditorPlacement.CenteredModal, resolveFullEditorPlacement(w933, 696f, referenceRightPaneWidthDp(w933, mid, split).value))
+            assertEquals(FullEditorPlacement.CenteredModal, resolveFullEditorPlacement(w933, 696f, referenceRightPaneWidthDp(w933, mid, split, null).value))
         }
 
         // 1280×800 (220 / 380 / 680; BALANCED middle=480, right=580)
         val w1280 = calculateShellPaneLayout(1280f, 800f, hasDetailContent = true)
-        assertEquals(680.dp, referenceRightPaneWidthDp(w1280, w1280.middlePaneWidthDp.dp, PaneSplit.DEFAULT))
-        assertEquals(680.dp, referenceRightPaneWidthDp(w1280, 0.dp, PaneSplit.DEFAULT))
-        assertEquals(680.dp, referenceRightPaneWidthDp(w1280, 0.dp, PaneSplit.COLLAPSED))
-        assertEquals(580.dp, referenceRightPaneWidthDp(w1280, 0.dp, PaneSplit.BALANCED))
+        assertEquals(680.dp, referenceRightPaneWidthDp(w1280, w1280.middlePaneWidthDp.dp, PaneSplit.DEFAULT, null))
+        assertEquals(680.dp, referenceRightPaneWidthDp(w1280, 0.dp, PaneSplit.DEFAULT, null))
+        assertEquals(680.dp, referenceRightPaneWidthDp(w1280, 0.dp, PaneSplit.COLLAPSED, null))
+        assertEquals(580.dp, referenceRightPaneWidthDp(w1280, 0.dp, PaneSplit.BALANCED, null))
         for ((mid, split) in listOf(w1280.middlePaneWidthDp.dp to PaneSplit.DEFAULT, 0.dp to PaneSplit.DEFAULT, 0.dp to PaneSplit.COLLAPSED, 0.dp to PaneSplit.BALANCED)) {
-            assertEquals(FullEditorPlacement.RightPane, resolveFullEditorPlacement(w1280, 800f, referenceRightPaneWidthDp(w1280, mid, split).value))
+            assertEquals(FullEditorPlacement.RightPane, resolveFullEditorPlacement(w1280, 800f, referenceRightPaneWidthDp(w1280, mid, split, null).value))
         }
 
         // 手机单栏 411×891 -> FullScreen；铰链双栏 749×559 -> CenteredModal & 371dp
         val phone = calculateShellPaneLayout(411f, 891f, hasDetailContent = true)
-        assertEquals(0.dp, referenceRightPaneWidthDp(phone, 0.dp, PaneSplit.DEFAULT))
-        assertEquals(FullEditorPlacement.FullScreen, resolveFullEditorPlacement(phone, 891f, referenceRightPaneWidthDp(phone, 0.dp, PaneSplit.DEFAULT).value))
+        assertEquals(0.dp, referenceRightPaneWidthDp(phone, 0.dp, PaneSplit.DEFAULT, null))
+        assertEquals(FullEditorPlacement.FullScreen, resolveFullEditorPlacement(phone, 891f, referenceRightPaneWidthDp(phone, 0.dp, PaneSplit.DEFAULT, null).value))
 
         val hinge = calculateShellPaneLayout(749f, 559f, hingeBoundsDp = ShellHingeBoundsDp(371f, 378f), hasDetailContent = true)
-        assertEquals(371.dp, referenceRightPaneWidthDp(hinge, 0.dp, PaneSplit.DEFAULT))
-        assertEquals(FullEditorPlacement.CenteredModal, resolveFullEditorPlacement(hinge, 559f, referenceRightPaneWidthDp(hinge, 0.dp, PaneSplit.DEFAULT).value))
+        assertEquals(371.dp, referenceRightPaneWidthDp(hinge, 0.dp, PaneSplit.DEFAULT, null))
+        assertEquals(FullEditorPlacement.CenteredModal, resolveFullEditorPlacement(hinge, 559f, referenceRightPaneWidthDp(hinge, 0.dp, PaneSplit.DEFAULT, null).value))
     }
 
     /** U5a 验收 1(e)：新会话 / 延迟非空草稿标题 / EditPost 原文完成均递增 focusRequestVersion，未登录不递增，同目标重开保持递增。 */

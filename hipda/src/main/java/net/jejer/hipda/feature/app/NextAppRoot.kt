@@ -50,6 +50,7 @@ import coil3.ImageLoader
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import net.jejer.hipda.R
 import net.jejer.hipda.data.account.SavedAccount
@@ -147,7 +148,10 @@ fun NextAppRoot(
     remember(hostViewModel) { hostViewModel.restoreSavedStateIfFresh(savedAppState); true }
     val appState by hostViewModel.state.collectAsStateWithLifecycle()
     val showReleaseNotesPrompt by hostViewModel.showReleaseNotesPrompt.collectAsStateWithLifecycle()
-    SideEffect { if (savedAppState != appState) savedAppState = appState }
+    SideEffect {
+        if (savedAppState != appState) savedAppState = appState
+        hostViewModel.syncAccountUid(account?.uid)
+    }
 
     // 提升至 HiAdaptiveShell 的 AnimatedContent 之外，确保跨一级目的地切换保留全部 LazyListState 且同帖平滑移交（R-E3 B2）
     val slotHolder = rememberMultiPaneSlotHolder(hostViewModel)
@@ -174,6 +178,7 @@ fun NextAppRoot(
     val windowDpSize = LocalWindowInfo.current.containerDpSize
     val isLandscape = windowDpSize.width >= windowDpSize.height
     val persistedSplit = if (isLandscape) settings.paneSplitLandscape else settings.paneSplitPortrait
+    val persistedMiddleWidthDp = if (isLandscape) settings.paneMiddleWidthLandscapeDp else settings.paneMiddleWidthPortraitDp
     val sidebarCollapsedPref = if (isLandscape) settings.sidebarCollapsedLandscape else settings.sidebarCollapsedPortrait
 
     val themeConfig = remember(settings) { HiThemeSettingsAdapter.toThemeConfig(settings) }
@@ -327,10 +332,12 @@ fun NextAppRoot(
         mutableStateOf(
             when {
                 appState.isFullScreenReading -> 0.dp
-                currentPaneLayout.isThreePane -> {
-                    val anchors = resolvePaneSplitAnchors(currentPaneLayout, appState.hasDetailContent)
-                    (anchors[resolveEffectivePaneSplit(persistedSplit, anchors)] ?: currentPaneLayout.middlePaneWidthDp).dp
-                }
+                currentPaneLayout.isThreePane -> resolveEffectiveMiddlePaneWidthDp(
+                    paneLayout = currentPaneLayout,
+                    hasDetailContent = appState.hasDetailContent,
+                    persistedSplit = persistedSplit,
+                    persistedMiddleWidthDp = persistedMiddleWidthDp,
+                ).dp
                 else -> currentPaneLayout.middlePaneWidthDp.dp
             },
         )
@@ -352,7 +359,7 @@ fun NextAppRoot(
     val constrainQuickReplySheet = currentPaneLayout.hasDetailPane &&
         (appState.isFullScreenReading || (currentPaneLayout.isThreePane && latestMiddleWidthDp <= 0.5.dp))
     val quickReplyMaxWidthDp = if (constrainQuickReplySheet) {
-        referenceRightPaneWidthDp(currentPaneLayout, effectiveMiddleForRef, persistedSplit)
+        referenceRightPaneWidthDp(currentPaneLayout, effectiveMiddleForRef, persistedSplit, persistedMiddleWidthDp)
     } else {
         Dp.Unspecified
     }
@@ -378,6 +385,7 @@ fun NextAppRoot(
         injectedRequestBus = fullEditorRequestBus,
         emojiPanelSlot = emojiPanelSlot,
         persistedSplit = persistedSplit,
+        persistedMiddleWidthDp = persistedMiddleWidthDp,
     )
 
     HiTheme(themeConfig.themeMode, themeConfig.pureBlack, themeConfig.seed, themeConfig.fontSizeStep, themeConfig.lineHeightPreset, lightBackground = themeConfig.lightBackground) {
@@ -400,11 +408,11 @@ fun NextAppRoot(
                         if (destination == ShellDestination.Messages) {
                             hostViewModel.openMessagesDestination(smsUnread, notifyUnread)
                         } else {
-                            hostViewModel.selectDestination(destination)
+                            hostViewModel.selectDestination(destination, currentPaneLayout.layoutMode)
                         }
                     },
                     sidebarState = sidebarState,
-                    onSelectSidebarEntry = hostViewModel::selectSidebarEntry,
+                    onSelectSidebarEntry = { entry -> hostViewModel.selectSidebarEntry(entry, currentPaneLayout.layoutMode) },
                     onToggleSidebarCollapsed = { next -> hostViewModel.persistSidebarCollapsed(isLandscape, next) },
                     onAccountClick = { openLoginOrAccount(if (account != null) LoginOverlayMode.AccountMenu else LoginOverlayMode.Login) },
                     onManageForumsClick = openManageForums,
@@ -425,7 +433,9 @@ fun NextAppRoot(
                         hostViewModel = hostViewModel,
                         contentPadding = contentPadding,
                         persistedPaneSplit = persistedSplit,
+                        persistedMiddleWidthDp = persistedMiddleWidthDp,
                         onPaneSplitChange = { next -> hostViewModel.persistPaneSplit(isLandscape, next) },
+                        onMiddleWidthChange = { widthDp -> hostViewModel.persistPaneMiddleWidth(isLandscape, widthDp) },
                         forumSwitchStyle = settings.forumSwitchStyle,
                         onOpenSidebarDrawer = onOpenSidebarDrawer,
                         destination = destination,
@@ -458,6 +468,7 @@ fun NextAppRoot(
                                 },
                                 viewModel = forumViewModel,
                                 topBarScrollState = forumTopBarScrollState,
+                                reselectCommands = if (destination == appState.selectedDestination) hostViewModel.forumReselectCommands else emptyFlow(),
                             )
                         },
                         detailContent = { args, chromeSpec, padding, listState, onBack ->

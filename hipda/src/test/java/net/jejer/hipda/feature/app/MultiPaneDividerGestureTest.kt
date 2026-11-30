@@ -187,8 +187,8 @@ class MultiPaneDividerGestureTest {
                     composeRule.mainClock.advanceTimeByFrame()
                     val wDp = with(density) { composeRule.onNode(paneMatcher("列表")).fetchSemanticsNode().boundsInRoot.width.toDp().value }
                     assertTrue(
-                        "B4-E3 ①：第 $frame 帧中栏宽 ${wDp}dp 跌破硬底线 M_default=${expectedDefaultDp}dp",
-                        wDp >= expectedDefaultDp - 0.5f,
+                        "B4-E3 ①（M2 连续拖动）：第 $frame 帧中栏宽 ${wDp}dp 跌破空右栏硬底线 220dp",
+                        wDp >= 219.5f,
                     )
                 }
             } finally {
@@ -196,10 +196,11 @@ class MultiPaneDividerGestureTest {
             }
             composeRule.waitForIdle()
             val settledWidth = with(density) { composeRule.onNode(paneMatcher("列表")).fetchSemanticsNode().boundsInRoot.width.toDp().value }
-            assertEquals("松手后必须停留在 M_default", expectedDefaultDp, settledWidth, 1f)
+            assertEquals("松手后必须停留在连续拖动下限 220dp（不收起、不弹回）", 220f, settledWidth, 1f)
         }
 
         verifyEmptyRightPaneFloor(expectedDefaultDp = 274f)
+        harness.settingsRepo.updateSettings { it.copy(paneSplitLandscape = PaneSplit.COLLAPSED, paneMiddleWidthLandscapeDp = null) }
         windowSize.value = DpSize(933.dp, 696.dp)
         composeRule.waitForIdle()
         verifyEmptyRightPaneFloor(expectedDefaultDp = 298f)
@@ -418,7 +419,9 @@ class MultiPaneDividerGestureTest {
                     hostViewModel = hostVm,
                     contentPadding = PaddingValues(0.dp),
                     persistedPaneSplit = splitState.value,
+                    persistedMiddleWidthDp = null,
                     onPaneSplitChange = { splitState.value = it },
+                    onMiddleWidthChange = {},
                     forumSwitchStyle = ForumSwitchStyle.TABS,
                     onOpenSidebarDrawer = null,
                     forumContent = { _, _, _ -> Text("列表正文") },

@@ -1,14 +1,12 @@
 package net.jejer.hipda.feature.app
 
 import android.app.Application
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.flowOf
 import net.jejer.hipda.data.settings.AppSettings
 import net.jejer.hipda.data.settings.PaneSplit
@@ -220,15 +218,9 @@ class MultiPaneScreenshotTest {
             composeRule.waitForIdle()
         }
         if (dragDividerToBalanced) {
-            val stepPx = with(composeRule.density) { 24.dp.toPx() }
-            composeRule.onNodeWithTag(HiShellTestTags.PaneDivider).performTouchInput {
-                down(center)
-                repeat(5) {
-                    moveBy(Offset(stepPx, 0f))
-                    advanceEventTime(16L)
-                }
-                up()
-            }
+            val node = composeRule.onNodeWithTag(HiShellTestTags.PaneDivider).fetchSemanticsNode()
+            val action = node.config[SemanticsActions.CustomActions].first { it.label == "均衡" }
+            composeRule.runOnIdle { action.action() }
             composeRule.waitForIdle()
             assertEquals(PaneSplit.BALANCED, harness.settingsRepo.settingsFlow.value.paneSplitLandscape)
         }

@@ -5,6 +5,7 @@ import kotlin.math.roundToInt
 import net.jejer.hipda.data.settings.PaneSplit
 import net.jejer.hipda.feature.common.ForumListSource
 import net.jejer.hipda.ui.shell.SHELL_MIDDLE_PANE_BALANCED_MAX_WIDTH_DP
+import net.jejer.hipda.ui.shell.SHELL_MIDDLE_PANE_DRAG_MIN_WIDTH_DP
 import net.jejer.hipda.ui.shell.SHELL_MIDDLE_PANE_SNAP_MERGE_THRESHOLD_DP
 import net.jejer.hipda.ui.shell.SHELL_RIGHT_PANE_MIN_WIDTH_DP
 import net.jejer.hipda.ui.shell.ShellDestination
@@ -176,4 +177,27 @@ fun resolveEffectivePaneSplit(persistedSplit: PaneSplit, anchors: Map<PaneSplit,
     persistedSplit in anchors -> persistedSplit
     PaneSplit.DEFAULT in anchors -> PaneSplit.DEFAULT
     else -> anchors.keys.firstOrNull() ?: PaneSplit.DEFAULT
+}
+
+/** 纯函数计算三栏中栏连续可调展开区间（`[220dp, maxDp]`，严格守住右栏 `≥ 360dp` 硬底线）。 */
+fun resolveMiddlePaneDragRangeDp(paneLayout: ShellPaneLayout): IntRange {
+    val minDp = SHELL_MIDDLE_PANE_DRAG_MIN_WIDTH_DP
+    val maxDp = (paneLayout.contentWidthDp - SHELL_RIGHT_PANE_MIN_WIDTH_DP).coerceAtLeast(minDp)
+    return minDp..maxDp
+}
+
+/** 纯函数解析三栏中栏初始/恢复宽度（优先钳制持久化自定义宽度，无自定义宽时按既有锚点回退，空右栏绝不恢复 `COLLAPSED`）。 */
+fun resolveEffectiveMiddlePaneWidthDp(
+    paneLayout: ShellPaneLayout,
+    hasDetailContent: Boolean,
+    persistedSplit: PaneSplit,
+    persistedMiddleWidthDp: Int?,
+): Int {
+    if (!paneLayout.isThreePane) return paneLayout.middlePaneWidthDp
+    if (persistedMiddleWidthDp != null) {
+        val range = resolveMiddlePaneDragRangeDp(paneLayout)
+        return persistedMiddleWidthDp.coerceIn(range.first, range.last)
+    }
+    val anchors = resolvePaneSplitAnchors(paneLayout, hasDetailContent)
+    return anchors[resolveEffectivePaneSplit(persistedSplit, anchors)] ?: paneLayout.middlePaneWidthDp
 }

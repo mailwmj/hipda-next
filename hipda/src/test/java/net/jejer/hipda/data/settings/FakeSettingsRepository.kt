@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import net.jejer.hipda.ui.shell.SHELL_MIDDLE_PANE_DRAG_MIN_WIDTH_DP
 
 /**
  * 共享内存测试替身：基于 [MutableStateFlow] 完整实现 [SettingsRepository] 全部写方法。
@@ -75,10 +76,26 @@ open class FakeSettingsRepository(
         state.update { it.copy(imageCacheLimitMb = limitMb) }
 
     override suspend fun setPaneSplitPortrait(split: PaneSplit) =
-        state.update { it.copy(paneSplitPortrait = split) }
+        state.update { it.copy(paneSplitPortrait = split, paneMiddleWidthPortraitDp = null) }
 
     override suspend fun setPaneSplitLandscape(split: PaneSplit) =
-        state.update { it.copy(paneSplitLandscape = split) }
+        state.update { it.copy(paneSplitLandscape = split, paneMiddleWidthLandscapeDp = null) }
+
+    override suspend fun setPaneMiddleWidthPortraitDp(widthDp: Int?) {
+        val sanitized = widthDp?.takeIf { it >= SHELL_MIDDLE_PANE_DRAG_MIN_WIDTH_DP }
+        state.update {
+            if (sanitized != null) it.copy(paneMiddleWidthPortraitDp = sanitized, paneSplitPortrait = PaneSplit.DEFAULT)
+            else it.copy(paneMiddleWidthPortraitDp = null)
+        }
+    }
+
+    override suspend fun setPaneMiddleWidthLandscapeDp(widthDp: Int?) {
+        val sanitized = widthDp?.takeIf { it >= SHELL_MIDDLE_PANE_DRAG_MIN_WIDTH_DP }
+        state.update {
+            if (sanitized != null) it.copy(paneMiddleWidthLandscapeDp = sanitized, paneSplitLandscape = PaneSplit.DEFAULT)
+            else it.copy(paneMiddleWidthLandscapeDp = null)
+        }
+    }
 
     override suspend fun setSidebarCollapsedPortrait(collapsed: Boolean) =
         state.update { it.copy(sidebarCollapsedPortrait = collapsed) }

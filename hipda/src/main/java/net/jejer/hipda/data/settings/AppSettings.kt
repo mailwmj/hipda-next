@@ -76,6 +76,8 @@ data class AppSettings(
     // 界面状态
     val paneSplitPortrait: PaneSplit = PaneSplit.DEFAULT,
     val paneSplitLandscape: PaneSplit = PaneSplit.DEFAULT,
+    val paneMiddleWidthPortraitDp: Int? = null,
+    val paneMiddleWidthLandscapeDp: Int? = null,
     val sidebarCollapsedPortrait: Boolean = false,
     val sidebarCollapsedLandscape: Boolean = false,
 ) {

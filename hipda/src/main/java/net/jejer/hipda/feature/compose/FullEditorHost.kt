@@ -24,7 +24,7 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import net.jejer.hipda.R
 import net.jejer.hipda.data.settings.PaneSplit
-import net.jejer.hipda.feature.app.resolvePaneSplitAnchors
+import net.jejer.hipda.feature.app.resolveEffectiveMiddlePaneWidthDp
 import net.jejer.hipda.feature.common.*
 import net.jejer.hipda.ui.designsystem.HiShapeTokens
 import net.jejer.hipda.ui.designsystem.hiHorizontalSafeInsets
@@ -41,17 +41,12 @@ enum class FullEditorPlacement { FullScreen, CenteredModal, RightPane }
 fun referenceRightPaneWidthDp(
     paneLayout: ShellPaneLayout,
     effectiveMiddleWidthDp: Dp,
-    persistedSplit: PaneSplit = PaneSplit.DEFAULT,
+    persistedSplit: PaneSplit,
+    persistedMiddleWidthDp: Int?,
 ): Dp {
     if (!paneLayout.isThreePane) return paneLayout.rightPaneWidthDp.dp
     val referenceMiddleDp = if (effectiveMiddleWidthDp <= 0.5.dp) {
-        val anchorDp = if (persistedSplit == PaneSplit.COLLAPSED) {
-            paneLayout.middlePaneWidthDp
-        } else {
-            resolvePaneSplitAnchors(paneLayout, hasDetailContent = true)[persistedSplit]
-                ?: paneLayout.middlePaneWidthDp
-        }
-        anchorDp.dp
+        resolveEffectiveMiddlePaneWidthDp(paneLayout, hasDetailContent = false, persistedSplit, persistedMiddleWidthDp).dp
     } else {
         effectiveMiddleWidthDp
     }
@@ -180,6 +175,7 @@ fun rememberFullEditorHostController(
     injectedViewModel: FullEditorViewModel? = null, injectedRequestBus: FullEditorRequestBus? = null,
     emojiPanelSlot: (@Composable (QuickReplyEmojiPanelHost) -> Unit)? = null,
     persistedSplit: PaneSplit = PaneSplit.DEFAULT,
+    persistedMiddleWidthDp: Int? = null,
 ): FullEditorHostController {
     val resources = LocalResources.current
     var savedState by rememberSaveable(stateSaver = FullEditorSavedStateSaver) { mutableStateOf(FullEditorSavedState()) }
@@ -261,7 +257,7 @@ fun rememberFullEditorHostController(
             )
         }
     }
-    val effectiveRightW = referenceRightPaneWidthDp(paneLayout, effectiveMiddleWidthDp, persistedSplit)
+    val effectiveRightW = referenceRightPaneWidthDp(paneLayout, effectiveMiddleWidthDp, persistedSplit, persistedMiddleWidthDp)
     val placement = resolveFullEditorPlacement(paneLayout, windowHeightDp, effectiveRightW.value)
     val invokeBack: () -> Unit = { backAction?.invoke() ?: vm?.requestClose(true) }
     return FullEditorHostController(

@@ -112,7 +112,9 @@ class MultiPaneGlassBudgetTest {
                             hostViewModel = harness.hostViewModel,
                             contentPadding = PaddingValues(0.dp),
                             persistedPaneSplit = PaneSplit.DEFAULT,
+                            persistedMiddleWidthDp = null,
                             onPaneSplitChange = {},
+                            onMiddleWidthChange = {},
                             forumSwitchStyle = ForumSwitchStyle.TABS,
                             onOpenSidebarDrawer = null,
                             forumContent = { chromeSpec, padding, listState ->
