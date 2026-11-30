@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import net.jejer.hipda.R
@@ -71,6 +72,7 @@ fun ForumPane(
     onNewThreadClick: () -> Unit = {},
     onManageForumsClick: () -> Unit = {},
     viewModel: ForumViewModel = viewModel(),
+    topBarScrollState: ForumTopBarScrollState = rememberForumTopBarScrollState(collapsible = chromeSpec.showForumTabs),
 ) {
     LaunchedEffect(source) { viewModel.bindSource(source) }
     val uiState = viewModel.uiState.collectAsStateWithLifecycle().value
@@ -91,8 +93,20 @@ fun ForumPane(
         }
     }
 
-    val topBarScrollState = rememberForumTopBarScrollState(collapsible = chromeSpec.showForumTabs)
-    LaunchedEffect(source) { topBarScrollState.expand() }
+    // U19：切版块保持顶栏上行收起/展开状态；收起态下若目标版块位于顶部附近，首帧布局前对齐至 (0, collapsePx) 避免标签行下方露空条
+    val canAlignList = sourceMatched && uiState.items.isNotEmpty()
+    val pendingCollapseAlign = remember(source, listState, topBarScrollState) { booleanArrayOf(true) }
+    SideEffect {
+        if (canAlignList && pendingCollapseAlign[0]) {
+            pendingCollapseAlign[0] = false
+            val collapsePx = Snapshot.withoutReadObservation { topBarScrollState.collapseOffsetPx }.roundToInt()
+            if (collapsePx > 0) {
+                val idx = Snapshot.withoutReadObservation { listState.firstVisibleItemIndex }
+                val off = Snapshot.withoutReadObservation { listState.firstVisibleItemScrollOffset }
+                if (idx == 0 && off < collapsePx) listState.requestScrollToItem(0, collapsePx)
+            }
+        }
+    }
 
     val topBarGlassState = if (!chromeSpec.useGlassTopBar) null
         else shellContentScope?.shellGlassState ?: chromeSpec.externalGlassState ?: rememberHiGlassState()

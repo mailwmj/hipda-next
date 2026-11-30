@@ -194,7 +194,7 @@ class ForumTopBarScrollTest {
             onNodeWithContentDescription("发新帖").assertIsDisplayed()
             assertEquals(expandedTopPaddingPx, lazyState.layoutInfo.beforeContentPadding)
 
-            // 折叠态下切换版块标签自动恢复展开
+            // 折叠态下切换版块标签保持收起（U19）
             onNode(verticalScrollMatcher()).performTouchInput {
                 down(center)
                 moveBy(Offset(0f, -touchSlop))
@@ -208,7 +208,7 @@ class ForumTopBarScrollTest {
 
             onNodeWithText("Buy & Sell").performClick()
             waitForIdle()
-            assertEquals("切换版块后上行应自动恢复展开", expandedTabTop, onNodeWithText("今日新帖").fetchSemanticsNode().boundsInRoot.top, 2f)
+            assertEquals("切换版块后上行应保持收起", expandedTabTop - titleRowHeightPx, onNodeWithText("今日新帖").fetchSemanticsNode().boundsInRoot.top, 2f)
         }
 
     /** 验收 2 (c)：减少动态效果下顶栏上行折叠吸附与展开 0ms 一帧到位，无残留中间态。 */
