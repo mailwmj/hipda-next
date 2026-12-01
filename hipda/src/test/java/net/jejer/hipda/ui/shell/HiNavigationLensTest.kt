@@ -692,14 +692,21 @@ class HiNavigationLensTest {
 
     @Test
     fun restingIndicatorColor_isNeutralAndConsistentBetweenShellLayoutAndSamplingLayer() = withAnimatorDurationScale(1f) {
-        assertEquals(Color.Black.copy(alpha = 0.12f), pillIndicatorColor(dark = false))
-        assertEquals(Color.White.copy(alpha = 0.12f), pillIndicatorColor(dark = true))
+        val lightScheme = net.jejer.hipda.ui.designsystem.hiColorSchemeFromSeed(HiColorPresets.Brand.color, darkTheme = false)
+        val warmScheme = net.jejer.hipda.ui.designsystem.hiColorSchemeFromSeed(HiColorPresets.Brand.color, darkTheme = false, lightBackground = net.jejer.hipda.ui.designsystem.HiLightBackground.WARM_PAPER)
+        val darkScheme = net.jejer.hipda.ui.designsystem.hiColorSchemeFromSeed(HiColorPresets.Brand.color, darkTheme = true)
+        val pureBlackScheme = net.jejer.hipda.ui.designsystem.hiColorSchemeFromSeed(HiColorPresets.Brand.color, darkTheme = true, pureBlack = true)
+        assertEquals(lightScheme.onSurface.copy(alpha = 0.09f), pillIndicatorColor(lightScheme))
+        assertEquals(warmScheme.onSurface.copy(alpha = 0.09f), pillIndicatorColor(warmScheme))
+        assertEquals(darkScheme.onSurface.copy(alpha = 0.09f), pillIndicatorColor(darkScheme))
+        assertEquals(pureBlackScheme.onSurface.copy(alpha = 0.09f), pillIndicatorColor(pureBlackScheme))
 
         var themeMode by mutableStateOf(HiThemeMode.LIGHT)
         var pureBlack by mutableStateOf(false)
+        var lightBg by mutableStateOf(net.jejer.hipda.ui.designsystem.HiLightBackground.STANDARD)
 
         setContent {
-            HiTheme(themeMode = themeMode, pureBlack = pureBlack, seed = HiColorPresets.Brand.toSeed()) {
+            HiTheme(themeMode = themeMode, pureBlack = pureBlack, seed = HiColorPresets.Brand.toSeed(), lightBackground = lightBg) {
                 ProvideGlassEnvironment(state = GlassEnvironmentState.RefractionAndBlur) {
                     val glass = rememberHiGlassState()
                     Box(Modifier.fillMaxSize()) {
@@ -717,16 +724,19 @@ class HiNavigationLensTest {
         waitForIdle()
 
         val cases = listOf(
-            Triple("light", HiThemeMode.LIGHT, false) to Color.Black.copy(alpha = 0.12f),
-            Triple("dark", HiThemeMode.DARK, false) to Color.White.copy(alpha = 0.12f),
-            Triple("pureBlack", HiThemeMode.DARK, true) to Color.White.copy(alpha = 0.12f),
+            Triple("light", HiThemeMode.LIGHT, net.jejer.hipda.ui.designsystem.HiLightBackground.STANDARD) to (false to lightScheme.onSurface.copy(alpha = 0.09f)),
+            Triple("light/warmPaper", HiThemeMode.LIGHT, net.jejer.hipda.ui.designsystem.HiLightBackground.WARM_PAPER) to (false to warmScheme.onSurface.copy(alpha = 0.09f)),
+            Triple("dark", HiThemeMode.DARK, net.jejer.hipda.ui.designsystem.HiLightBackground.STANDARD) to (false to darkScheme.onSurface.copy(alpha = 0.09f)),
+            Triple("pureBlack", HiThemeMode.DARK, net.jejer.hipda.ui.designsystem.HiLightBackground.STANDARD) to (true to pureBlackScheme.onSurface.copy(alpha = 0.09f)),
         )
 
-        for ((caseSpec, expectedColor) in cases) {
-            val (label, mode, isPureBlack) = caseSpec
+        for ((caseSpec, expectedSpec) in cases) {
+            val (label, mode, bg) = caseSpec
+            val (isPureBlack, expectedColor) = expectedSpec
             runOnIdle {
                 themeMode = mode
                 pureBlack = isPureBlack
+                lightBg = bg
             }
             waitForIdle()
 

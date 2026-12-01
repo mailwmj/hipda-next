@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -62,7 +63,6 @@ import net.jejer.hipda.R
 import net.jejer.hipda.ui.designsystem.HiShapeTokens
 import net.jejer.hipda.ui.designsystem.HiTheme
 import net.jejer.hipda.ui.designsystem.feedback.hiPressScale
-import net.jejer.hipda.ui.designsystem.glass.HiGlassTokens
 import net.jejer.hipda.ui.designsystem.motion.HiMotion
 
 internal val PillOuterPadding: Dp = 4.dp
@@ -71,9 +71,10 @@ private val MinTouchTarget: Dp = 48.dp
 private val StandardItemMinHeight: Dp = 48.dp
 private val BottomPillLineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both, LineHeightStyle.Mode.Tight)
 private const val IndicatorDragScale: Float = 1.05f
+internal const val PillRestingIndicatorAlpha: Float = 0.09f
 
-internal fun pillIndicatorColor(dark: Boolean): Color =
-    (if (dark) Color.White else Color.Black).copy(alpha = HiGlassTokens.IndicatorAlpha)
+internal fun pillIndicatorColor(colorScheme: ColorScheme): Color =
+    colorScheme.onSurface.copy(alpha = PillRestingIndicatorAlpha)
 
 internal class PillLayoutGeometry {
     var offsets: IntArray = IntArray(0)
@@ -184,7 +185,7 @@ internal fun ShellIndicatorLayout(
         animationSpec = HiMotion.spatialFast(),
         label = "ShellIndicatorDragScale",
     )
-    val indicatorColor = pillIndicatorColor(dark = HiTheme.state.darkTheme)
+    val indicatorColor = pillIndicatorColor(MaterialTheme.colorScheme)
 
     val dragGestureModifier = if (onCommitSelection != null) {
         Modifier.pointerInput(mode, guardLeftEdge) {

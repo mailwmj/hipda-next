@@ -65,6 +65,8 @@ private const val THREAD_ROW_SELECTED_DARK_ALPHA: Float = 0.14f
 private const val STICKY_PIN_INLINE_ID: String = "sticky_pin"
 internal val THREAD_ROW_AVATAR_SIZE: Dp = 18.dp
 internal val THREAD_ROW_LARGE_AVATAR_SIZE: Dp = 36.dp
+internal const val THREAD_AVATAR_PLACEHOLDER_LIGHT_ALPHA: Float = 0.16f
+internal const val THREAD_AVATAR_PLACEHOLDER_DARK_ALPHA: Float = 0.22f
 private const val THREAD_AVATAR_INITIAL_FONT_RATIO: Float = 0.55f
 private const val THREAD_LARGE_AVATAR_INITIAL_FONT_RATIO: Float = 0.45f
 
@@ -290,7 +292,7 @@ private fun ThreadListRowContent(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (showInlineAvatar && trimmedAuthor.isNotEmpty()) {
-                    ThreadAuthorAvatar(summary.avatarUrl, trimmedAuthor, THREAD_ROW_AVATAR_SIZE)
+                    ThreadAuthorAvatar(summary.avatarUrl, trimmedAuthor, THREAD_ROW_AVATAR_SIZE, rowBg)
                 }
                 Text(authorMetaText, style = bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             }
@@ -327,7 +329,7 @@ private fun ThreadListRowContent(
             verticalAlignment = Alignment.Top,
         ) {
             Box(Modifier.padding(top = resolveLargeAvatarTopOffset(with(LocalDensity.current) { titleStyle.lineHeight.toDp() }))) {
-                ThreadAuthorAvatar(summary.avatarUrl, trimmedAuthor, THREAD_ROW_LARGE_AVATAR_SIZE)
+                ThreadAuthorAvatar(summary.avatarUrl, trimmedAuthor, THREAD_ROW_LARGE_AVATAR_SIZE, rowBg)
             }
             Column(
                 modifier = Modifier.weight(1f),
@@ -344,9 +346,29 @@ private fun ThreadListRowContent(
     }
 }
 
+/** 帖子列表首字母占位头像不透明底色：`primary @ α over rowBackground`（浅 0.16、深与纯黑 0.22）。 */
+internal fun resolveThreadAvatarPlaceholderBackground(
+    colorScheme: ColorScheme,
+    rowBackground: Color,
+    darkTheme: Boolean,
+): Color = colorScheme.primary
+    .copy(alpha = if (darkTheme) THREAD_AVATAR_PLACEHOLDER_DARK_ALPHA else THREAD_AVATAR_PLACEHOLDER_LIGHT_ALPHA)
+    .compositeOver(rowBackground)
+
+/** 帖子列表首字母占位头像前景色（保证相对占位底色对比度 ≥ 4.5:1）。 */
+internal fun resolveThreadAvatarPlaceholderForeground(colorScheme: ColorScheme): Color =
+    colorScheme.onPrimaryContainer
+
 @Composable
-internal fun ThreadAuthorAvatar(avatarUrl: String?, author: String, size: Dp) {
+internal fun ThreadAuthorAvatar(
+    avatarUrl: String?,
+    author: String,
+    size: Dp,
+    rowBackground: Color = MaterialTheme.colorScheme.background,
+) {
     val cs = MaterialTheme.colorScheme
+    val placeholderBg = resolveThreadAvatarPlaceholderBackground(cs, rowBackground, HiTheme.state.darkTheme)
+    val placeholderFg = resolveThreadAvatarPlaceholderForeground(cs)
     val initial = remember(author) { author.trim().firstOrNull()?.uppercase() ?: "?" }
     val density = LocalDensity.current
     val sizePx = with(density) { size.roundToPx() }.coerceAtLeast(1)
@@ -358,10 +380,10 @@ internal fun ThreadAuthorAvatar(avatarUrl: String?, author: String, size: Dp) {
     val imageLoader = currentHiImageLoader()
 
     Box(
-        Modifier.size(size).clip(HiShapeTokens.Full).background(cs.secondaryContainer).clearAndSetSemantics {},
+        Modifier.size(size).clip(HiShapeTokens.Full).background(placeholderBg).clearAndSetSemantics {},
         contentAlignment = Alignment.Center,
     ) {
-        Text(initial, style = initialStyle, color = cs.onSecondaryContainer, maxLines = 1, softWrap = false)
+        Text(initial, style = initialStyle, color = placeholderFg, maxLines = 1, softWrap = false)
         if (safeAvatarUrl != null) {
             val request = remember(context, safeAvatarUrl, sizePx) { ImageRequest.Builder(context).data(safeAvatarUrl).size(sizePx).build() }
             AsyncImage(model = request, contentDescription = null, imageLoader = imageLoader, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())

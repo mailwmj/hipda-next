@@ -740,6 +740,7 @@ private fun FontSizeSettingBlock(fontStep: Int, lineSpacing: LineSpacing, onSele
                     Slider(
                         state = sliderState,
                         onValueChange = { onSelectStep(resolveFontStepFromSliderValue(it)) },
+                        colors = SliderDefaults.colors(inactiveTrackColor = cs.surfaceContainerHighest),
                         interactionSource = sliderInteraction,
                         thumb = {
                             Box(Modifier.height(48.dp), contentAlignment = Alignment.Center) {

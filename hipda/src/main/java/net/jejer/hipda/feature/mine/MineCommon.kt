@@ -413,7 +413,7 @@ private fun MineThreadRowContent(
     ) {
         if (useAvatarLayout) {
             Box(Modifier.padding(top = resolveLargeAvatarTopOffset(with(LocalDensity.current) { titleStyle.lineHeight.toDp() }))) {
-                ThreadAuthorAvatar(avatarUrl, trimmedAuthor, THREAD_ROW_LARGE_AVATAR_SIZE)
+                ThreadAuthorAvatar(avatarUrl, trimmedAuthor, THREAD_ROW_LARGE_AVATAR_SIZE, rowBackground)
             }
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -423,7 +423,7 @@ private fun MineThreadRowContent(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (showInlineAvatar && trimmedAuthor.isNotEmpty()) {
                         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            ThreadAuthorAvatar(avatarUrl, trimmedAuthor, THREAD_ROW_AVATAR_SIZE)
+                            ThreadAuthorAvatar(avatarUrl, trimmedAuthor, THREAD_ROW_AVATAR_SIZE, rowBackground)
                             Text(meta, Modifier.weight(1f), style = bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     } else if (meta.isNotEmpty()) {
