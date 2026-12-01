@@ -1,5 +1,6 @@
 package net.jejer.hipda.ui.designsystem
 
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -54,6 +55,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
@@ -357,13 +359,31 @@ private fun ControlsSection(
                 shape = HiShapeTokens.Small,
             )
         }
+        val themeState = HiTheme.state
+        val isWallpaperActive = state.seed is HiThemeSeed.Wallpaper && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+        val effectiveSelectedId = when (val seed = state.seed) {
+            HiThemeSeed.Wallpaper -> if (isWallpaperActive) null else HiColorPresets.Brand.id
+            is HiThemeSeed.ColorSeed -> seed.id
+        }
+        val swatchColors = remember(themeState.darkTheme, themeState.lightBackground) {
+            HiColorPresets.ALL.map { preset ->
+                hiColorSchemeFromSeed(
+                    seedColor = preset.color,
+                    darkTheme = themeState.darkTheme,
+                    lightBackground = themeState.lightBackground,
+                ).primary
+            }
+        }
         FlowRow(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .alpha(if (isWallpaperActive) 0.55f else 1f),
             horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            HiColorPresets.ALL.forEach { preset ->
-                val selected = (state.seed as? HiThemeSeed.ColorSeed)?.id == preset.id
+            HiColorPresets.ALL.forEachIndexed { index, preset ->
+                val selected = effectiveSelectedId == preset.id
+                val swatchColor = swatchColors[index]
                 Box(
                     modifier = Modifier
                         .size(48.dp)
@@ -374,19 +394,29 @@ private fun ControlsSection(
                         },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(28.dp)
-                            .clip(HiShapeTokens.Full)
-                            .background(preset.color)
-                            .then(
-                                if (selected) {
-                                    Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, HiShapeTokens.Full)
-                                } else {
-                                    Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, HiShapeTokens.Full)
-                                },
-                            ),
-                    )
+                    if (selected) {
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .border(2.dp, swatchColor, HiShapeTokens.Full),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(HiShapeTokens.Full)
+                                    .background(swatchColor),
+                            )
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(HiShapeTokens.Full)
+                                .background(swatchColor)
+                                .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), HiShapeTokens.Full),
+                        )
+                    }
                 }
             }
         }

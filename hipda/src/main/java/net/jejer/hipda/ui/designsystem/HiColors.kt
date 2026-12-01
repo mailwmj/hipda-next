@@ -113,8 +113,34 @@ private val OnErrorDark = Color(0xFF690005)
 private val ErrorContainerDark = Color(0xFF93000A)
 private val OnErrorContainerDark = Color(0xFFFFDAD6)
 
+private const val ACHROMATIC_SEED_CHROMA_THRESHOLD = 0.015f
+private const val ACHROMATIC_OUTPUT_CHROMA_THRESHOLD = 0.001f
+
+private const val PRIMARY_CHROMA_MIN = 0.055f
+private const val PRIMARY_CHROMA_MAX_LIGHT = 0.090f
+private const val PRIMARY_CHROMA_MAX_DARK = 0.072f
+private const val PRIMARY_CONTAINER_CHROMA_MIN = 0.024f
+private const val PRIMARY_CONTAINER_CHROMA_MAX_LIGHT = 0.034f
+private const val PRIMARY_CONTAINER_CHROMA_MAX_DARK = 0.030f
+private const val SECONDARY_CHROMA_MIN = 0.014f
+private const val SECONDARY_CHROMA_MAX_LIGHT = 0.020f
+private const val SECONDARY_CHROMA_MAX_DARK = 0.016f
+private const val TERTIARY_CHROMA_MIN = 0.045f
+private const val TERTIARY_CHROMA_MAX = 0.072f
+private const val NEUTRAL_CHROMA_MAX = 0.005f
+private const val NEUTRAL_VARIANT_CHROMA_MAX = 0.011f
+
+private const val EYE_CARE_PRIMARY_RATIO = 0.15f
+private const val EYE_CARE_PRIMARY_MAX_DEGREES = 15f
+private const val EYE_CARE_PRIMARY_CHROMA_SCALE = 0.92f
+private const val EYE_CARE_PRIMARY_CONTAINER_CHROMA_SCALE = 0.80f
+private const val EYE_CARE_SECONDARY_RATIO = 0.20f
+private const val EYE_CARE_SECONDARY_MAX_DEGREES = 18f
+private const val EYE_CARE_SECONDARY_CHROMA_SCALE = 0.72f
+private const val EYE_CARE_SECONDARY_CHROMA_MAX = 0.014f
+
 /**
- * 从单个种子色按 Material 3 Tonal Spot 规则生成整套浅色或深色 [ColorScheme]。
+ * 从单个种子色按克制色调点（Subdued TonalSpot）规则生成整套浅色或深色 [ColorScheme]。
  * 基于 OKLCH 感知均匀色空间与 CIE L* 明度阶梯映射，不依赖旧版 material-components。
  */
 fun hiColorSchemeFromSeed(
@@ -124,17 +150,31 @@ fun hiColorSchemeFromSeed(
     lightBackground: HiLightBackground = HiLightBackground.STANDARD,
 ): ColorScheme {
     val (_, seedChroma, seedHue) = seedColor.toOklch()
-    val isAchromatic = seedChroma < 0.015f
-    val primaryChroma = if (isAchromatic) 0f else seedChroma.coerceIn(0.08f, 0.19f)
-    val secondaryChroma = if (isAchromatic) 0f else (primaryChroma * 0.36f).coerceAtMost(0.065f)
+    val isAchromatic = seedChroma < ACHROMATIC_SEED_CHROMA_THRESHOLD
+    val basePrimaryChroma = if (isAchromatic) 0f else (seedChroma * 0.90f).coerceIn(PRIMARY_CHROMA_MIN, PRIMARY_CHROMA_MAX_LIGHT)
+    val primaryChroma = if (darkTheme) basePrimaryChroma.coerceAtMost(PRIMARY_CHROMA_MAX_DARK) else basePrimaryChroma
+    val primaryContainerChroma = if (isAchromatic) {
+        0f
+    } else {
+        val lightPc = (basePrimaryChroma * 0.40f).coerceIn(PRIMARY_CONTAINER_CHROMA_MIN, PRIMARY_CONTAINER_CHROMA_MAX_LIGHT)
+        if (darkTheme) lightPc.coerceAtMost(PRIMARY_CONTAINER_CHROMA_MAX_DARK) else lightPc
+    }
+    val secondaryChroma = if (isAchromatic) {
+        0f
+    } else {
+        val lightSec = (basePrimaryChroma * 0.23f).coerceIn(SECONDARY_CHROMA_MIN, SECONDARY_CHROMA_MAX_LIGHT)
+        if (darkTheme) lightSec.coerceAtMost(SECONDARY_CHROMA_MAX_DARK) else lightSec
+    }
     val tertiaryHue = (seedHue + 60f) % 360f
-    val tertiaryChroma = if (isAchromatic) 0f else (primaryChroma * 0.60f).coerceIn(0.055f, 0.115f)
-    val neutralChroma = if (isAchromatic) 0f else (primaryChroma * 0.085f).coerceAtMost(0.013f)
-    val neutralVariantChroma = if (isAchromatic) 0f else (primaryChroma * 0.15f).coerceAtMost(0.024f)
+    val tertiaryChroma = if (isAchromatic) 0f else (basePrimaryChroma * 0.78f).coerceIn(TERTIARY_CHROMA_MIN, TERTIARY_CHROMA_MAX)
+    val neutralChroma = if (isAchromatic) 0f else (basePrimaryChroma * 0.06f).coerceAtMost(NEUTRAL_CHROMA_MAX)
+    val neutralVariantChroma = if (isAchromatic) 0f else (basePrimaryChroma * 0.14f).coerceAtMost(NEUTRAL_VARIANT_CHROMA_MAX)
 
     fun p(tone: Float) = oklchTone(tone, primaryChroma, seedHue)
+    fun pc(tone: Float) = oklchTone(tone, primaryContainerChroma, seedHue)
     fun s(tone: Float) = oklchTone(tone, secondaryChroma, seedHue)
     fun t(tone: Float) = oklchTone(tone, tertiaryChroma, tertiaryHue)
+    fun tc(tone: Float) = oklchTone(tone, primaryContainerChroma, tertiaryHue)
     fun n(tone: Float) = oklchTone(tone, neutralChroma, seedHue)
     fun nv(tone: Float) = oklchTone(tone, neutralVariantChroma, seedHue)
 
@@ -142,16 +182,16 @@ fun hiColorSchemeFromSeed(
         lightColorScheme(
             primary = p(40f),
             onPrimary = Color.White,
-            primaryContainer = p(90f),
+            primaryContainer = pc(90f),
             onPrimaryContainer = p(10f),
-            inversePrimary = p(80f),
+            inversePrimary = oklchTone(80f, primaryChroma.coerceAtMost(PRIMARY_CHROMA_MAX_DARK), seedHue),
             secondary = s(40f),
             onSecondary = Color.White,
-            secondaryContainer = s(90f),
+            secondaryContainer = s(89f),
             onSecondaryContainer = s(10f),
             tertiary = t(40f),
             onTertiary = Color.White,
-            tertiaryContainer = t(90f),
+            tertiaryContainer = tc(90f),
             onTertiaryContainer = t(10f),
             background = n(98f),
             onBackground = n(10f),
@@ -181,17 +221,17 @@ fun hiColorSchemeFromSeed(
         darkColorScheme(
             primary = p(80f),
             onPrimary = p(20f),
-            primaryContainer = p(30f),
-            onPrimaryContainer = p(90f),
-            inversePrimary = p(40f),
+            primaryContainer = pc(28f),
+            onPrimaryContainer = pc(90f),
+            inversePrimary = oklchTone(40f, basePrimaryChroma, seedHue),
             secondary = s(80f),
             onSecondary = s(20f),
-            secondaryContainer = s(30f),
+            secondaryContainer = s(25f),
             onSecondaryContainer = s(90f),
             tertiary = t(80f),
             onTertiary = t(20f),
-            tertiaryContainer = t(30f),
-            onTertiaryContainer = t(90f),
+            tertiaryContainer = tc(28f),
+            onTertiaryContainer = tc(90f),
             background = n(6f),
             onBackground = n(90f),
             surface = n(6f),
@@ -225,6 +265,36 @@ fun hiColorSchemeFromSeed(
     }
 }
 
+/**
+ * 对系统动态壁纸取色（Android 12+）施加与预设路径相同的彩度上限（不改色相与 CIE L* 明度）。
+ */
+internal fun ColorScheme.toSubduedDynamic(darkTheme: Boolean): ColorScheme {
+    val primaryMax = if (darkTheme) PRIMARY_CHROMA_MAX_DARK else PRIMARY_CHROMA_MAX_LIGHT
+    val primaryContainerMax = if (darkTheme) PRIMARY_CONTAINER_CHROMA_MAX_DARK else PRIMARY_CONTAINER_CHROMA_MAX_LIGHT
+    val secondaryContainerMax = if (darkTheme) SECONDARY_CHROMA_MAX_DARK else SECONDARY_CHROMA_MAX_LIGHT
+    val cappedPrimary = primary.capOklchChroma(primaryMax)
+    return copy(
+        primary = cappedPrimary,
+        surfaceTint = if (surfaceTint == primary) cappedPrimary else surfaceTint,
+        primaryContainer = primaryContainer.capOklchChroma(primaryContainerMax),
+        secondaryContainer = secondaryContainer.capOklchChroma(secondaryContainerMax),
+    )
+}
+
+/**
+ * 将 [hueDegrees] 沿最短弧方向朝 [targetHueDegrees] 旋转 `diff * ratio` 并钳制在 `[-maxDegrees, maxDegrees]`。
+ */
+internal fun harmonizeHueDegrees(
+    hueDegrees: Float,
+    targetHueDegrees: Float,
+    ratio: Float,
+    maxDegrees: Float,
+): Float {
+    val diff = ((targetHueDegrees - hueDegrees) % 360f + 540f) % 360f - 180f
+    val rotation = (diff * ratio).coerceIn(-maxDegrees, maxDegrees)
+    return ((hueDegrees + rotation) % 360f + 360f) % 360f
+}
+
 /** 将任意深色 [ColorScheme]（含动态壁纸取色）映射为 OLED 纯黑表面层次。 */
 fun ColorScheme.toPureBlack(): ColorScheme = copy(
     background = Color.Black,
@@ -242,8 +312,9 @@ fun ColorScheme.toPureBlack(): ColorScheme = copy(
 )
 
 /**
- * 将任意浅色 [ColorScheme]（含动态壁纸取色）的中性表面色阶重映射为指定护眼背景档位，
- * 保留主题种子强调色与全部前景角色不变（product-design.md §5）。
+ * 将任意浅色 [ColorScheme]（含动态壁纸取色）映射为指定护眼背景档位：
+ * - `STANDARD` / `PURE_WHITE` 不做强调色色相调和；
+ * - `WARM_PAPER` / `PALE_GREEN` 重映射中性表面与中性前景色相，并将强调色限幅向纸面色相旋转、收敛彩度。
  */
 fun ColorScheme.toLightBackground(background: HiLightBackground): ColorScheme = when (background) {
     HiLightBackground.STANDARD -> this
@@ -282,9 +353,38 @@ private fun ColorScheme.remapTintedLightSurfaces(
 ): ColorScheme {
     val base = oklchTone(95f, neutralChroma, hueDegrees)
     val dim = oklchTone(87f, neutralChroma, hueDegrees)
+    val onPaperInk = oklchTone(10f, 0.010f, hueDegrees)
+    fun Color.harmPrimary(scale: Float, cap: Float, tone: Float? = null) =
+        harmonizeToward(hueDegrees, EYE_CARE_PRIMARY_RATIO, EYE_CARE_PRIMARY_MAX_DEGREES, scale, cap, tone)
+    fun Color.harmSecondary(tone: Float? = null) = harmonizeToward(
+        hueDegrees,
+        EYE_CARE_SECONDARY_RATIO,
+        EYE_CARE_SECONDARY_MAX_DEGREES,
+        EYE_CARE_SECONDARY_CHROMA_SCALE,
+        EYE_CARE_SECONDARY_CHROMA_MAX,
+        tone,
+    )
+
+    val pCap = PRIMARY_CHROMA_MAX_LIGHT * EYE_CARE_PRIMARY_CHROMA_SCALE
+    val pcCap = PRIMARY_CONTAINER_CHROMA_MAX_LIGHT * EYE_CARE_PRIMARY_CONTAINER_CHROMA_SCALE
+    val tertiaryCap = TERTIARY_CHROMA_MAX * EYE_CARE_PRIMARY_CHROMA_SCALE
+    val harmonizedPrimary = primary.harmPrimary(EYE_CARE_PRIMARY_CHROMA_SCALE, pCap)
     return copy(
+        primary = harmonizedPrimary,
+        surfaceTint = if (surfaceTint == primary) harmonizedPrimary else surfaceTint.harmPrimary(EYE_CARE_PRIMARY_CHROMA_SCALE, pCap),
+        primaryContainer = primaryContainer.harmPrimary(EYE_CARE_PRIMARY_CONTAINER_CHROMA_SCALE, pcCap, tone = 89f),
+        onPrimaryContainer = onPrimaryContainer.harmPrimary(EYE_CARE_PRIMARY_CHROMA_SCALE, pCap),
+        inversePrimary = inversePrimary.harmPrimary(EYE_CARE_PRIMARY_CHROMA_SCALE, PRIMARY_CHROMA_MAX_DARK * EYE_CARE_PRIMARY_CHROMA_SCALE),
+        secondary = secondary.harmSecondary(),
+        secondaryContainer = secondaryContainer.harmSecondary(tone = 87f),
+        onSecondaryContainer = onSecondaryContainer.harmSecondary(),
+        tertiary = tertiary.harmPrimary(EYE_CARE_PRIMARY_CHROMA_SCALE, tertiaryCap),
+        tertiaryContainer = tertiaryContainer.harmPrimary(EYE_CARE_PRIMARY_CONTAINER_CHROMA_SCALE, pcCap, tone = 89f),
+        onTertiaryContainer = onTertiaryContainer.harmPrimary(EYE_CARE_PRIMARY_CHROMA_SCALE, tertiaryCap),
         background = base,
+        onBackground = onPaperInk,
         surface = base,
+        onSurface = onPaperInk,
         surfaceBright = base,
         surfaceDim = dim,
         surfaceContainerLowest = oklchTone(97f, neutralChroma, hueDegrees),
@@ -293,8 +393,39 @@ private fun ColorScheme.remapTintedLightSurfaces(
         surfaceContainerHigh = oklchTone(89f, neutralChroma, hueDegrees),
         surfaceContainerHighest = dim,
         surfaceVariant = oklchTone(88f, variantChroma, hueDegrees),
+        onSurfaceVariant = oklchTone(30f, 0.020f, hueDegrees),
+        outline = oklchTone(50f, 0.020f, hueDegrees),
         outlineVariant = oklchTone(79f, variantChroma, hueDegrees),
     )
+}
+
+private fun Color.harmonizeToward(
+    paperHue: Float,
+    ratio: Float,
+    maxDegrees: Float,
+    chromaScale: Float,
+    maxChroma: Float,
+    targetTone: Float? = null,
+): Color {
+    val (_, chroma, hue) = toOklch()
+    val tone = targetTone ?: cieLightness()
+    if (chroma < ACHROMATIC_OUTPUT_CHROMA_THRESHOLD) {
+        return if (targetTone != null) oklchTone(tone, 0f, 0f) else this
+    }
+    val newHue = harmonizeHueDegrees(hue, paperHue, ratio, maxDegrees)
+    val newChroma = (chroma * chromaScale).coerceAtMost(maxChroma)
+    return oklchTone(tone = tone, targetChroma = newChroma, hueDegrees = newHue)
+}
+
+private fun Color.capOklchChroma(maxChroma: Float): Color {
+    val (_, chroma, hue) = toOklch()
+    if (chroma <= maxChroma) return this
+    return oklchTone(tone = cieLightness(), targetChroma = maxChroma, hueDegrees = hue)
+}
+
+private fun Color.cieLightness(): Float {
+    val y = linearRelativeLuminance(srgbToLinear(red), srgbToLinear(green), srgbToLinear(blue))
+    return if (y <= 0.008856f) y * 903.2963f else 116f * cbrt(y.toDouble()).toFloat() - 16f
 }
 
 private fun Color.atOklchTone(tone: Float): Color {

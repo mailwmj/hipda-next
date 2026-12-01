@@ -241,7 +241,7 @@ internal fun PillLensSamplingLayer(
     val config = remember(cs, dark, renderTier, style) {
         resolveHiGlassStyleSpec(cs, dark, renderTier, floating = false, style = style).toBackdropConfig(renderTier)
     }
-    val indicatorColor = pillIndicatorColor(dark = dark)
+    val indicatorColor = pillIndicatorColor(cs)
     val verticalPad = if (compact) 0.dp else PillOuterPadding
     Layout(
         content = itemsContent,

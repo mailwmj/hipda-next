@@ -57,6 +57,7 @@ data class HiThemeState(
     val darkTheme: Boolean,
     val pureBlack: Boolean,
     val seed: HiThemeSeed,
+    val lightBackground: HiLightBackground = HiLightBackground.STANDARD,
     val threadListLayout: HiThreadListLayout = HiThreadListLayout.STANDARD,
     val threadListZebra: Boolean = true,
 )
@@ -69,6 +70,7 @@ val LocalHiThemeState = staticCompositionLocalOf {
         darkTheme = false,
         pureBlack = false,
         seed = HiThemeSeed.Wallpaper,
+        lightBackground = HiLightBackground.STANDARD,
     )
 }
 
@@ -135,7 +137,8 @@ fun HiTheme(
         val context = LocalContext.current
         val configuration = LocalConfiguration.current
         remember(darkTheme, pureBlack, lightBackground, context, configuration) {
-            val base = if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            val base = (if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context))
+                .toSubduedDynamic(darkTheme = darkTheme)
             when {
                 darkTheme && pureBlack -> base.toPureBlack()
                 !darkTheme && lightBackground != HiLightBackground.STANDARD -> base.toLightBackground(lightBackground)
@@ -159,13 +162,15 @@ fun HiTheme(
     val typographyTokens = remember(fontSizeStep, lineHeightPreset) {
         hiTypographyTokens(fontSizeStep = fontSizeStep, lineHeightPreset = lineHeightPreset)
     }
-    val themeState = remember(themeMode, darkTheme, pureBlack, seed, threadListLayout, threadListZebra) {
+    val effectiveLightBackground = if (darkTheme) HiLightBackground.STANDARD else lightBackground
+    val themeState = remember(themeMode, darkTheme, pureBlack, seed, effectiveLightBackground, threadListLayout, threadListZebra) {
         val effectivePureBlack = darkTheme && pureBlack
         HiThemeState(
             themeMode = themeMode,
             darkTheme = darkTheme,
             pureBlack = effectivePureBlack,
             seed = seed,
+            lightBackground = effectiveLightBackground,
             threadListLayout = threadListLayout,
             threadListZebra = !effectivePureBlack && threadListZebra,
         )

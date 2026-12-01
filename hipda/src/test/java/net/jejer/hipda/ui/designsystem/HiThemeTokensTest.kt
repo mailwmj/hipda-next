@@ -396,33 +396,82 @@ class HiThemeTokensTest {
 
             assertEquals(standard, standard.toLightBackground(HiLightBackground.STANDARD))
 
-            // 1) 四档下非中性表面角色（含全部 on* 前景与 inverseOnSurface）均保持原样
-            listOf(pureWhite, warmPaper, paleGreen).forEach { scheme ->
-                assertEquals("${preset.id} primary", standard.primary, scheme.primary)
-                assertEquals("${preset.id} onPrimary", standard.onPrimary, scheme.onPrimary)
-                assertEquals("${preset.id} primaryContainer", standard.primaryContainer, scheme.primaryContainer)
-                assertEquals("${preset.id} onPrimaryContainer", standard.onPrimaryContainer, scheme.onPrimaryContainer)
-                assertEquals("${preset.id} inversePrimary", standard.inversePrimary, scheme.inversePrimary)
-                assertEquals("${preset.id} secondary", standard.secondary, scheme.secondary)
-                assertEquals("${preset.id} onSecondary", standard.onSecondary, scheme.onSecondary)
-                assertEquals("${preset.id} secondaryContainer", standard.secondaryContainer, scheme.secondaryContainer)
-                assertEquals("${preset.id} onSecondaryContainer", standard.onSecondaryContainer, scheme.onSecondaryContainer)
-                assertEquals("${preset.id} tertiary", standard.tertiary, scheme.tertiary)
-                assertEquals("${preset.id} onTertiary", standard.onTertiary, scheme.onTertiary)
-                assertEquals("${preset.id} tertiaryContainer", standard.tertiaryContainer, scheme.tertiaryContainer)
-                assertEquals("${preset.id} onTertiaryContainer", standard.onTertiaryContainer, scheme.onTertiaryContainer)
-                assertEquals("${preset.id} onBackground", standard.onBackground, scheme.onBackground)
-                assertEquals("${preset.id} onSurface", standard.onSurface, scheme.onSurface)
-                assertEquals("${preset.id} onSurfaceVariant", standard.onSurfaceVariant, scheme.onSurfaceVariant)
-                assertEquals("${preset.id} surfaceTint", standard.surfaceTint, scheme.surfaceTint)
-                assertEquals("${preset.id} inverseSurface", standard.inverseSurface, scheme.inverseSurface)
-                assertEquals("${preset.id} inverseOnSurface", standard.inverseOnSurface, scheme.inverseOnSurface)
-                assertEquals("${preset.id} error", standard.error, scheme.error)
-                assertEquals("${preset.id} onError", standard.onError, scheme.onError)
-                assertEquals("${preset.id} errorContainer", standard.errorContainer, scheme.errorContainer)
-                assertEquals("${preset.id} onErrorContainer", standard.onErrorContainer, scheme.onErrorContainer)
-                assertEquals("${preset.id} outline", standard.outline, scheme.outline)
-                assertEquals("${preset.id} scrim", standard.scrim, scheme.scrim)
+            // 1) PURE_WHITE 不做色相调和，全部强调色与前景角色与 STANDARD 完全一致
+            assertEquals("${preset.id} PURE_WHITE primary", standard.primary, pureWhite.primary)
+            assertEquals("${preset.id} PURE_WHITE onPrimary", standard.onPrimary, pureWhite.onPrimary)
+            assertEquals("${preset.id} PURE_WHITE primaryContainer", standard.primaryContainer, pureWhite.primaryContainer)
+            assertEquals("${preset.id} PURE_WHITE onPrimaryContainer", standard.onPrimaryContainer, pureWhite.onPrimaryContainer)
+            assertEquals("${preset.id} PURE_WHITE inversePrimary", standard.inversePrimary, pureWhite.inversePrimary)
+            assertEquals("${preset.id} PURE_WHITE secondary", standard.secondary, pureWhite.secondary)
+            assertEquals("${preset.id} PURE_WHITE onSecondary", standard.onSecondary, pureWhite.onSecondary)
+            assertEquals("${preset.id} PURE_WHITE secondaryContainer", standard.secondaryContainer, pureWhite.secondaryContainer)
+            assertEquals("${preset.id} PURE_WHITE onSecondaryContainer", standard.onSecondaryContainer, pureWhite.onSecondaryContainer)
+            assertEquals("${preset.id} PURE_WHITE tertiary", standard.tertiary, pureWhite.tertiary)
+            assertEquals("${preset.id} PURE_WHITE onTertiary", standard.onTertiary, pureWhite.onTertiary)
+            assertEquals("${preset.id} PURE_WHITE tertiaryContainer", standard.tertiaryContainer, pureWhite.tertiaryContainer)
+            assertEquals("${preset.id} PURE_WHITE onTertiaryContainer", standard.onTertiaryContainer, pureWhite.onTertiaryContainer)
+            assertEquals("${preset.id} PURE_WHITE onBackground", standard.onBackground, pureWhite.onBackground)
+            assertEquals("${preset.id} PURE_WHITE onSurface", standard.onSurface, pureWhite.onSurface)
+            assertEquals("${preset.id} PURE_WHITE onSurfaceVariant", standard.onSurfaceVariant, pureWhite.onSurfaceVariant)
+            assertEquals("${preset.id} PURE_WHITE surfaceTint", standard.surfaceTint, pureWhite.surfaceTint)
+            assertEquals("${preset.id} PURE_WHITE inverseSurface", standard.inverseSurface, pureWhite.inverseSurface)
+            assertEquals("${preset.id} PURE_WHITE inverseOnSurface", standard.inverseOnSurface, pureWhite.inverseOnSurface)
+            assertEquals("${preset.id} PURE_WHITE error", standard.error, pureWhite.error)
+            assertEquals("${preset.id} PURE_WHITE onError", standard.onError, pureWhite.onError)
+            assertEquals("${preset.id} PURE_WHITE errorContainer", standard.errorContainer, pureWhite.errorContainer)
+            assertEquals("${preset.id} PURE_WHITE onErrorContainer", standard.onErrorContainer, pureWhite.onErrorContainer)
+            assertEquals("${preset.id} PURE_WHITE outline", standard.outline, pureWhite.outline)
+            assertEquals("${preset.id} PURE_WHITE scrim", standard.scrim, pureWhite.scrim)
+
+            // 1b) WARM_PAPER / PALE_GREEN 保持错误色/反色/纯白前景不变，强调色向纸面色相限幅调和并保持明度阶梯，中性前景改用纸面色相
+            val (_, seedChroma, _) = preset.color.toTestOklch()
+            val (_, _, stdPrimaryHue) = standard.primary.toTestOklch()
+            listOf(
+                Triple("WARM_PAPER", warmPaper, 85f to (45f..105f)),
+                Triple("PALE_GREEN", paleGreen, 145f to (115f..175f)),
+            ).forEach { (name, scheme, hueSpec) ->
+                val (paperHue, hueRange) = hueSpec
+                assertEquals("${preset.id}/$name onPrimary", standard.onPrimary, scheme.onPrimary)
+                assertEquals("${preset.id}/$name onSecondary", standard.onSecondary, scheme.onSecondary)
+                assertEquals("${preset.id}/$name onTertiary", standard.onTertiary, scheme.onTertiary)
+                assertEquals("${preset.id}/$name surfaceTint == primary", scheme.primary, scheme.surfaceTint)
+                assertEquals("${preset.id}/$name inverseSurface", standard.inverseSurface, scheme.inverseSurface)
+                assertEquals("${preset.id}/$name inverseOnSurface", standard.inverseOnSurface, scheme.inverseOnSurface)
+                assertEquals("${preset.id}/$name error", standard.error, scheme.error)
+                assertEquals("${preset.id}/$name onError", standard.onError, scheme.onError)
+                assertEquals("${preset.id}/$name errorContainer", standard.errorContainer, scheme.errorContainer)
+                assertEquals("${preset.id}/$name onErrorContainer", standard.onErrorContainer, scheme.onErrorContainer)
+                assertEquals("${preset.id}/$name scrim", standard.scrim, scheme.scrim)
+                assertEquals("${preset.id}/$name primary L*40", 40f, scheme.primary.cieLightness(), 1.0f)
+                assertEquals("${preset.id}/$name primaryContainer L*89", 89f, scheme.primaryContainer.cieLightness(), 1.0f)
+                assertEquals("${preset.id}/$name secondaryContainer L*87", 87f, scheme.secondaryContainer.cieLightness(), 1.0f)
+
+                val (_, pC, pH) = scheme.primary.toTestOklch()
+                val (_, scC, _) = scheme.secondaryContainer.toTestOklch()
+                if (seedChroma < 0.015f) {
+                    assertTrue("${preset.id}/$name achromatic primary C=$pC", pC <= 0.001f)
+                    assertTrue("${preset.id}/$name achromatic secondaryContainer C=$scC", scC <= 0.001f)
+                } else {
+                    assertTrue("${preset.id}/$name secondaryContainer C=$scC <= 0.0165", scC <= 0.014f + 0.0025f)
+                    val initDiff = ((paperHue - stdPrimaryHue) % 360f + 540f) % 360f - 180f
+                    if (abs(initDiff) >= 10f) {
+                        val rot = ((pH - stdPrimaryHue) % 360f + 540f) % 360f - 180f
+                        assertTrue("${preset.id}/$name primary rot=$rot <= 17°", abs(rot) <= 17f)
+                        if (abs(initDiff) < 175f) {
+                            assertTrue("${preset.id}/$name primary rotates toward $paperHue° (init=$initDiff rot=$rot)", rot * initDiff > 0f)
+                        }
+                    }
+                }
+                listOf(
+                    "onBackground" to scheme.onBackground,
+                    "onSurface" to scheme.onSurface,
+                    "onSurfaceVariant" to scheme.onSurfaceVariant,
+                    "outline" to scheme.outline,
+                ).forEach { (role, color) ->
+                    val (_, c, h) = color.toTestOklch()
+                    assertTrue("${preset.id}/$name $role chroma=$c > 0.005", c > 0.005f)
+                    assertTrue("${preset.id}/$name $role hue=$h in $hueRange", h in hueRange)
+                }
             }
 
             // 2) 四档 background 两两互不相等；surfaceContainerLowest 在 标准/纯白(Color.White)、暖纸、淡绿三者间两两互不相等
@@ -543,11 +592,20 @@ class HiThemeTokensTest {
         HiLightBackground.entries.forEach { bg ->
             val wLight = requireNotNull(wallpaperLight[bg])
             val pLight = requireNotNull(presetLight[bg])
-            // 浅色双路径均精确应用一次映射，且 primary 与 STANDARD 完全一致
+            // 浅色双路径均精确应用一次 toLightBackground 映射；STANDARD/PURE_WHITE 保持 primary 原样，护眼档保持 L* 并做限幅调和
             assertColorSchemeEquals("Wallpaper light path $bg", baseWallpaperLight.toLightBackground(bg), wLight)
-            assertEquals("Wallpaper light primary $bg", baseWallpaperLight.primary, wLight.primary)
+            if (bg == HiLightBackground.STANDARD || bg == HiLightBackground.PURE_WHITE) {
+                assertEquals("Wallpaper light primary $bg", baseWallpaperLight.primary, wLight.primary)
+            } else {
+                assertEquals("Wallpaper light primary L* $bg", baseWallpaperLight.primary.cieLightness(), wLight.primary.cieLightness(), 1.0f)
+            }
             assertColorSchemeEquals("Preset light path $bg", basePresetLight.toLightBackground(bg), pLight)
-            assertEquals("Preset light primary $bg", basePresetLight.primary, pLight.primary)
+            if (bg == HiLightBackground.STANDARD || bg == HiLightBackground.PURE_WHITE) {
+                assertEquals("Preset light primary $bg", basePresetLight.primary, pLight.primary)
+            } else {
+                assertEquals("Preset light primary L* $bg", basePresetLight.primary.cieLightness(), pLight.primary.cieLightness(), 1.0f)
+                assertNotEquals("Preset light chromatic primary $bg must harmonize toward paper hue", basePresetLight.primary, pLight.primary)
+            }
             // 深色与纯黑路径均不触发浅色背景映射
             assertColorSchemeEquals("Wallpaper dark path must ignore $bg", baseWallpaperDark, requireNotNull(wallpaperDark[bg]))
             assertColorSchemeEquals("Wallpaper pureBlack path must ignore $bg", baseWallpaperPureBlack, requireNotNull(wallpaperPureBlack[bg]))

@@ -47,10 +47,18 @@ class HiSegmentedControlTest {
     val composeRule = createComposeRule()
 
     @Test
-    fun selectionChangesSemanticsAndMovesIndicatorOnSubsequentFrames() = checkSelection(scale = 1f)
+    fun selectionChangesSemanticsAndMovesIndicatorOnSubsequentFrames() = checkSelection(scale = 1f, themeMode = HiThemeMode.LIGHT)
 
     @Test
-    fun reducedMotionDrawsIndicatorAtNewSelectionOnFirstFrame() = checkSelection(scale = 0f)
+    fun reducedMotionDrawsIndicatorAtNewSelectionOnFirstFrame() = checkSelection(scale = 0f, themeMode = HiThemeMode.LIGHT)
+
+    @Test
+    fun darkModeUsesSurfaceContainerHighestThumbOnSurfaceContainerTrack() =
+        checkSelection(scale = 0f, themeMode = HiThemeMode.DARK, pureBlack = false)
+
+    @Test
+    fun pureBlackModeUsesSurfaceContainerHighestThumbOnSurfaceContainerTrack() =
+        checkSelection(scale = 0f, themeMode = HiThemeMode.DARK, pureBlack = true)
 
     @Test
     fun emptyLabelsAndOutOfRangeSelectionDoNotCrash() {
@@ -104,17 +112,29 @@ class HiSegmentedControlTest {
         return results.first()
     }
 
-    private fun checkSelection(scale: Float) = with(composeRule) {
+    private fun checkSelection(
+        scale: Float,
+        themeMode: HiThemeMode = HiThemeMode.LIGHT,
+        pureBlack: Boolean = false,
+    ) = with(composeRule) {
         val selected = mutableIntStateOf(0)
         val labels = listOf("12", "13", "14", "16", "18")
         var indicatorColor = 0
         var trackColor = 0
         setContent {
-            HiTheme(motionDurationScale = object : MotionDurationScale {
-                override val scaleFactor = scale
-            }) {
-                indicatorColor = MaterialTheme.colorScheme.secondaryContainer.toArgb()
-                trackColor = MaterialTheme.colorScheme.surfaceContainerHigh.toArgb()
+            HiTheme(
+                themeMode = themeMode,
+                pureBlack = pureBlack,
+                motionDurationScale = object : MotionDurationScale {
+                    override val scaleFactor = scale
+                },
+            ) {
+                indicatorColor = if (HiTheme.state.darkTheme) {
+                    MaterialTheme.colorScheme.surfaceContainerHighest.toArgb()
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerLowest.toArgb()
+                }
+                trackColor = MaterialTheme.colorScheme.surfaceContainer.toArgb()
                 HiSegmentedControl(labels, selected.intValue, Modifier.testTag("segments")) { selected.intValue = it }
             }
         }
