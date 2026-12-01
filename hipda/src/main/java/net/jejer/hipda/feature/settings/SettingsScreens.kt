@@ -24,6 +24,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -569,18 +570,39 @@ private fun <T> SegmentedSettingBlock(title: String, options: List<Pair<T, Strin
 @Composable
 private fun ThemeSeedSelectorBlock(selectedSeed: String, isDynamicColorSupported: Boolean, onSelectSeed: (String) -> Unit) {
     val cs = MaterialTheme.colorScheme
+    val themeState = HiTheme.state
+    val isWallpaperSaved = selectedSeed.equals(AppSettings.THEME_SEED_WALLPAPER, ignoreCase = true)
+    val isWallpaperActive = isDynamicColorSupported && isWallpaperSaved
+    val effectiveSelectedId = when {
+        isWallpaperActive -> null
+        isWallpaperSaved -> HiColorPresets.Brand.id
+        else -> selectedSeed
+    }
+    val swatchColors = remember(themeState.darkTheme, themeState.lightBackground) {
+        HiColorPresets.ALL.map { preset ->
+            hiColorSchemeFromSeed(
+                seedColor = preset.color,
+                darkTheme = themeState.darkTheme,
+                lightBackground = themeState.lightBackground,
+            ).primary
+        }
+    }
     Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(stringResource(R.string.settings_theme_color_title), style = MaterialTheme.typography.titleMedium, color = cs.onSurface, modifier = Modifier.padding(horizontal = 16.dp))
         if (isDynamicColorSupported) {
             SwitchSettingRow(
                 stringResource(R.string.settings_theme_color_wallpaper),
                 summary = null,
-                checked = selectedSeed.equals(AppSettings.THEME_SEED_WALLPAPER, ignoreCase = true),
+                checked = isWallpaperSaved,
             ) { checked -> onSelectSeed(if (checked) AppSettings.THEME_SEED_WALLPAPER else HiColorPresets.Brand.id) }
         }
-        FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            HiColorPresets.ALL.forEach { preset ->
-                val isSelected = selectedSeed == preset.id
+        FlowRow(
+            Modifier.padding(horizontal = 16.dp).alpha(if (isWallpaperActive) 0.55f else 1f),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            HiColorPresets.ALL.forEachIndexed { index, preset ->
+                val isSelected = effectiveSelectedId == preset.id
+                val swatchColor = swatchColors[index]
                 val interaction = remember { MutableInteractionSource() }
                 Box(
                     modifier = Modifier.size(48.dp).clip(HiShapeTokens.Full)
@@ -589,11 +611,19 @@ private fun ThemeSeedSelectorBlock(selectedSeed: String, isDynamicColorSupported
                         .semantics { contentDescription = preset.label; selected = isSelected; role = Role.RadioButton },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Box(
-                        modifier = Modifier.size(34.dp).clip(HiShapeTokens.Full).background(preset.color)
-                            .then(if (isSelected) Modifier.border(2.dp, cs.onSurface, HiShapeTokens.Full) else Modifier),
-                        contentAlignment = Alignment.Center,
-                    ) { if (isSelected) Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(18.dp)) }
+                    if (isSelected) {
+                        Box(
+                            modifier = Modifier.size(32.dp).border(2.dp, swatchColor, HiShapeTokens.Full),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(modifier = Modifier.size(24.dp).clip(HiShapeTokens.Full).background(swatchColor))
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier.size(28.dp).clip(HiShapeTokens.Full).background(swatchColor)
+                                .border(0.5.dp, cs.outlineVariant.copy(alpha = 0.5f), HiShapeTokens.Full),
+                        )
+                    }
                 }
             }
         }

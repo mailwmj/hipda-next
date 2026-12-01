@@ -8,6 +8,7 @@ import kotlin.math.pow
 import net.jejer.hipda.ui.designsystem.HiColorPresets
 import net.jejer.hipda.ui.designsystem.HiLightBackground
 import net.jejer.hipda.ui.designsystem.hiColorSchemeFromSeed
+import net.jejer.hipda.ui.designsystem.toLightBackground
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -82,11 +83,19 @@ class HiColorContrastCalibrationTest {
 
             HiLightBackground.entries.forEach { lightBg ->
                 val light = hiColorSchemeFromSeed(preset.color, darkTheme = false, lightBackground = lightBg)
-                assertEquals(
-                    "${preset.id}/$lightBg light primary must remain identical to STANDARD",
-                    standardLight.primary,
-                    light.primary,
-                )
+                if (lightBg == HiLightBackground.STANDARD || lightBg == HiLightBackground.PURE_WHITE) {
+                    assertEquals(
+                        "${preset.id}/$lightBg light primary must remain identical to STANDARD",
+                        standardLight.primary,
+                        light.primary,
+                    )
+                } else {
+                    assertEquals(
+                        "${preset.id}/$lightBg light primary must match toLightBackground harmonization",
+                        standardLight.toLightBackground(lightBg).primary,
+                        light.primary,
+                    )
+                }
                 assertTrue(
                     "${preset.id}/$lightBg light primary luminance ${light.primary.luminance()} drifted from $targetY40",
                     abs(light.primary.luminance() - targetY40) <= 0.01f,

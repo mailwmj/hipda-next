@@ -20,6 +20,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -36,6 +37,8 @@ internal fun HiSegmentedControl(
     if (labels.isEmpty()) return
     val clampedIndex = selectedIndex.coerceIn(0, labels.lastIndex)
     val colors = MaterialTheme.colorScheme
+    val trackColor = colors.surfaceContainer
+    val thumbColor = if (HiTheme.state.darkTheme) colors.surfaceContainerHighest else colors.surfaceContainerLowest
     val selectedPosition = if (HiTheme.isReducedMotion) {
         null
     } else {
@@ -44,13 +47,13 @@ internal fun HiSegmentedControl(
     HiCappedFontScale {
         Row(
             modifier.fillMaxWidth().selectableGroup()
-                .clip(HiShapeTokens.Full).background(colors.surfaceContainerHigh).padding(3.dp)
+                .clip(HiShapeTokens.Full).background(trackColor).padding(3.dp)
                 .drawBehind {
                     val width = size.width / labels.size
                     val position = selectedPosition?.value ?: clampedIndex.toFloat()
                     val index = if (layoutDirection == LayoutDirection.Ltr) position else labels.lastIndex - position
                     drawRoundRect(
-                        colors.secondaryContainer,
+                        thumbColor,
                         topLeft = Offset(index * width, 0f),
                         size = Size(width, size.height),
                         cornerRadius = CornerRadius(size.height / 2f),
@@ -68,7 +71,8 @@ internal fun HiSegmentedControl(
                     Text(
                         label,
                         style = MaterialTheme.typography.labelLarge,
-                        color = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant,
+                        fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                        color = if (selected) colors.primary else colors.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
