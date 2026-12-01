@@ -5,13 +5,15 @@ import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.os.Build
 import androidx.core.content.IntentCompat
+import androidx.core.content.edit
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.cancellation.CancellationException
-import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -24,157 +26,129 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.serialization.SerializationException
 import net.jejer.hipda.BuildConfig
 import net.jejer.hipda.di.UpdateHttpClient
+import okhttp3.Call
 import okhttp3.OkHttpClient
 
 @Singleton
 class DefaultUpdateController internal constructor(
+    private val context: Context,
     private val httpClient: OkHttpClient,
-    private val prefsStore: UpdatePrefsStore,
-    private val apkVerifier: ApkVerifier,
-    private val installer: UpdateInstallerGateway,
-    private val updatesDir: File,
-    private val packageName: String,
-    private val currentVersionCode: Int,
-    private val currentSdkInt: Int,
     private val clockMs: () -> Long,
-    private val ioDispatcher: CoroutineDispatcher,
     private val scope: CoroutineScope,
 ) : UpdateController {
 
     @Inject
-    constructor(
-        @ApplicationContext context: Context,
-        @UpdateHttpClient httpClient: OkHttpClient,
-    ) : this(
-        httpClient = httpClient,
-        prefsStore = UpdatePrefsStore(context, Dispatchers.IO),
-        apkVerifier = ApkVerifier(context.packageName, BuildConfig.VERSION_CODE, Build.VERSION.SDK_INT, AndroidPackageManagerBridge(context.packageManager)),
-        installer = AndroidUpdateInstallerGateway(context),
-        updatesDir = File(context.cacheDir, UPDATES_DIR_NAME),
-        packageName = context.packageName,
-        currentVersionCode = BuildConfig.VERSION_CODE,
-        currentSdkInt = Build.VERSION.SDK_INT,
-        clockMs = System::currentTimeMillis,
-        ioDispatcher = Dispatchers.IO,
-        scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
-    )
+    constructor(@ApplicationContext context: Context, @UpdateHttpClient httpClient: OkHttpClient) :
+        this(context, httpClient, System::currentTimeMillis, CoroutineScope(SupervisorJob() + Dispatchers.IO))
+
+    private class Task(val call: AtomicReference<Call?> = AtomicReference()) {
+        lateinit var job: Job
+        fun cancel() { job.cancel(); call.getAndSet(null)?.cancel() }
+    }
 
     private val lock = Any()
     private val _state = MutableStateFlow<UpdateState>(UpdateState.Idle)
     override val state: StateFlow<UpdateState> = _state.asStateFlow()
 
-    private var autoCheckJob: Job? = null
-    private var manualCheckJob: Job? = null
-    private var workJob: Job? = null
+    private val updatesDir: File get() = File(context.cacheDir, UPDATES_DIR_NAME)
+    private val downloadSeq = AtomicLong(0L)
+    private var autoTask: Task? = null
+    private var manualTask: Task? = null
+    private var workTask: Task? = null
+    private var ignoreWriteJob: Job? = null
     private var activeSessionId: Int? = null
     private var activeInstallManifest: UpdateManifest? = null
-    private var cachedIgnoredVersionCode: Int? = null
-    private val cleanupJob: Job = scope.launch(ioDispatcher) { performStartupCleanup() }
+    private val cleanupJob: Job = scope.launch(Dispatchers.IO) { performStartupCleanup() }
+
+    private fun prefs() = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     override fun autoCheckOnLaunch() {
         synchronized(lock) {
-            if (_state.value != UpdateState.Idle || autoCheckJob?.isActive == true || manualCheckJob?.isActive == true) return
-            val job = scope.launch(ioDispatcher, start = CoroutineStart.LAZY) {
-                val self = coroutineContext[Job]
+            if (_state.value != UpdateState.Idle || autoTask?.job?.isActive == true || manualTask?.job?.isActive == true) return
+            autoTask = launchTask { task ->
                 try {
                     val now = clockMs()
-                    if (isWithinAutoCheckWindow(now, prefsStore.getLastAutoCheckAtMs())) return@launch
-                    prefsStore.setLastAutoCheckAtMs(now)
-                    val manifest = runCatching { UpdateNetwork.fetchManifest(httpClient) }.getOrNull() ?: return@launch
-                    if (!isNewerCompatible(manifest)) return@launch
-                    val persistedIgnored = prefsStore.getIgnoredVersionCode()
+                    val last = prefs().takeIf { it.contains(KEY_LAST_AUTO_CHECK_AT_MS) }?.getLong(KEY_LAST_AUTO_CHECK_AT_MS, 0L)
+                    if (last != null && now >= last && (now - last) < AUTO_CHECK_INTERVAL_MS) return@launchTask
+                    prefs().edit(commit = true) { putLong(KEY_LAST_AUTO_CHECK_AT_MS, now) }
+                    val manifest = fetchManifestOrNull(task.call) ?: return@launchTask
+                    if (!isNewerCompatible(manifest)) return@launchTask
+                    synchronized(lock) { ignoreWriteJob }?.join()
+                    val ignored = prefs().getInt(KEY_IGNORED_VERSION_CODE, 0)
                     val active = currentCoroutineContext().isActive
                     synchronized(lock) {
-                        val ignored = cachedIgnoredVersionCode ?: persistedIgnored
-                        if (active && autoCheckJob === self && _state.value == UpdateState.Idle && manifest.versionCode != ignored) {
+                        if (active && autoTask === task && _state.value == UpdateState.Idle && manifest.versionCode != ignored) {
+                            autoTask = null
                             _state.value = UpdateState.Available(manifest)
                         }
                     }
                 } finally {
-                    synchronized(lock) { if (autoCheckJob === self) autoCheckJob = null }
+                    synchronized(lock) { if (autoTask === task) autoTask = null }
                 }
             }
-            autoCheckJob = job
-            job.start()
         }
     }
 
     override fun checkNow() {
+        val autoToCancel: Task?
         synchronized(lock) {
             if (_state.value is UpdateState.Downloading || _state.value is UpdateState.NeedsInstallPermission ||
-                _state.value is UpdateState.ConfirmInstall || _state.value is UpdateState.Installing
+                _state.value is UpdateState.ConfirmInstall || _state.value is UpdateState.Installing || manualTask?.job?.isActive == true
             ) return
-            if (manualCheckJob?.isActive == true) return
-            autoCheckJob?.cancel()
-            autoCheckJob = null
+            autoToCancel = autoTask.also { autoTask = null }
             _state.value = UpdateState.Checking
-            val job = scope.launch(ioDispatcher, start = CoroutineStart.LAZY) {
-                val self = coroutineContext[Job]
+            manualTask = launchTask { task ->
                 try {
-                    val result = runCatching { UpdateNetwork.fetchManifest(httpClient) }
+                    val manifest = fetchManifestOrNull(task.call)
+                    val next = when {
+                        manifest == null -> UpdateState.Failed(null, UpdateFailure.Check)
+                        isNewerCompatible(manifest) -> UpdateState.Available(manifest)
+                        else -> UpdateState.UpToDate
+                    }
                     val active = currentCoroutineContext().isActive
                     synchronized(lock) {
-                        if (!active || manualCheckJob !== self || _state.value != UpdateState.Checking) return@synchronized
-                        _state.value = result.fold(
-                            onSuccess = { if (isNewerCompatible(it)) UpdateState.Available(it) else UpdateState.UpToDate },
-                            onFailure = { UpdateState.Failed(null, UpdateFailure.Check) },
-                        )
+                        if (active && manualTask === task && _state.value == UpdateState.Checking) {
+                            manualTask = null
+                            _state.value = next
+                        }
                     }
                 } finally {
-                    synchronized(lock) { if (manualCheckJob === self) manualCheckJob = null }
+                    synchronized(lock) { if (manualTask === task) manualTask = null }
                 }
             }
-            manualCheckJob = job
-            job.start()
         }
+        autoToCancel?.cancel()
     }
 
     override fun startUpdate() {
+        val autoToCancel: Task?
         synchronized(lock) {
             val manifest = when (val current = _state.value) {
                 is UpdateState.Available -> current.manifest
                 is UpdateState.Failed -> current.manifest?.takeIf { current.failure != UpdateFailure.Check }
                 else -> null
             } ?: return
-            if (workJob?.isActive == true) return
-            autoCheckJob?.cancel()
-            autoCheckJob = null
+            if (workTask?.job?.isActive == true) return
+            autoToCancel = autoTask.also { autoTask = null }
             _state.value = UpdateState.Downloading(manifest, 0L, manifest.size)
-            launchWork { job -> runDownloadAndInstall(manifest, job) }
+            workTask = launchWorkTask { task -> stageAndInstall(manifest, task, allowDownload = true) }
         }
+        autoToCancel?.cancel()
     }
 
     override fun onInstallPermissionResult() {
         synchronized(lock) {
             val current = _state.value as? UpdateState.NeedsInstallPermission ?: return
-            if (workJob?.isActive == true || activeSessionId != null || !installer.canRequestPackageInstalls()) return
-            val manifest = current.manifest
-            launchWork { job ->
-                try {
-                    cleanupJob.join()
-                    val finalFile = apkFileFor(manifest.versionCode)
-                    if (!isValidCachedApk(finalFile, manifest)) {
-                        finalFile.delete()
-                        failWorkIfActive(job, manifest, UpdateFailure.Verification)
-                        return@launchWork
-                    }
-                    commitInstallSession(manifest, finalFile, job)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Throwable) {
-                    failWorkIfActive(job, manifest, UpdateFailure.Install)
-                }
-            }
+            if (workTask?.job?.isActive == true || activeSessionId != null || !context.packageManager.canRequestPackageInstalls()) return
+            workTask = launchWorkTask { task -> stageAndInstall(current.manifest, task, allowDownload = false) }
         }
     }
 
     override fun onConfirmIntentLaunched() {
-        synchronized(lock) {
-            val current = _state.value as? UpdateState.ConfirmInstall ?: return
-            _state.value = UpdateState.Installing(current.manifest)
-        }
+        synchronized(lock) { (_state.value as? UpdateState.ConfirmInstall)?.let { _state.value = UpdateState.Installing(it.manifest) } }
     }
 
     override fun onConfirmIntentLaunchFailed() {
@@ -182,40 +156,21 @@ class DefaultUpdateController internal constructor(
             val current = _state.value as? UpdateState.ConfirmInstall ?: return
             clearActiveSessionLocked().also { _state.value = UpdateState.Failed(current.manifest, UpdateFailure.Install) }
         }
-        if (sid != null) runCatching { installer.abandonSession(sid) }
+        if (sid != null) abandonSessionBestEffort(sid)
     }
 
-    override fun cancel() {
-        var sessionToAbandon: Int?
-        var jobToCancel: Job?
-        var checkToCancel: Job?
-        synchronized(lock) {
-            jobToCancel = workJob.also { workJob = null }
-            checkToCancel = manualCheckJob.also { manualCheckJob = null }
-            sessionToAbandon = clearActiveSessionLocked()
-            _state.value = UpdateState.Idle
-        }
-        jobToCancel?.cancel()
-        checkToCancel?.cancel()
-        if (sessionToAbandon != null) scope.launch(ioDispatcher) { runCatching { installer.abandonSession(sessionToAbandon) } }
-    }
+    override fun cancel() = abortToIdle(cancelManualCheck = true, onlyDismissible = false)
+
+    override fun dismiss() = abortToIdle(cancelManualCheck = false, onlyDismissible = true)
 
     override fun ignoreCurrent() {
-        val versionCode = synchronized(lock) {
-            val current = _state.value as? UpdateState.Available ?: return
-            cachedIgnoredVersionCode = current.manifest.versionCode
-            _state.value = UpdateState.Idle
-            current.manifest.versionCode
-        }
-        scope.launch(ioDispatcher) { prefsStore.setIgnoredVersionCode(versionCode) }
-    }
-
-    override fun dismiss() {
         synchronized(lock) {
-            if (_state.value is UpdateState.Available || _state.value is UpdateState.UpToDate ||
-                _state.value is UpdateState.NeedsInstallPermission || _state.value is UpdateState.Failed
-            ) {
-                _state.value = UpdateState.Idle
+            val versionCode = (_state.value as? UpdateState.Available)?.manifest?.versionCode ?: return
+            _state.value = UpdateState.Idle
+            val prev = ignoreWriteJob
+            ignoreWriteJob = scope.launch(Dispatchers.IO) {
+                prev?.join()
+                prefs().edit(commit = true) { putInt(KEY_IGNORED_VERSION_CODE, versionCode) }
             }
         }
     }
@@ -228,169 +183,178 @@ class DefaultUpdateController internal constructor(
             val manifest = activeInstallManifest ?: return
             when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, Int.MIN_VALUE)) {
                 PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                    if (_state.value is UpdateState.Installing) return
                     val confirmIntent = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_INTENT, Intent::class.java)
-                    if (confirmIntent != null) {
-                        _state.value = UpdateState.ConfirmInstall(manifest, confirmIntent)
-                    } else {
-                        sessionToAbandon = clearActiveSessionLocked()
+                    if (confirmIntent != null) _state.value = UpdateState.ConfirmInstall(manifest, confirmIntent)
+                    else { sessionToAbandon = clearActiveSessionLocked(); _state.value = UpdateState.Failed(manifest, UpdateFailure.Install) }
+                }
+                PackageInstaller.STATUS_SUCCESS -> clearActiveSessionLocked()
+                PackageInstaller.STATUS_FAILURE_ABORTED -> { clearActiveSessionLocked(); _state.value = UpdateState.Idle }
+                else -> { clearActiveSessionLocked(); _state.value = UpdateState.Failed(manifest, UpdateFailure.Install) }
+            }
+        }
+        if (sessionToAbandon != null) abandonSessionBestEffort(sessionToAbandon)
+    }
+
+    private suspend fun stageAndInstall(manifest: UpdateManifest, task: Task, allowDownload: Boolean) {
+        cleanupJob.join()
+        val finalFile = File(updatesDir, "${manifest.versionCode}.apk")
+        try {
+            val cachedValid = finalFile.isFile &&
+                UpdateNetwork.verifyFileSizeAndSha256(finalFile, manifest) &&
+                verifyApkArchive(context, finalFile, manifest)
+            if (!cachedValid) {
+                if (!allowDownload) throw UpdateVerificationException("Cached APK verification failed")
+                if (isActiveWork(task)) finalFile.delete()
+                val tmpPart = File(updatesDir, "${manifest.versionCode}-${downloadSeq.incrementAndGet()}.apk.part")
+                UpdateNetwork.downloadApkToPart(httpClient, manifest, tmpPart, task.call) { downloaded ->
+                    synchronized(lock) { if (workTask === task && _state.value is UpdateState.Downloading) _state.value = UpdateState.Downloading(manifest, downloaded, manifest.size) }
+                }
+                if (!isActiveWork(task)) { tmpPart.delete(); throw CancellationException() }
+                if (finalFile.exists()) finalFile.delete()
+                if (!tmpPart.renameTo(finalFile)) { tmpPart.delete(); throw IOException("Failed to rename APK") }
+                if (!verifyApkArchive(context, finalFile, manifest)) throw UpdateVerificationException("APK verification failed")
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: UpdateVerificationException) {
+            if (isActiveWork(task)) finalFile.delete()
+            finishWorkWithState(task, UpdateState.Failed(manifest, UpdateFailure.Verification))
+            return
+        } catch (_: IOException) {
+            finishWorkWithState(task, UpdateState.Failed(manifest, if (allowDownload) UpdateFailure.Download else UpdateFailure.Verification))
+            return
+        }
+        if (!context.packageManager.canRequestPackageInstalls()) {
+            finishWorkWithState(task, UpdateState.NeedsInstallPermission(manifest))
+            return
+        }
+        commitInstallSession(manifest, finalFile, task)
+    }
+
+    private suspend fun commitInstallSession(manifest: UpdateManifest, apkFile: File, task: Task) {
+        currentCoroutineContext().ensureActive()
+        val pi = context.packageManager.packageInstaller
+        val length = apkFile.length()
+        var sessionId: Int? = null
+        var session: PackageInstaller.Session? = null
+        try {
+            val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+                setAppPackageName(context.packageName)
+                setSize(length)
+            }
+            val sid = pi.createSession(params).also { sessionId = it }
+            val registered = synchronized(lock) { if (workTask !== task) false else { activeSessionId = sid; activeInstallManifest = manifest; true } }
+            if (!registered) { abandonSessionBestEffort(sid); return }
+            val opened = pi.openSession(sid).also { session = it }
+            opened.openWrite("base.apk", 0L, length).use { out ->
+                apkFile.inputStream().use { it.copyTo(out) }
+                opened.fsync(out)
+            }
+            val active = currentCoroutineContext().isActive
+            val canCommit = synchronized(lock) {
+                if (active && workTask === task && activeSessionId == sid) {
+                    workTask = null
+                    true
+                } else false
+            }
+            if (!canCommit) { abandonSession(opened, sid); return }
+            opened.commit(createInstallStatusPendingIntent(context, sid).intentSender)
+            opened.close()
+        } catch (e: CancellationException) {
+            abandonSession(session, sessionId)
+            synchronized(lock) { if (sessionId != null && activeSessionId == sessionId) clearActiveSessionLocked() }
+            throw e
+        } catch (e: Exception) {
+            if (e is IOException || e is SecurityException || e is IllegalStateException || e is IllegalArgumentException) {
+                abandonSession(session, sessionId)
+                synchronized(lock) {
+                    if ((sessionId != null && activeSessionId == sessionId) || workTask === task) {
+                        if (workTask === task) workTask = null
+                        if (sessionId != null && activeSessionId == sessionId) clearActiveSessionLocked()
                         _state.value = UpdateState.Failed(manifest, UpdateFailure.Install)
                     }
                 }
-                PackageInstaller.STATUS_SUCCESS -> clearActiveSessionLocked()
-                PackageInstaller.STATUS_FAILURE_ABORTED -> {
-                    clearActiveSessionLocked()
-                    _state.value = UpdateState.Idle
-                }
-                else -> {
-                    clearActiveSessionLocked()
-                    _state.value = UpdateState.Failed(manifest, UpdateFailure.Install)
-                }
-            }
-        }
-        if (sessionToAbandon != null) runCatching { installer.abandonSession(sessionToAbandon) }
-    }
-
-    private suspend fun runDownloadAndInstall(manifest: UpdateManifest, job: Job) {
-        val finalFile = apkFileFor(manifest.versionCode)
-        val partFile = partFileFor(manifest.versionCode)
-        try {
-            cleanupJob.join()
-            if (!isValidCachedApk(finalFile, manifest)) {
-                finalFile.delete()
-                UpdateNetwork.downloadApkToPart(httpClient, manifest, partFile) { downloaded ->
-                    synchronized(lock) {
-                        if (workJob === job && _state.value is UpdateState.Downloading) {
-                            _state.value = UpdateState.Downloading(manifest, downloaded, manifest.size)
-                        }
-                    }
-                }
-                if (finalFile.exists()) finalFile.delete()
-                if (!partFile.renameTo(finalFile)) {
-                    partFile.delete()
-                    finalFile.delete()
-                    throw IOException("Failed to rename APK")
-                }
-                if (!runCatching { apkVerifier.verify(finalFile, manifest) }.getOrDefault(false)) {
-                    finalFile.delete()
-                    throw UpdateVerificationException("APK verification failed")
-                }
-            }
-            if (!installer.canRequestPackageInstalls()) {
-                synchronized(lock) { if (workJob === job) _state.value = UpdateState.NeedsInstallPermission(manifest) }
-                return
-            }
-            commitInstallSession(manifest, finalFile, job)
-        } catch (e: CancellationException) {
-            partFile.delete()
-            throw e
-        } catch (_: UpdateVerificationException) {
-            finalFile.delete()
-            partFile.delete()
-            failWorkIfActive(job, manifest, UpdateFailure.Verification)
-        } catch (_: Throwable) {
-            partFile.delete()
-            failWorkIfActive(job, manifest, UpdateFailure.Download)
+            } else throw e
         }
     }
 
-    private suspend fun commitInstallSession(manifest: UpdateManifest, apkFile: File, job: Job) {
-        currentCoroutineContext().ensureActive()
-        val length = apkFile.length()
-        var sessionId: Int? = null
-        var session: UpdateInstallSession? = null
-        try {
-            sessionId = installer.createSession(packageName, length)
-            val registered = synchronized(lock) {
-                if (workJob !== job) false else {
-                    activeSessionId = sessionId
-                    activeInstallManifest = manifest
-                    true
+    private fun abortToIdle(cancelManualCheck: Boolean, onlyDismissible: Boolean) {
+        val workToCancel: Task?
+        val checkToCancel: Task?
+        val sessionToAbandon: Int?
+        synchronized(lock) {
+            if (onlyDismissible) {
+                when (_state.value) {
+                    is UpdateState.NeedsInstallPermission -> Unit
+                    is UpdateState.Available, is UpdateState.UpToDate, is UpdateState.Failed -> { _state.value = UpdateState.Idle; return }
+                    else -> return
                 }
             }
-            if (!registered) {
-                runCatching { installer.abandonSession(sessionId) }
-                return
-            }
-            session = installer.openSession(sessionId)
-            session.openWrite(SESSION_ENTRY_NAME, 0L, length).use { out ->
-                apkFile.inputStream().use { it.copyTo(out) }
-                session.fsync(out)
-            }
-            session.commit(installer.createStatusIntentSender(sessionId))
-            session.close()
-        } catch (e: CancellationException) {
-            abandonAndClear(session, sessionId)
-            throw e
-        } catch (_: Throwable) {
-            abandonAndClear(session, sessionId)
-            failWorkIfActive(job, manifest, UpdateFailure.Install)
+            workToCancel = workTask.also { workTask = null }
+            checkToCancel = if (cancelManualCheck) manualTask.also { manualTask = null } else null
+            sessionToAbandon = clearActiveSessionLocked()
+            _state.value = UpdateState.Idle
         }
+        workToCancel?.cancel()
+        checkToCancel?.cancel()
+        if (sessionToAbandon != null) abandonSessionBestEffort(sessionToAbandon)
     }
 
-    private fun launchWork(block: suspend (Job) -> Unit) {
-        val job = scope.launch(ioDispatcher, start = CoroutineStart.LAZY) {
-            val self = coroutineContext[Job]!!
-            try {
-                block(self)
-            } finally {
-                synchronized(lock) { if (workJob === self) workJob = null }
-            }
-        }
-        workJob = job
+    private suspend fun fetchManifestOrNull(activeCall: AtomicReference<Call?>): UpdateManifest? = try {
+        UpdateNetwork.fetchManifest(httpClient, activeCall)
+    } catch (e: Exception) {
+        if (e is IOException || e is SerializationException || e is IllegalArgumentException) null else throw e
+    }
+
+    private fun launchTask(block: suspend (Task) -> Unit): Task = Task().apply {
+        job = scope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) { block(this@apply) }
         job.start()
     }
 
-    private fun abandonAndClear(session: UpdateInstallSession?, sessionId: Int?) {
+    private fun launchWorkTask(block: suspend (Task) -> Unit): Task = launchTask { task ->
+        try { block(task) } finally { synchronized(lock) { if (workTask === task) workTask = null } }
+    }
+
+    private fun isActiveWork(task: Task): Boolean = synchronized(lock) { workTask === task }
+
+    private fun finishWorkWithState(task: Task, nextState: UpdateState) = synchronized(lock) {
+        if (workTask === task) { workTask = null; _state.value = nextState }
+    }
+
+    private fun abandonSession(session: PackageInstaller.Session?, sessionId: Int?) {
         if (session != null) {
-            runCatching { session.abandon() }
-            runCatching { session.close() }
+            try { session.abandon() } catch (_: SecurityException) {} catch (_: IllegalStateException) {}
+            session.close()
         } else if (sessionId != null) {
-            runCatching { installer.abandonSession(sessionId) }
+            abandonSessionBestEffort(sessionId)
         }
-        if (sessionId != null) synchronized(lock) { if (activeSessionId == sessionId) clearActiveSessionLocked() }
     }
 
-    private fun clearActiveSessionLocked(): Int? = activeSessionId.also {
-        activeSessionId = null
-        activeInstallManifest = null
-    }
+    private fun abandonSessionBestEffort(sessionId: Int) =
+        try { context.packageManager.packageInstaller.abandonSession(sessionId) } catch (_: SecurityException) {}
 
-    private fun failWorkIfActive(job: Job, manifest: UpdateManifest, failure: UpdateFailure) {
-        synchronized(lock) { if (workJob === job) _state.value = UpdateState.Failed(manifest, failure) }
-    }
+    private fun clearActiveSessionLocked(): Int? = activeSessionId.also { activeSessionId = null; activeInstallManifest = null }
 
     private fun isNewerCompatible(manifest: UpdateManifest): Boolean =
-        manifest.versionCode > currentVersionCode && currentSdkInt >= manifest.minSdk
-
-    private fun isValidCachedApk(file: File, manifest: UpdateManifest): Boolean =
-        file.isFile &&
-            UpdateNetwork.verifyFileSizeAndSha256(file, manifest) &&
-            runCatching { apkVerifier.verify(file, manifest) }.getOrDefault(false)
+        manifest.versionCode > BuildConfig.VERSION_CODE && Build.VERSION.SDK_INT >= manifest.minSdk
 
     private fun performStartupCleanup() {
         updatesDir.takeIf { it.isDirectory }?.listFiles().orEmpty().forEach { file ->
-            val name = file.name
-            val staleApk = name.endsWith(APK_SUFFIX) &&
-                (name.removeSuffix(APK_SUFFIX).toIntOrNull()?.let { it <= currentVersionCode } == true)
-            if (name.endsWith(PART_SUFFIX) || staleApk) file.delete()
+            val staleApk = file.name.endsWith(".apk") && (file.name.removeSuffix(".apk").toIntOrNull()?.let { it <= BuildConfig.VERSION_CODE } == true)
+            if (file.name.endsWith(".part") || staleApk) file.delete()
         }
-        runCatching { installer.uncommittedSessionIds() }.getOrDefault(emptyList())
-            .forEach { runCatching { installer.abandonSession(it) } }
+        context.packageManager.packageInstaller.mySessions
+            .filter { Build.VERSION.SDK_INT < Build.VERSION_CODES.P || !it.isSealed }
+            .forEach { abandonSessionBestEffort(it.sessionId) }
     }
 
-    private fun apkFileFor(versionCode: Int): File = File(updatesDir, "$versionCode$APK_SUFFIX")
-
-    private fun partFileFor(versionCode: Int): File = File(updatesDir, "$versionCode$APK_SUFFIX$PART_SUFFIX")
-
     companion object {
+        internal const val PREFS_NAME: String = "hipda_next_update"
         internal const val AUTO_CHECK_INTERVAL_MS: Long = 24L * 60L * 60L * 1000L
         internal const val UPDATES_DIR_NAME: String = "updates"
+        private const val KEY_LAST_AUTO_CHECK_AT_MS: String = "last_auto_check_at_ms"
+        private const val KEY_IGNORED_VERSION_CODE: String = "ignored_version_code"
         private const val INVALID_SESSION_ID: Int = -1
-        private const val APK_SUFFIX: String = ".apk"
-        private const val PART_SUFFIX: String = ".part"
-        private const val SESSION_ENTRY_NAME: String = "base.apk"
-
-        internal fun isWithinAutoCheckWindow(nowMs: Long, lastAttemptMs: Long?): Boolean =
-            lastAttemptMs != null && nowMs >= lastAttemptMs && (nowMs - lastAttemptMs) < AUTO_CHECK_INTERVAL_MS
     }
 }

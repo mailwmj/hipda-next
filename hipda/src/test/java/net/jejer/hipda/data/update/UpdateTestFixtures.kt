@@ -1,21 +1,21 @@
 package net.jejer.hipda.data.update
 
-import android.app.PendingIntent
+import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.content.IntentSender
 import android.content.pm.PackageInfo
+import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.content.pm.Signature
 import android.content.pm.SigningInfo
 import android.os.Build
+import dagger.hilt.internal.GeneratedComponentManager
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.IOException
 import java.io.OutputStream
 import java.security.MessageDigest
 import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -23,16 +23,32 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
-import okhttp3.CookieJar
+import net.jejer.hipda.BuildConfig
+import net.jejer.hipda.di.UpdateModule
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
-import okhttp3.Response
+import okio.ByteString.Companion.toByteString
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.ClassName
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.annotation.Resetter
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowApplicationPackageManager
+import org.robolectric.shadows.ShadowPackageInstaller
+import org.robolectric.shadows.ShadowPackageParser
+import org.robolectric.util.ReflectionHelpers
 
 internal const val TEST_PACKAGE_NAME: String = "net.jejer.hipda.next"
+internal val TEST_CURRENT_VC: Int = BuildConfig.VERSION_CODE
+internal val TEST_NEXT_VC: Int = BuildConfig.VERSION_CODE + 97
 internal const val TEST_APK_URL: String = "https://github.com/mailwmj/hipda-next/releases/download/v0.6.0/hipda-next-v0.6.0.apk"
 
 internal fun sha256Hex(bytes: ByteArray): String =
-    MessageDigest.getInstance("SHA-256").digest(bytes).toLowerHex()
+    MessageDigest.getInstance("SHA-256").digest(bytes).toByteString().hex()
+
+internal fun updatesDirFor(context: Context): File =
+    File(context.cacheDir, DefaultUpdateController.UPDATES_DIR_NAME)
 
 internal fun manifestJsonString(
     versionCode: Int = 600,
@@ -96,11 +112,8 @@ internal fun createForwardingClient(
             .build()
         chain.proceed(forwarded)
     }
-    return OkHttpClient.Builder()
-        .followRedirects(false)
-        .followSslRedirects(false)
-        .cookieJar(CookieJar.NO_COOKIES)
-        .addInterceptor(UpdateUserAgentInterceptor())
+    return UpdateModule.provideUpdateOkHttpClient()
+        .newBuilder()
         .addInterceptor(forwarder)
         .build()
 }
@@ -124,95 +137,282 @@ private const val TEST_CERT_2_B64 =
 
 internal fun createTestSigningInfo(vararg signatures: Signature): SigningInfo =
     SigningInfo().apply {
-        org.robolectric.Shadows.shadowOf(this).setSignatures(arrayOf(*signatures))
+        shadowOf(this).setSignatures(arrayOf(*signatures))
     }
 
 internal fun createTestPackageInfo(
     packageName: String = TEST_PACKAGE_NAME,
-    versionCode: Int = 600,
+    longVersionCode: Long = 600L,
     signingInfo: SigningInfo? = null,
     legacySignatures: Array<Signature>? = null,
 ): PackageInfo = PackageInfo().apply {
     this.packageName = packageName
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-        this.longVersionCode = versionCode.toLong()
+        this.longVersionCode = longVersionCode
         this.signingInfo = signingInfo
     }
     @Suppress("DEPRECATION")
-    this.versionCode = versionCode
+    this.versionCode = longVersionCode.toInt()
     @Suppress("DEPRECATION")
     this.signatures = legacySignatures
 }
 
 /**
- * Fake [PackageManagerBridge] that accurately models the AOSP API 28–29 bug:
- * when [simulatedSdkInt] is 28 or 29 and [PackageManager.GET_SIGNATURES] is omitted,
- * [PackageInfo.signingInfo] is null even though legacy [PackageInfo.signatures] is pre-filled.
+ * Minimal Hilt-compatible Application test double so the real no-arg `@AndroidEntryPoint`
+ * [UpdateInstallReceiver] can be exercised end-to-end without any test hook in production code.
  */
-internal class FakePackageManagerBridge(
-    var simulatedSdkInt: Int = Build.VERSION.SDK_INT,
-    var archivePackageName: String = TEST_PACKAGE_NAME,
-    var archiveVersionCode: Int = 600,
-    var archiveSignatures: Array<Signature> = arrayOf(createTestSignature(primary = true)),
-    var installedSignatures: Array<Signature> = arrayOf(createTestSignature(primary = true)),
-    var forceNullSigningInfoWithLegacyFilled: Boolean = false,
-    var returnNullArchive: Boolean = false,
-) : PackageManagerBridge {
-    val archiveFlagsSeen = CopyOnWriteArrayList<Long>()
-    val installedFlagsSeen = CopyOnWriteArrayList<Long>()
-
-    override fun getPackageArchiveInfo(apkPath: String, flags: Long): PackageInfo? {
-        archiveFlagsSeen += flags
-        if (returnNullArchive) return null
-        return buildPackageInfo(archivePackageName, archiveVersionCode, archiveSignatures, flags, isArchive = true)
+internal class FakeHiltUpdateApplication(
+    base: Context,
+    private val controller: DefaultUpdateController,
+) : Application(), GeneratedComponentManager<Any> {
+    init {
+        attachBaseContext(base)
     }
 
-    override fun getInstalledPackageInfo(packageName: String, flags: Long): PackageInfo? {
-        installedFlagsSeen += flags
-        return buildPackageInfo(packageName, 503, installedSignatures, flags, isArchive = false)
-    }
+    override fun getApplicationContext(): Context = this
 
-    @Suppress("DEPRECATION")
-    private fun buildPackageInfo(
-        pkg: String,
-        vc: Int,
-        sigs: Array<Signature>,
-        flags: Long,
-        isArchive: Boolean,
-    ): PackageInfo {
-        val hasGetSignatures = (flags and PackageManager.GET_SIGNATURES.toLong()) != 0L
-        val hasGetSigningCerts = (flags and PackageManager.GET_SIGNING_CERTIFICATES.toLong()) != 0L
-        val aosp2829BugTriggered = isArchive && simulatedSdkInt in 28..29 && !hasGetSignatures
-
-        val signingInfo: SigningInfo? = when {
-            simulatedSdkInt < Build.VERSION_CODES.P -> null
-            forceNullSigningInfoWithLegacyFilled && isArchive -> null
-            aosp2829BugTriggered -> null
-            !hasGetSigningCerts -> null
-            sigs.isEmpty() -> SigningInfo()
-            else -> createTestSigningInfo(*sigs)
-        }
-        val legacySigs: Array<Signature>? = when {
-            forceNullSigningInfoWithLegacyFilled && isArchive -> sigs.takeIf { it.isNotEmpty() }
-            aosp2829BugTriggered -> sigs.takeIf { it.isNotEmpty() }
-            hasGetSignatures -> sigs
-            else -> null
-        }
-        return createTestPackageInfo(
-            packageName = pkg,
-            versionCode = vc,
-            signingInfo = signingInfo,
-            legacySignatures = legacySigs,
-        )
+    override fun generatedComponent(): Any = UpdateInstallReceiver_GeneratedInjector { receiver ->
+        receiver.controller = controller
     }
 }
 
-internal class StrictFakeUpdateInstallSession(
-    val sessionId: Int,
-    private val throwOnWrite: Throwable? = null,
-    private val throwOnCommit: Throwable? = null,
-    private val onCommitHook: ((Int, IntentSender) -> Unit)? = null,
-) : UpdateInstallSession {
+internal fun deliverInstallBroadcast(
+    base: Context,
+    controller: DefaultUpdateController,
+    intent: Intent,
+): FakeHiltUpdateApplication {
+    val hiltApp = FakeHiltUpdateApplication(base, controller)
+    UpdateInstallReceiver().onReceive(hiltApp, intent)
+    return hiltApp
+}
+
+/**
+ * Robolectric shadow for [android.app.ApplicationPackageManager] that records exact PackageInfo
+ * flags across all API levels (including API 33+ [PackageManager.PackageInfoFlags]) and models
+ * the AOSP API 28–29 bug where omitting [PackageManager.GET_SIGNATURES] causes [PackageInfo.signingInfo]
+ * to be null even while legacy [PackageInfo.signatures] is populated.
+ */
+@Implements(className = "android.app.ApplicationPackageManager")
+class TestPackageManagerShadow : ShadowApplicationPackageManager() {
+
+    @Implementation
+    override fun getPackageArchiveInfo(archiveFilePath: String, flags: Int): PackageInfo? =
+        resolveArchiveInfo(flags.toLong())
+
+    @Implementation(minSdk = 33)
+    protected fun getPackageArchiveInfo(
+        archiveFilePath: String,
+        @ClassName("android.content.pm.PackageManager\$PackageInfoFlags") flags: Any,
+    ): PackageInfo? = resolveArchiveInfo((flags as PackageManager.PackageInfoFlags).value)
+
+    @Implementation
+    override fun getPackageInfo(packageName: String, flags: Int): PackageInfo? =
+        resolveInstalledInfo(packageName, flags.toLong()) { super.getPackageInfo(packageName, flags) }
+
+    @Implementation(minSdk = 33)
+    override fun getPackageInfo(
+        packageName: String,
+        @ClassName("android.content.pm.PackageManager\$PackageInfoFlags") flags: Any,
+    ): PackageInfo? = resolveInstalledInfo(
+        packageName,
+        (flags as PackageManager.PackageInfoFlags).value,
+    ) { super.getPackageInfo(packageName, flags) }
+
+    companion object {
+        @Volatile var archivePackageName: String = TEST_PACKAGE_NAME
+        @Volatile var archiveLongVersionCode: Long = 600L
+        @Volatile var archiveSignatures: Array<Signature> = arrayOf(createTestSignature(primary = true))
+        @Volatile var installedSignatures: Array<Signature> = arrayOf(createTestSignature(primary = true))
+        @Volatile var forceNullSigningInfoWithLegacyFilled: Boolean = false
+        @Volatile var returnNullArchive: Boolean = false
+        val archiveFlagsSeen = CopyOnWriteArrayList<Long>()
+        val installedFlagsSeen = CopyOnWriteArrayList<Long>()
+
+        @JvmStatic
+        @Resetter
+        fun resetShadowState() = reset()
+
+        fun reset() {
+            archivePackageName = TEST_PACKAGE_NAME
+            archiveLongVersionCode = 600L
+            archiveSignatures = arrayOf(createTestSignature(primary = true))
+            installedSignatures = arrayOf(createTestSignature(primary = true))
+            forceNullSigningInfoWithLegacyFilled = false
+            returnNullArchive = false
+            archiveFlagsSeen.clear()
+            installedFlagsSeen.clear()
+        }
+
+        internal fun resolveArchiveInfo(flags: Long): PackageInfo? {
+            archiveFlagsSeen += flags
+            if (returnNullArchive) return null
+            return buildPackageInfo(archivePackageName, archiveLongVersionCode, archiveSignatures, flags, isArchive = true)
+        }
+
+        private inline fun resolveInstalledInfo(
+            packageName: String,
+            flags: Long,
+            fallback: () -> PackageInfo?,
+        ): PackageInfo? {
+            if (packageName != TEST_PACKAGE_NAME) return fallback()
+            installedFlagsSeen += flags
+            return buildPackageInfo(packageName, 503L, installedSignatures, flags, isArchive = false)
+        }
+
+        @Suppress("DEPRECATION")
+        private fun buildPackageInfo(
+            pkg: String,
+            vc: Long,
+            sigs: Array<Signature>,
+            flags: Long,
+            isArchive: Boolean,
+        ): PackageInfo {
+            val sdkInt = Build.VERSION.SDK_INT
+            val hasGetSignatures = (flags and PackageManager.GET_SIGNATURES.toLong()) != 0L
+            val hasGetSigningCerts = (flags and PackageManager.GET_SIGNING_CERTIFICATES.toLong()) != 0L
+            val aosp2829BugTriggered = isArchive && sdkInt in 28..29 && !hasGetSignatures
+
+            val signingInfo: SigningInfo? = when {
+                sdkInt < Build.VERSION_CODES.P -> null
+                forceNullSigningInfoWithLegacyFilled && isArchive -> null
+                aosp2829BugTriggered -> null
+                !hasGetSigningCerts -> null
+                sigs.isEmpty() -> SigningInfo()
+                else -> createTestSigningInfo(*sigs)
+            }
+            val legacySigs: Array<Signature>? = when {
+                forceNullSigningInfoWithLegacyFilled && isArchive -> sigs.takeIf { it.isNotEmpty() }
+                aosp2829BugTriggered -> sigs.takeIf { it.isNotEmpty() }
+                hasGetSignatures -> sigs
+                else -> null
+            }
+            return createTestPackageInfo(
+                packageName = pkg,
+                longVersionCode = vc,
+                signingInfo = signingInfo,
+                legacySignatures = legacySigs,
+            )
+        }
+    }
+}
+
+/**
+ * Robolectric 4.18.1's [org.robolectric.shadows.ShadowPackageManager] only shadows the legacy
+ * `getPackageArchiveInfo(String, int)` overload; on API 33+, `PackageManager.getPackageArchiveInfo(String, PackageInfoFlags)`
+ * runs real AOSP bytecode delegating into `PackageParser`. Shadowing `PackageParser` on API 33+
+ * routes synthetic APK archive files directly into [TestPackageManagerShadow.resolveArchiveInfo]
+ * without any test hook in production code.
+ */
+@Implements(className = "android.content.pm.PackageParser", isInAndroidSdk = false)
+class TestPackageParserShadow : ShadowPackageParser() {
+
+    @Implementation(minSdk = 33)
+    protected fun parsePackage(packageFile: File, flags: Int, useCaches: Boolean): Any =
+        ReflectionHelpers.callConstructor(
+            Class.forName("android.content.pm.PackageParser\$Package"),
+            ReflectionHelpers.ClassParameter.from(String::class.java, TestPackageManagerShadow.archivePackageName),
+        )
+
+    companion object {
+        @JvmStatic
+        @Implementation(minSdk = 33)
+        fun collectCertificates(
+            @ClassName("android.content.pm.PackageParser\$Package") pkg: Any,
+            skipVerify: Boolean,
+        ) {
+            // No-op for synthetic archive test files
+        }
+
+        @JvmStatic
+        @Implementation(minSdk = 33)
+        fun generatePackageInfo(
+            @ClassName("android.content.pm.PackageParser\$Package") p: Any,
+            gids: IntArray?,
+            flags: Int,
+            firstInstallTime: Long,
+            lastUpdateTime: Long,
+            grantedPermissions: Set<String>?,
+            @ClassName("android.content.pm.pkg.FrameworkPackageUserState") state: Any,
+        ): PackageInfo? {
+            @Suppress("DEPRECATION")
+            val signingBits = flags and (PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES)
+            return TestPackageManagerShadow.resolveArchiveInfo(signingBits.toLong())
+        }
+    }
+}
+
+data class RecordedSessionParams(
+    val mode: Int,
+    val appPackageName: String?,
+    val sizeBytes: Long,
+)
+
+@Implements(PackageInstaller::class)
+class TestPackageInstallerShadow : ShadowPackageInstaller() {
+
+    @Implementation
+    override fun createSession(params: PackageInstaller.SessionParams): Int = synchronized(installerLock) {
+        val sid = super.createSession(params)
+        createParams += RecordedSessionParams(
+            mode = ReflectionHelpers.getField(params, "mode"),
+            appPackageName = ReflectionHelpers.getField(params, "appPackageName"),
+            sizeBytes = ReflectionHelpers.getField(params, "sizeBytes"),
+        )
+        sid
+    }
+
+    @Implementation
+    override fun openSession(sessionId: Int): PackageInstaller.Session = synchronized(installerLock) {
+        val session = super.openSession(sessionId)
+        val shadow = Shadow.extract<TestPackageInstallerSessionShadow>(session)
+        shadow.sessionId = sessionId
+        if (openedSessions.none { it === shadow }) {
+            openedSessions += shadow
+        }
+        session
+    }
+
+    @Implementation
+    override fun abandonSession(sessionId: Int) = synchronized(installerLock) {
+        abandonedSessionIds += sessionId
+        openedSessions.firstOrNull { it.sessionId == sessionId }?.abandoned = true
+        super.abandonSession(sessionId)
+    }
+
+    @Implementation
+    override fun getMySessions(): List<PackageInstaller.SessionInfo> = synchronized(installerLock) {
+        ArrayList(super.getMySessions())
+    }
+
+    companion object {
+        private val installerLock = Any()
+        val openedSessions = CopyOnWriteArrayList<TestPackageInstallerSessionShadow>()
+        val abandonedSessionIds = CopyOnWriteArrayList<Int>()
+        val createParams = CopyOnWriteArrayList<RecordedSessionParams>()
+        @Volatile var throwOnWrite: Throwable? = null
+        @Volatile var throwOnCommit: Throwable? = null
+        @Volatile var onWriteHook: ((Int) -> Unit)? = null
+        @Volatile var onCommitHook: ((Int, IntentSender) -> Unit)? = null
+
+        @JvmStatic
+        @Resetter
+        fun resetShadowState() = reset()
+
+        fun reset() {
+            openedSessions.clear()
+            abandonedSessionIds.clear()
+            createParams.clear()
+            throwOnWrite = null
+            throwOnCommit = null
+            onWriteHook = null
+            onCommitHook = null
+        }
+    }
+}
+
+@Implements(PackageInstaller.Session::class)
+class TestPackageInstallerSessionShadow : ShadowPackageInstaller.ShadowSession() {
+    @Volatile var sessionId: Int = -1
     val events = CopyOnWriteArrayList<String>()
     private val buffer = ByteArrayOutputStream()
     private var openStream: OutputStream? = null
@@ -221,19 +421,23 @@ internal class StrictFakeUpdateInstallSession(
     @Volatile var committed: Boolean = false
     @Volatile var abandoned: Boolean = false
     @Volatile var sessionClosed: Boolean = false
+    @Volatile var committedStatusReceiver: IntentSender? = null
 
     fun writtenBytes(): ByteArray = buffer.toByteArray()
 
+    @Implementation
     override fun openWrite(name: String, offsetBytes: Long, lengthBytes: Long): OutputStream {
         events += "openWrite:$name:$offsetBytes:$lengthBytes"
         val stream = object : OutputStream() {
             override fun write(b: Int) {
-                throwOnWrite?.let { throw it }
+                TestPackageInstallerShadow.onWriteHook?.invoke(sessionId)
+                TestPackageInstallerShadow.throwOnWrite?.let { throw it }
                 buffer.write(b)
             }
 
             override fun write(b: ByteArray, off: Int, len: Int) {
-                throwOnWrite?.let { throw it }
+                TestPackageInstallerShadow.onWriteHook?.invoke(sessionId)
+                TestPackageInstallerShadow.throwOnWrite?.let { throw it }
                 buffer.write(b, off, len)
             }
 
@@ -248,6 +452,7 @@ internal class StrictFakeUpdateInstallSession(
         return stream
     }
 
+    @Implementation
     override fun fsync(out: OutputStream) {
         if (out !== openStream) throw IllegalArgumentException("fsync called with unknown stream")
         if (streamClosed) throw IllegalStateException("fsync called after stream closed")
@@ -255,101 +460,42 @@ internal class StrictFakeUpdateInstallSession(
         events += "fsync"
     }
 
+    @Implementation
     override fun commit(statusReceiver: IntentSender) {
         if (!streamFsynced || !streamClosed) {
             throw SecurityException("PackageInstaller requires fsync + close before commit")
         }
         events += "commit"
-        throwOnCommit?.let { throw it }
+        TestPackageInstallerShadow.throwOnCommit?.let { throw it }
+        committedStatusReceiver = statusReceiver
         committed = true
-        onCommitHook?.invoke(sessionId, statusReceiver)
+        TestPackageInstallerShadow.onCommitHook?.invoke(sessionId, statusReceiver)
     }
 
+    @Implementation
     override fun abandon() {
         abandoned = true
         events += "abandon"
+        super.abandon()
     }
 
+    @Implementation
     override fun close() {
         sessionClosed = true
         events += "sessionClose"
+        super.close()
     }
-}
-
-internal class FakeUpdateInstallerGateway(
-    private val context: Context,
-    @Volatile var canInstall: Boolean = true,
-    var initialUncommittedSessions: List<Int> = emptyList(),
-    var throwOnWrite: Throwable? = null,
-    var throwOnCommit: Throwable? = null,
-    var onCommitHook: ((Int, IntentSender) -> Unit)? = null,
-) : UpdateInstallerGateway {
-    private val nextSessionId = AtomicInteger(100)
-    val createdSessions = CopyOnWriteArrayList<StrictFakeUpdateInstallSession>()
-    val abandonedSessionIds = CopyOnWriteArrayList<Int>()
-    val createParams = CopyOnWriteArrayList<Pair<String, Long>>()
-
-    override fun canRequestPackageInstalls(): Boolean = canInstall
-
-    override fun createSession(packageName: String, sizeBytes: Long): Int {
-        createParams += packageName to sizeBytes
-        return nextSessionId.incrementAndGet()
-    }
-
-    override fun openSession(sessionId: Int): UpdateInstallSession =
-        StrictFakeUpdateInstallSession(
-            sessionId = sessionId,
-            throwOnWrite = throwOnWrite,
-            throwOnCommit = throwOnCommit,
-            onCommitHook = onCommitHook,
-        ).also { createdSessions += it }
-
-    override fun abandonSession(sessionId: Int) {
-        abandonedSessionIds += sessionId
-        createdSessions.firstOrNull { it.sessionId == sessionId }?.abandon()
-    }
-
-    override fun uncommittedSessionIds(): List<Int> = initialUncommittedSessions
-
-    override fun createStatusIntentSender(sessionId: Int): IntentSender =
-        PendingIntent.getBroadcast(
-            context,
-            sessionId,
-            Intent(context, UpdateInstallReceiver::class.java),
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
-            } else {
-                PendingIntent.FLAG_UPDATE_CURRENT
-            },
-        ).intentSender
 }
 
 internal fun createTestController(
     context: Context,
     httpClient: OkHttpClient,
     scope: CoroutineScope,
-    updatesDir: File,
-    installer: UpdateInstallerGateway = FakeUpdateInstallerGateway(context),
-    bridge: PackageManagerBridge = FakePackageManagerBridge(),
-    currentVersionCode: Int = 503,
-    currentSdkInt: Int = 34,
     clockMs: AtomicLong = AtomicLong(1_000_000L),
 ): DefaultUpdateController = DefaultUpdateController(
+    context = context,
     httpClient = httpClient,
-    prefsStore = UpdatePrefsStore(context, Dispatchers.IO),
-    apkVerifier = ApkVerifier(
-        packageName = TEST_PACKAGE_NAME,
-        currentVersionCode = currentVersionCode,
-        sdkInt = currentSdkInt,
-        bridge = bridge,
-    ),
-    installer = installer,
-    updatesDir = updatesDir,
-    packageName = TEST_PACKAGE_NAME,
-    currentVersionCode = currentVersionCode,
-    currentSdkInt = currentSdkInt,
     clockMs = { clockMs.get() },
-    ioDispatcher = Dispatchers.IO,
     scope = scope,
 )
 

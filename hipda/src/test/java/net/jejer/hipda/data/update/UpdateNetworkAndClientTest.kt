@@ -3,7 +3,6 @@ package net.jejer.hipda.data.update
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import dagger.Provides
-import java.io.File
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
 import javax.inject.Singleton
@@ -11,7 +10,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -33,38 +35,46 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
- * UPD-1 验收 4（白名单与重定向反例）、验收 5（正常多跳）、验收 10b（@UpdateHttpClient 配置）、验收 10c（清单解析与大小上限）。
+ * UPD-1 验收 4（白名单与重定向反例）、验收 5（正常多跳）、验收 10b（@UpdateHttpClient 配置）、
+ * 验收 10c（清单解析与大小上限），以及 V-4 / S1 回归测试。
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(application = Application::class, sdk = [34])
+@Config(
+    application = Application::class,
+    sdk = [34],
+    shadows = [
+        TestPackageManagerShadow::class,
+        TestPackageParserShadow::class,
+        TestPackageInstallerShadow::class,
+        TestPackageInstallerSessionShadow::class,
+    ],
+)
 class UpdateNetworkAndClientTest {
-
-    @get:Rule
-    val tempFolder = TemporaryFolder()
 
     private lateinit var context: Application
     private lateinit var server: MockWebServer
     private lateinit var scope: CoroutineScope
-    private lateinit var updatesDir: File
     private val clients = mutableListOf<OkHttpClient>()
 
     @Before
     fun setUp() {
+        TestPackageManagerShadow.reset()
+        TestPackageInstallerShadow.reset()
         context = ApplicationProvider.getApplicationContext()
         OkHttp.initialize(context)
-        context.getSharedPreferences(UpdatePrefsStore.PREFS_NAME, Application.MODE_PRIVATE).edit().clear().commit()
+        context.getSharedPreferences(DefaultUpdateController.PREFS_NAME, Application.MODE_PRIVATE).edit().clear().commit()
+        updatesDirFor(context).deleteRecursively()
+        shadowOf(context.packageManager).setCanRequestPackageInstalls(true)
         server = MockWebServer()
         server.start()
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        updatesDir = tempFolder.newFolder("updates")
     }
 
     @After
@@ -73,6 +83,9 @@ class UpdateNetworkAndClientTest {
         clients.forEach(::closeClient)
         clients.clear()
         server.close()
+        updatesDirFor(context).deleteRecursively()
+        TestPackageManagerShadow.reset()
+        TestPackageInstallerShadow.reset()
     }
 
     private fun forwardingClient(origins: MutableList<String> = CopyOnWriteArrayList()): OkHttpClient =
@@ -144,7 +157,7 @@ class UpdateNetworkAndClientTest {
         val origins = CopyOnWriteArrayList<String>()
         val client = forwardingClient(origins)
         server.enqueue(redirectResponse("http://release-assets.githubusercontent.com/asset.json"))
-        val controller = createTestController(context, client, scope, updatesDir)
+        val controller = createTestController(context, client, scope)
 
         controller.checkNow()
         awaitCondition { controller.state.value is UpdateState.Failed }
@@ -159,7 +172,7 @@ class UpdateNetworkAndClientTest {
         val origins = CopyOnWriteArrayList<String>()
         val client = forwardingClient(origins)
         server.enqueue(redirectResponse("https://evil.example/update.json"))
-        val controller = createTestController(context, client, scope, updatesDir)
+        val controller = createTestController(context, client, scope)
 
         controller.checkNow()
         awaitCondition { controller.state.value is UpdateState.Failed }
@@ -174,7 +187,7 @@ class UpdateNetworkAndClientTest {
         val origins = CopyOnWriteArrayList<String>()
         val client = forwardingClient(origins)
         server.enqueue(redirectResponse("https://github.com\\@evil.example/asset"))
-        val controller = createTestController(context, client, scope, updatesDir)
+        val controller = createTestController(context, client, scope)
 
         controller.checkNow()
         awaitCondition { controller.state.value is UpdateState.Failed }
@@ -189,7 +202,7 @@ class UpdateNetworkAndClientTest {
         repeat(7) { idx ->
             server.enqueue(redirectResponse("https://github.com/mailwmj/hipda-next/hop/${idx + 1}"))
         }
-        val controller = createTestController(context, client, scope, updatesDir)
+        val controller = createTestController(context, client, scope)
 
         controller.checkNow()
         awaitCondition { controller.state.value is UpdateState.Failed }
@@ -214,6 +227,22 @@ class UpdateNetworkAndClientTest {
     fun whitelist_rejectsManifestApkUrlBackslashDifferentialWithZeroApkRequests() =
         assertManifestBadApkUrlRejected("https://github.com\\@evil.example/hipda.apk")
 
+    // S1 回归：相对重定向 query 中含 "://" 或 "@"" 不应被误拒
+    @Test
+    fun whitelist_allowsRelativeRedirectWithSchemeDelimiterInQuery() = runBlocking {
+        val client = forwardingClient()
+        server.enqueue(redirectResponse("/asset/update.json?origin=https://foo@bar.com"))
+        server.enqueue(redirectResponse("/asset/final.json?proto=https://"))
+        server.enqueue(jsonResponse(manifestJsonString(versionCode = 600)))
+        val controller = createTestController(context, client, scope)
+
+        controller.checkNow()
+        awaitCondition { controller.state.value is UpdateState.Available }
+
+        assertEquals(600, (controller.state.value as UpdateState.Available).manifest.versionCode)
+        assertEquals(3, server.requestCount)
+    }
+
     private fun assertDirectUrlRejected(badUrl: String) = runBlocking {
         val origins = CopyOnWriteArrayList<String>()
         val client = forwardingClient(origins)
@@ -230,7 +259,7 @@ class UpdateNetworkAndClientTest {
     private fun assertManifestBadApkUrlRejected(badApkUrl: String) = runBlocking {
         val client = forwardingClient()
         server.enqueue(jsonResponse(manifestJsonString(apkUrl = badApkUrl)))
-        val controller = createTestController(context, client, scope, updatesDir)
+        val controller = createTestController(context, client, scope)
 
         controller.checkNow()
         awaitCondition { controller.state.value is UpdateState.Failed }
@@ -249,8 +278,7 @@ class UpdateNetworkAndClientTest {
         val sha = sha256Hex(apkBytes)
         val origins = CopyOnWriteArrayList<String>()
         val client = forwardingClient(origins)
-        val installer = FakeUpdateInstallerGateway(context, canInstall = true)
-        val bridge = FakePackageManagerBridge(archiveVersionCode = 600)
+        TestPackageManagerShadow.archiveLongVersionCode = 600L
 
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
@@ -273,14 +301,14 @@ class UpdateNetworkAndClientTest {
             }
         }
 
-        val controller = createTestController(context, client, scope, updatesDir, installer = installer, bridge = bridge)
+        val controller = createTestController(context, client, scope)
         controller.checkNow()
         awaitCondition { controller.state.value is UpdateState.Available }
 
         controller.startUpdate()
-        awaitCondition { installer.createdSessions.any { it.committed } }
+        awaitCondition { TestPackageInstallerShadow.openedSessions.any { it.committed } }
 
-        val session = installer.createdSessions.single()
+        val session = TestPackageInstallerShadow.openedSessions.single()
         assertEquals(apkBytes.toList(), session.writtenBytes().toList())
         assertTrue(origins.contains("https://github.com:443/mailwmj/hipda-next/releases/latest/download/update.json"))
         assertTrue(origins.contains("https://release-assets.githubusercontent.com:443/assets/hipda-next-v0.6.0.apk"))
@@ -294,7 +322,7 @@ class UpdateNetworkAndClientTest {
     fun manifestParsing_acceptsUnknownFields() = runBlocking {
         val client = forwardingClient()
         server.enqueue(jsonResponse(manifestJsonString(versionCode = 600, extraFieldJson = "\"futureFlag\":true,\"channel\":\"stable\"")))
-        val controller = createTestController(context, client, scope, updatesDir)
+        val controller = createTestController(context, client, scope)
 
         controller.checkNow()
         awaitCondition { controller.state.value is UpdateState.Available }
@@ -312,7 +340,7 @@ class UpdateNetworkAndClientTest {
                 .chunkedBody("{\"notes\":\"$hugePadding\"}", 4096)
                 .build(),
         )
-        val controller = createTestController(context, client, scope, updatesDir)
+        val controller = createTestController(context, client, scope)
 
         controller.checkNow()
         awaitCondition { controller.state.value is UpdateState.Failed }
@@ -328,36 +356,47 @@ class UpdateNetworkAndClientTest {
             manifestJsonString(sha256 = "not-a-valid-sha256"),
             manifestJsonString(sha256 = "z".repeat(64)),
             manifestJsonString(versionCode = 0),
+            manifestJsonString(minSdk = 0),
         )
         for (payload in invalidPayloads) {
             server.enqueue(jsonResponse(payload))
-            val controller = createTestController(context, client, scope, updatesDir)
+            val controller = createTestController(context, client, scope)
             controller.checkNow()
             awaitCondition { controller.state.value is UpdateState.Failed }
             assertEquals("非法清单应判 Check 失败: $payload", UpdateState.Failed(null, UpdateFailure.Check), controller.state.value)
         }
     }
 
+    // V-4 回归（原样拷自 verify/UPD-1-probes @ eeb2a58）
+    @Test
+    fun probe_manifest_negativeMinSdkRejectedAsInvalid() = runBlocking {
+        // minSdk <= 0 is malformed negative value; should be rejected as Check failure instead of Available
+        server.enqueue(MockResponse.Builder().code(200).body(manifestJsonString(minSdk = -1)).build())
+        val c1 = createTestController(context, forwardingClient(), scope)
+        c1.checkNow()
+        val terminal = withTimeout(5_000) { c1.state.first { it != UpdateState.Idle && it != UpdateState.Checking } }
+        assertEquals("Negative minSdk should be rejected as Failed(Check)", UpdateState.Failed(null, UpdateFailure.Check), terminal)
+    }
+
     @Test
     fun manifestParsing_higherMinSdkOrNonNewerVersion_isUpToDateOnManualAndIdleOnAuto() = runBlocking {
         val client = forwardingClient()
-        // 1. minSdk=35 > currentSdkInt=34
+        // 1. minSdk=35 > Build.VERSION.SDK_INT (34)
         server.enqueue(jsonResponse(manifestJsonString(versionCode = 600, minSdk = 35)))
-        val manualMinSdkController = createTestController(context, client, scope, updatesDir, currentSdkInt = 34)
+        val manualMinSdkController = createTestController(context, client, scope)
         manualMinSdkController.checkNow()
         awaitCondition { manualMinSdkController.state.value == UpdateState.UpToDate }
 
         server.enqueue(jsonResponse(manifestJsonString(versionCode = 600, minSdk = 35)))
-        val autoMinSdkController = createTestController(context, client, scope, updatesDir, currentSdkInt = 34)
+        val autoMinSdkController = createTestController(context, client, scope)
         autoMinSdkController.autoCheckOnLaunch()
         awaitCondition { server.requestCount == 2 }
-        // Give coroutine a moment to settle state check; must stay Idle
-        kotlinx.coroutines.delay(50L)
+        delay(50L)
         assertEquals(UpdateState.Idle, autoMinSdkController.state.value)
 
-        // 2. versionCode <= currentVersionCode (503)
-        server.enqueue(jsonResponse(manifestJsonString(versionCode = 503, minSdk = 26)))
-        val sameVersionController = createTestController(context, client, scope, updatesDir, currentVersionCode = 503)
+        // 2. versionCode <= BuildConfig.VERSION_CODE
+        server.enqueue(jsonResponse(manifestJsonString(versionCode = TEST_CURRENT_VC, minSdk = 26)))
+        val sameVersionController = createTestController(context, client, scope)
         sameVersionController.checkNow()
         awaitCondition { sameVersionController.state.value == UpdateState.UpToDate }
     }
