@@ -97,6 +97,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLooper
 
 /**
  * U27 独立验证探针（中栏 160dp 下限、旋转/折叠/窗口缩扩恢复与分存、死区边界与动画反向打断、
@@ -112,6 +113,22 @@ class U27PaneMin160VerifyProbesTest {
 
     @get:Rule
     val tempFolder = TemporaryFolder()
+
+    private fun waitUntilDrainingLooper(
+        timeoutMs: Long = 8_000L,
+        onTimeoutMessage: (() -> String)? = null,
+        condition: () -> Boolean,
+    ) {
+        try {
+            composeRule.waitUntil(timeoutMs) {
+                ShadowLooper.idleMainLooper()
+                condition()
+            }
+        } catch (t: AssertionError) {
+            val extra = onTimeoutMessage?.invoke()
+            if (extra != null) throw AssertionError(extra, t) else throw t
+        }
+    }
 
     private fun paneMatcher(title: String): SemanticsMatcher =
         SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, title)
@@ -340,10 +357,10 @@ class U27PaneMin160VerifyProbesTest {
                     }
                 }
                 composeRule.waitForIdle()
-                composeRule.waitUntil(5_000L) {
+                waitUntilDrainingLooper(onTimeoutMessage = { "initial DataStore emission missing: latest=${latestSettings.get()}" }) {
                     latestSettings.get() != null
                 }
-                composeRule.waitUntil(5_000L) { listPaneNodes().fetchSemanticsNodes().isNotEmpty() }
+                waitUntilDrainingLooper { listPaneNodes().fetchSemanticsNodes().isNotEmpty() }
                 composeRule.waitForIdle()
 
                 // 默认 933×696：L=187, S=746, M=298
@@ -354,7 +371,7 @@ class U27PaneMin160VerifyProbesTest {
                 composeRule.waitForIdle()
                 assertApproxDp("933x696 拖到 160dp 后不回弹", 160f, currentMiddlePaneWidthDp())
 
-                composeRule.waitUntil(5_000L) {
+                waitUntilDrainingLooper(onTimeoutMessage = { "landscape=160 未写入: latest=${latestSettings.get()}, width=${currentMiddlePaneWidthDp()}" }) {
                     latestSettings.get()?.paneMiddleWidthLandscapeDp == 160
                 }
                 val afterLandscapeDrag = requireNotNull(latestSettings.get())
@@ -374,7 +391,7 @@ class U27PaneMin160VerifyProbesTest {
                 dragDividerSlowToDp(200f)
                 composeRule.waitForIdle()
                 assertApproxDp("竖屏 696x933 拖至 200dp", 200f, currentMiddlePaneWidthDp())
-                composeRule.waitUntil(5_000L) {
+                waitUntilDrainingLooper(onTimeoutMessage = { "portrait=200 未写入: latest=${latestSettings.get()}, width=${currentMiddlePaneWidthDp()}" }) {
                     latestSettings.get()?.paneMiddleWidthPortraitDp == 200
                 }
                 val afterPortraitDrag = requireNotNull(latestSettings.get())

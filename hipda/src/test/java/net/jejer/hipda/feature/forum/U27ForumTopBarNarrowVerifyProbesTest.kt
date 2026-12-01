@@ -120,6 +120,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLooper
 
 /**
  * U27 独立验证探针（顶栏 160–260dp 全矩阵扫描、折叠临界点、Buy & Sell「更多→分类」筛选面板与单批请求验证）。
@@ -131,6 +132,22 @@ class U27ForumTopBarNarrowVerifyProbesTest {
 
     @get:Rule
     val composeRule = createComposeRule()
+
+    private fun waitUntilDrainingLooper(
+        timeoutMs: Long = 8_000L,
+        onTimeoutMessage: (() -> String)? = null,
+        condition: () -> Boolean,
+    ) {
+        try {
+            composeRule.waitUntil(timeoutMs) {
+                ShadowLooper.idleMainLooper()
+                condition()
+            }
+        } catch (t: AssertionError) {
+            val extra = onTimeoutMessage?.invoke()
+            if (extra != null) throw AssertionError(extra, t) else throw t
+        }
+    }
 
     /**
      * 探针 4a：160–260dp 每 10dp × (Buy & Sell / Discovery 普通版块) × (无/有侧栏按钮) × (16sp / 30sp) 共 88 组合，
@@ -510,7 +527,7 @@ class U27ForumTopBarNarrowVerifyProbesTest {
                 }
             }
 
-            composeRule.waitUntil(5_000L) {
+            waitUntilDrainingLooper {
                 composeRule.onAllNodesWithText("全部分类贴_1").fetchSemanticsNodes().isNotEmpty()
             }
             composeRule.waitForIdle()
@@ -534,7 +551,7 @@ class U27ForumTopBarNarrowVerifyProbesTest {
             // 3. 点「手机」→ 面板关闭，且仅发 1 批含 typeid=1 的请求
             val beforeFilterCount = recordedRequests.size
             composeRule.onNodeWithText(labelPhone).performClick()
-            composeRule.waitUntil(5_000L) {
+            waitUntilDrainingLooper {
                 composeRule.onAllNodesWithText("手机筛选贴_1").fetchSemanticsNodes().isNotEmpty()
             }
             composeRule.waitForIdle()
@@ -555,7 +572,7 @@ class U27ForumTopBarNarrowVerifyProbesTest {
             composeRule.onNodeWithText(filteredLabel).performClick()
             composeRule.waitForIdle()
             composeRule.onNodeWithText(labelAll).performClick()
-            composeRule.waitUntil(5_000L) {
+            waitUntilDrainingLooper {
                 composeRule.onAllNodesWithText("全部分类贴_1").fetchSemanticsNodes().isNotEmpty()
             }
             composeRule.waitForIdle()
@@ -681,7 +698,7 @@ class U27ForumTopBarNarrowVerifyProbesTest {
                     }
                 }
             }
-            composeRule.waitUntil(5_000L) {
+            waitUntilDrainingLooper {
                 composeRule.onAllNodesWithText("三栏BS全部_1").fetchSemanticsNodes().isNotEmpty()
             }
             composeRule.waitForIdle()
@@ -708,7 +725,7 @@ class U27ForumTopBarNarrowVerifyProbesTest {
 
             // 切到 Buy & Sell
             composeRule.onNodeWithTag(HiShellTestTags.sidebarEntry(net.jejer.hipda.ui.shell.ShellSidebarEntry.Forum(BUY_AND_SELL_FID))).performClick()
-            composeRule.waitUntil(5_000L) {
+            waitUntilDrainingLooper {
                 recordedRequests.any { it.contains("fid=6") }
             }
             composeRule.waitForIdle()
@@ -720,7 +737,7 @@ class U27ForumTopBarNarrowVerifyProbesTest {
             composeRule.onNodeWithText(labelFilter).performClick()
             composeRule.waitForIdle()
             composeRule.onNodeWithText(labelPhone).performClick()
-            composeRule.waitUntil(5_000L) {
+            waitUntilDrainingLooper {
                 composeRule.onAllNodesWithText("三栏BS手机_1").fetchSemanticsNodes().isNotEmpty()
             }
             composeRule.waitForIdle()
@@ -950,7 +967,7 @@ class U27ForumTopBarNarrowVerifyProbesTest {
                     }
                 }
 
-                composeRule.waitUntil(5_000L) {
+                waitUntilDrainingLooper {
                     composeRule.onAllNodesWithText("全部第1轮_1").fetchSemanticsNodes().isNotEmpty()
                 }
                 composeRule.waitForIdle()
@@ -972,7 +989,7 @@ class U27ForumTopBarNarrowVerifyProbesTest {
                 // 1) A（手机）发起并在途中保持挂起
                 val beforeA1 = harness.recordedRequests.size
                 selectCategoryFromMore(labelFilter, labelPhone)
-                composeRule.waitUntil(5_000L) { gateA1Entered.get() }
+                waitUntilDrainingLooper { gateA1Entered.get() }
                 assertEquals(
                     "选中「手机」后折叠「更多」StateDescription 必须立即更新",
                     labelPhone,
@@ -983,7 +1000,7 @@ class U27ForumTopBarNarrowVerifyProbesTest {
                 // 2) 请求进行中切 B（电脑），同时保持 A 与 B 在途中
                 val beforeB = harness.recordedRequests.size
                 selectCategoryFromMore("$labelFilter · $labelPhone", labelComputer)
-                composeRule.waitUntil(5_000L) { gateBEntered.get() }
+                waitUntilDrainingLooper { gateBEntered.get() }
                 assertEquals(
                     "切至「电脑」后折叠「更多」StateDescription 必须更新",
                     labelComputer,
@@ -997,7 +1014,7 @@ class U27ForumTopBarNarrowVerifyProbesTest {
                 composeRule.waitForIdle()
                 gateA1.countDown()
                 gateB.countDown()
-                composeRule.waitUntil(5_000L) {
+                waitUntilDrainingLooper {
                     composeRule.onAllNodesWithText("手机第2轮_1").fetchSemanticsNodes().isNotEmpty()
                 }
                 composeRule.waitForIdle()
@@ -1010,7 +1027,7 @@ class U27ForumTopBarNarrowVerifyProbesTest {
                 // 4) 切到「全部」→ 落定 → 再切回「手机」：每次各最多 1 批
                 val beforeAll = harness.recordedRequests.size
                 selectCategoryFromMore("$labelFilter · $labelPhone", labelAll)
-                composeRule.waitUntil(5_000L) {
+                waitUntilDrainingLooper {
                     composeRule.onAllNodesWithText("全部第2轮_1").fetchSemanticsNodes().isNotEmpty()
                 }
                 composeRule.waitForIdle()
@@ -1024,7 +1041,7 @@ class U27ForumTopBarNarrowVerifyProbesTest {
 
                 val beforePhoneAgain = harness.recordedRequests.size
                 selectCategoryFromMore(labelFilter, labelPhone)
-                composeRule.waitUntil(5_000L) {
+                waitUntilDrainingLooper {
                     composeRule.onAllNodesWithText("手机第3轮_1").fetchSemanticsNodes().isNotEmpty()
                 }
                 composeRule.waitForIdle()
@@ -1036,11 +1053,11 @@ class U27ForumTopBarNarrowVerifyProbesTest {
                 armAllInFlightGate.set(true)
                 val beforeAllInFlight = harness.recordedRequests.size
                 selectCategoryFromMore("$labelFilter · $labelPhone", labelAll)
-                composeRule.waitUntil(5_000L) { gateAllInFlightEntered.get() }
+                waitUntilDrainingLooper { gateAllInFlightEntered.get() }
                 selectCategoryFromMore(labelFilter, labelComputer)
                 composeRule.waitForIdle()
                 gateAllInFlight.countDown()
-                composeRule.waitUntil(5_000L) {
+                waitUntilDrainingLooper {
                     composeRule.onAllNodesWithText("电脑第2轮_1").fetchSemanticsNodes().isNotEmpty()
                 }
                 composeRule.waitForIdle()
@@ -1169,7 +1186,7 @@ class U27ForumTopBarNarrowVerifyProbesTest {
                     }
                 }
 
-                composeRule.waitUntil(5_000L) {
+                waitUntilDrainingLooper {
                     composeRule.onAllNodesWithText("回滚发现第1次_1").fetchSemanticsNodes().isNotEmpty()
                 }
                 composeRule.waitForIdle()
@@ -1196,7 +1213,7 @@ class U27ForumTopBarNarrowVerifyProbesTest {
 
                 // 切到 Buy & Sell（fid=6）
                 composeRule.onNodeWithTag(HiShellTestTags.sidebarEntry(ShellSidebarEntry.Forum(BUY_AND_SELL_FID))).performClick()
-                composeRule.waitUntil(5_000L) {
+                waitUntilDrainingLooper {
                     composeRule.onAllNodesWithText("回滚BS全部_1").fetchSemanticsNodes().isNotEmpty()
                 }
                 composeRule.waitForIdle()
@@ -1207,21 +1224,21 @@ class U27ForumTopBarNarrowVerifyProbesTest {
                 composeRule.onNodeWithText(labelFilter).performClick()
                 composeRule.waitForIdle()
                 composeRule.onNodeWithText(labelPhone).performClick()
-                composeRule.waitUntil(5_000L) { gateType1Entered.get() }
+                waitUntilDrainingLooper { gateType1Entered.get() }
 
                 composeRule.onNodeWithTag(HiShellTestTags.sidebarEntry(ShellSidebarEntry.Forum(2))).performClick()
                 composeRule.waitForIdle()
                 // 在「发现」触发一次刷新取消之前 Buy & Sell 的 activeRefreshJob，随后放行服务端闸门
                 composeRule.runOnUiThread { harness.forumVm.refresh() }
                 gateType1.countDown()
-                composeRule.waitUntil(5_000L) {
+                waitUntilDrainingLooper {
                     composeRule.onAllNodesWithText("回滚发现第2次_1").fetchSemanticsNodes().isNotEmpty()
                 }
                 composeRule.waitForIdle()
 
                 val beforeReturn1 = harness.recordedRequests.size
                 composeRule.onNodeWithTag(HiShellTestTags.sidebarEntry(ShellSidebarEntry.Forum(BUY_AND_SELL_FID))).performClick()
-                composeRule.waitUntil(5_000L) {
+                waitUntilDrainingLooper {
                     composeRule.onAllNodesWithText("回滚手机第2次_1").fetchSemanticsNodes().isNotEmpty()
                 }
                 composeRule.waitForIdle()
@@ -1235,7 +1252,7 @@ class U27ForumTopBarNarrowVerifyProbesTest {
                 composeRule.onNodeWithText("$labelFilter · $labelPhone").performClick()
                 composeRule.waitForIdle()
                 composeRule.onNodeWithText(labelComputer).performClick()
-                composeRule.waitUntil(5_000L) { gateType2Entered.get() }
+                waitUntilDrainingLooper { gateType2Entered.get() }
 
                 composeRule.onNodeWithContentDescription(cdMore).performClick()
                 composeRule.waitForIdle()
@@ -1243,18 +1260,18 @@ class U27ForumTopBarNarrowVerifyProbesTest {
                 composeRule.waitForIdle()
                 composeRule.onNodeWithText(labelPhone).performClick()
                 gateType2.countDown()
-                composeRule.waitUntil(5_000L) {
+                waitUntilDrainingLooper {
                     composeRule.onAllNodesWithText("回滚手机第3次_1").fetchSemanticsNodes().isNotEmpty()
                 }
                 composeRule.waitForIdle()
 
                 // 切往「发现」再回 Buy & Sell，重选同一被取消分类「电脑」
                 composeRule.onNodeWithTag(HiShellTestTags.sidebarEntry(ShellSidebarEntry.Forum(2))).performClick()
-                composeRule.waitUntil(5_000L) {
+                waitUntilDrainingLooper {
                     composeRule.onAllNodesWithText("回滚发现第2次_1").fetchSemanticsNodes().isNotEmpty()
                 }
                 composeRule.onNodeWithTag(HiShellTestTags.sidebarEntry(ShellSidebarEntry.Forum(BUY_AND_SELL_FID))).performClick()
-                composeRule.waitUntil(5_000L) {
+                waitUntilDrainingLooper {
                     composeRule.onAllNodesWithText("回滚手机第3次_1").fetchSemanticsNodes().isNotEmpty()
                 }
                 val beforeReselectComputer = harness.recordedRequests.size
@@ -1263,7 +1280,7 @@ class U27ForumTopBarNarrowVerifyProbesTest {
                 composeRule.onNodeWithText("$labelFilter · $labelPhone").performClick()
                 composeRule.waitForIdle()
                 composeRule.onNodeWithText(labelComputer).performClick()
-                composeRule.waitUntil(5_000L) {
+                waitUntilDrainingLooper {
                     composeRule.onAllNodesWithText("回滚电脑第2次_1").fetchSemanticsNodes().isNotEmpty()
                 }
                 composeRule.waitForIdle()
@@ -1277,13 +1294,13 @@ class U27ForumTopBarNarrowVerifyProbesTest {
                 composeRule.onNodeWithText("$labelFilter · $labelComputer").performClick()
                 composeRule.waitForIdle()
                 composeRule.onNodeWithText(labelDigital).performClick()
-                composeRule.waitUntil(5_000L) { gateType3Entered.get() }
+                waitUntilDrainingLooper { gateType3Entered.get() }
 
                 composeRule.onNodeWithTag(HiShellTestTags.sidebarEntry(ShellSidebarEntry.Forum(2))).performClick()
                 composeRule.waitForIdle()
                 gateType3.countDown()
                 composeRule.onNodeWithTag(HiShellTestTags.sidebarEntry(ShellSidebarEntry.Forum(BUY_AND_SELL_FID))).performClick()
-                composeRule.waitUntil(5_000L) {
+                waitUntilDrainingLooper {
                     composeRule.onAllNodesWithText("切版数码第1次_1").fetchSemanticsNodes().isNotEmpty()
                 }
                 assertEquals("路径 3「数码」应仅发 1 次请求", 1, bsType3Hits.get())
@@ -1361,7 +1378,7 @@ class U27ForumTopBarNarrowVerifyProbesTest {
             }
 
             // 1) 初始加载 1 次请求
-            composeRule.waitUntil(5_000L) {
+            waitUntilDrainingLooper {
                 composeRule.onAllNodesWithText("发现首屏_1").fetchSemanticsNodes().isNotEmpty()
             }
             composeRule.waitForIdle()
@@ -1384,7 +1401,7 @@ class U27ForumTopBarNarrowVerifyProbesTest {
             composeRule.waitForIdle()
             val beforeRefresh = harness.recordedRequests.size
             composeRule.runOnUiThread { reselectCommands.tryEmit(ForumReselectCommand.ScrollToTopAndRefresh) }
-            composeRule.waitUntil(5_000L) {
+            waitUntilDrainingLooper {
                 composeRule.onAllNodesWithText("发现刷新2_1").fetchSemanticsNodes().isNotEmpty()
             }
             composeRule.waitForIdle()
@@ -1398,7 +1415,7 @@ class U27ForumTopBarNarrowVerifyProbesTest {
             composeRule.onNodeWithContentDescription(cdMore).performClick()
             composeRule.waitForIdle()
             composeRule.onNodeWithText(labelSortPost).performClick()
-            composeRule.waitUntil(5_000L) {
+            waitUntilDrainingLooper {
                 composeRule.onAllNodesWithText("发帖排序_1_1").fetchSemanticsNodes().isNotEmpty()
             }
             composeRule.waitForIdle()
@@ -1412,12 +1429,20 @@ class U27ForumTopBarNarrowVerifyProbesTest {
             val beforeLoadMore = harness.recordedRequests.size
             composeRule.runOnIdle { lazyListState.requestScrollToItem(harness.forumVm.uiState.value.items.lastIndex) }
             composeRule.waitForIdle()
-            composeRule.waitUntil(5_000L) {
+            waitUntilDrainingLooper(
+                onTimeoutMessage = {
+                    val st = harness.forumVm.uiState.value
+                    "翻页超时: items=${st.items.size}, hasMore=${st.hasMore}, loadingMore=${st.isLoadingMore}, " +
+                        "paused=${st.autoLoadMorePaused}, err=${st.error}, firstVis=${lazyListState.firstVisibleItemIndex}, " +
+                        "lastVis=${lazyListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index}, " +
+                        "loadMoreCount=${harness.loadMoreCount.get()}, reqs=${harness.recordedRequests}"
+                },
+            ) {
                 val state = harness.forumVm.uiState.value
                 state.items.size >= 44 && !state.isLoadingMore
             }
             composeRule.runOnIdle { lazyListState.requestScrollToItem(22) }
-            composeRule.waitUntil(5_000L) {
+            waitUntilDrainingLooper {
                 composeRule.onAllNodesWithText("发帖第2页_1").fetchSemanticsNodes().isNotEmpty()
             }
             composeRule.waitForIdle()
