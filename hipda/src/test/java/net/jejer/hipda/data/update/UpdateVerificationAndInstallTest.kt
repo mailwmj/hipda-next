@@ -97,7 +97,7 @@ class UpdateVerificationAndInstallTest {
 
     private fun forwardingClient(): OkHttpClient = createForwardingClient(server).also { clients += it }
 
-    private fun enqueueManifestAndApk(versionCode: Int = 600, apkBytes: ByteArray = "apk-body".toByteArray()): ByteArray {
+    private fun enqueueManifestAndApk(versionCode: Int = TEST_NEXT_VC, apkBytes: ByteArray = "apk-body".toByteArray()): ByteArray {
         val sha = sha256Hex(apkBytes)
         server.enqueue(jsonResponse(manifestJsonString(versionCode = versionCode, sha256 = sha, size = apkBytes.size.toLong())))
         server.enqueue(MockResponse.Builder().code(200).body(Buffer().write(apkBytes)).build())
@@ -115,8 +115,8 @@ class UpdateVerificationAndInstallTest {
         val sig = createTestSignature(primary = true)
         TestPackageManagerShadow.archiveSignatures = arrayOf(sig)
         TestPackageManagerShadow.installedSignatures = arrayOf(sig)
-        val dummyApk = File(updatesDir, "600.apk").apply { writeBytes("apk".toByteArray()) }
-        val manifest = UpdateManifest(600, "0.6.0", TEST_APK_URL, sha256Hex("apk".toByteArray()), 3L, "notes")
+        val dummyApk = File(updatesDir, "$TEST_NEXT_VC.apk").apply { writeBytes("apk".toByteArray()) }
+        val manifest = UpdateManifest(TEST_NEXT_VC, "0.6.0", TEST_APK_URL, sha256Hex("apk".toByteArray()), 3L, "notes")
 
         assertTrue(verifyApkArchive(context, dummyApk, manifest))
         assertEquals(listOf(PackageManager.GET_SIGNATURES.toLong()), TestPackageManagerShadow.archiveFlagsSeen.toList())
@@ -149,8 +149,8 @@ class UpdateVerificationAndInstallTest {
         val sig = createTestSignature(primary = true)
         TestPackageManagerShadow.archiveSignatures = arrayOf(sig)
         TestPackageManagerShadow.installedSignatures = arrayOf(sig)
-        val dummyApk = File(updatesDir, "600.apk").apply { writeBytes("apk".toByteArray()) }
-        val manifest = UpdateManifest(600, "0.6.0", TEST_APK_URL, sha256Hex("apk".toByteArray()), 3L, "notes")
+        val dummyApk = File(updatesDir, "$TEST_NEXT_VC.apk").apply { writeBytes("apk".toByteArray()) }
+        val manifest = UpdateManifest(TEST_NEXT_VC, "0.6.0", TEST_APK_URL, sha256Hex("apk".toByteArray()), 3L, "notes")
 
         // Shadow requires GET_SIGNATURES on API 28-29 to populate signingInfo; ApkVerifier passes both -> succeeds
         assertTrue(verifyApkArchive(context, dummyApk, manifest))
@@ -182,8 +182,8 @@ class UpdateVerificationAndInstallTest {
         val sig = createTestSignature(primary = true)
         TestPackageManagerShadow.archiveSignatures = arrayOf(sig)
         TestPackageManagerShadow.installedSignatures = arrayOf(sig)
-        val dummyApk = File(updatesDir, "600.apk").apply { writeBytes("apk".toByteArray()) }
-        val manifest = UpdateManifest(600, "0.6.0", TEST_APK_URL, sha256Hex("apk".toByteArray()), 3L, "notes")
+        val dummyApk = File(updatesDir, "$TEST_NEXT_VC.apk").apply { writeBytes("apk".toByteArray()) }
+        val manifest = UpdateManifest(TEST_NEXT_VC, "0.6.0", TEST_APK_URL, sha256Hex("apk".toByteArray()), 3L, "notes")
 
         assertTrue(verifyApkArchive(context, dummyApk, manifest))
         val expectedFlags = PackageManager.GET_SIGNING_CERTIFICATES.toLong()
@@ -206,16 +206,16 @@ class UpdateVerificationAndInstallTest {
         val cases = listOf(
             Case("wrong packageName") {
                 TestPackageManagerShadow.archivePackageName = "com.evil.other"
-                TestPackageManagerShadow.archiveLongVersionCode = 600L
+                TestPackageManagerShadow.archiveLongVersionCode = TEST_NEXT_VC.toLong()
             },
             Case("versionCode != manifest") {
-                TestPackageManagerShadow.archiveLongVersionCode = 601L
+                TestPackageManagerShadow.archiveLongVersionCode = TEST_NEXT_VC_2.toLong()
             },
             Case("versionCode <= current") {
-                TestPackageManagerShadow.archiveLongVersionCode = 503L
+                TestPackageManagerShadow.archiveLongVersionCode = TEST_CURRENT_VC.toLong()
             },
             Case("versionCodeMajor != 0") {
-                TestPackageManagerShadow.archiveLongVersionCode = (1L shl 32) or 600L
+                TestPackageManagerShadow.archiveLongVersionCode = (1L shl 32) or TEST_NEXT_VC.toLong()
             },
             Case("different signers") {
                 TestPackageManagerShadow.archiveSignatures = arrayOf(otherSig)
@@ -239,7 +239,7 @@ class UpdateVerificationAndInstallTest {
             updatesDir.listFiles().orEmpty().forEach { it.delete() }
             case.configure()
 
-            enqueueManifestAndApk(versionCode = 600)
+            enqueueManifestAndApk(versionCode = TEST_NEXT_VC)
             val controller = createTestController(context, client, scope)
             controller.checkNow()
             awaitCondition { controller.state.value is UpdateState.Available }
@@ -260,7 +260,7 @@ class UpdateVerificationAndInstallTest {
         TestPackageManagerShadow.archiveSignatures = arrayOf(validSig, otherSig)
         TestPackageManagerShadow.installedSignatures = arrayOf(validSig)
 
-        enqueueManifestAndApk(versionCode = 600, apkBytes = "superset-signed-apk".toByteArray())
+        enqueueManifestAndApk(versionCode = TEST_NEXT_VC, apkBytes = "superset-signed-apk".toByteArray())
         val controller = createTestController(context, forwardingClient(), scope)
         controller.checkNow()
         awaitCondition { controller.state.value is UpdateState.Available }
@@ -274,9 +274,9 @@ class UpdateVerificationAndInstallTest {
 
     @Test
     fun apkVerification_allMatch_proceedsToInstall() = runBlocking {
-        val apkBytes = enqueueManifestAndApk(versionCode = 600, apkBytes = "good-signed-apk".toByteArray())
+        val apkBytes = enqueueManifestAndApk(versionCode = TEST_NEXT_VC, apkBytes = "good-signed-apk".toByteArray())
         val sig = createTestSignature(primary = true)
-        TestPackageManagerShadow.archiveLongVersionCode = 600L
+        TestPackageManagerShadow.archiveLongVersionCode = TEST_NEXT_VC.toLong()
         TestPackageManagerShadow.archiveSignatures = arrayOf(sig)
         TestPackageManagerShadow.installedSignatures = arrayOf(sig)
         val controller = createTestController(context, forwardingClient(), scope)
@@ -299,7 +299,7 @@ class UpdateVerificationAndInstallTest {
         val client = forwardingClient()
 
         // 1. Happy path: strict shadow throws SecurityException if commit before fsync+close
-        val apkBytes = enqueueManifestAndApk(versionCode = 600, apkBytes = "strict-order-apk-bytes".toByteArray())
+        val apkBytes = enqueueManifestAndApk(versionCode = TEST_NEXT_VC, apkBytes = "strict-order-apk-bytes".toByteArray())
         val cOk = createTestController(context, client, scope)
         cOk.checkNow()
         awaitCondition { cOk.state.value is UpdateState.Available }
@@ -321,7 +321,7 @@ class UpdateVerificationAndInstallTest {
         TestPackageInstallerShadow.reset()
         updatesDir.listFiles().orEmpty().forEach { it.delete() }
         TestPackageInstallerShadow.throwOnWrite = IOException("disk full")
-        enqueueManifestAndApk(versionCode = 600)
+        enqueueManifestAndApk(versionCode = TEST_NEXT_VC)
         val cWriteFail = createTestController(context, client, scope)
         cWriteFail.checkNow()
         awaitCondition { cWriteFail.state.value is UpdateState.Available }
@@ -334,7 +334,7 @@ class UpdateVerificationAndInstallTest {
         TestPackageInstallerShadow.reset()
         updatesDir.listFiles().orEmpty().forEach { it.delete() }
         TestPackageInstallerShadow.throwOnCommit = IllegalStateException("commit failed")
-        enqueueManifestAndApk(versionCode = 600)
+        enqueueManifestAndApk(versionCode = TEST_NEXT_VC)
         val cCommitFail = createTestController(context, client, scope)
         cCommitFail.checkNow()
         awaitCondition { cCommitFail.state.value is UpdateState.Available }
@@ -372,7 +372,7 @@ class UpdateVerificationAndInstallTest {
         suspend fun prepareCommittedController(): Pair<DefaultUpdateController, Int> {
             TestPackageInstallerShadow.reset()
             updatesDir.listFiles().orEmpty().forEach { it.delete() }
-            enqueueManifestAndApk(versionCode = 600)
+            enqueueManifestAndApk(versionCode = TEST_NEXT_VC)
             val controller = createTestController(context, client, scope)
             controller.checkNow()
             awaitCondition { controller.state.value is UpdateState.Available }
@@ -469,7 +469,7 @@ class UpdateVerificationAndInstallTest {
     @Test
     fun probe_installCallbacks_duplicatePendingUserActionWhileInstalling_mustNotRegressToConfirmInstall() = runBlocking {
         val apkBytes = "apk-dup-pending-while-installing".encodeToByteArray()
-        val manifestJson = manifestJsonString(versionCode = 600, sha256 = sha256Hex(apkBytes), size = apkBytes.size.toLong())
+        val manifestJson = manifestJsonString(versionCode = TEST_NEXT_VC, sha256 = sha256Hex(apkBytes), size = apkBytes.size.toLong())
         val c = createTestController(context, forwardingClient(), scope)
 
         server.enqueue(MockResponse.Builder().code(200).body(manifestJson).build())
@@ -565,7 +565,7 @@ class UpdateVerificationAndInstallTest {
                     apkRequests.incrementAndGet()
                     MockResponse.Builder().code(200).body(Buffer().write(apkBytes)).build()
                 } else {
-                    jsonResponse(manifestJsonString(versionCode = 600, sha256 = sha, size = apkBytes.size.toLong()))
+                    jsonResponse(manifestJsonString(versionCode = TEST_NEXT_VC, sha256 = sha, size = apkBytes.size.toLong()))
                 }
         }
 
@@ -578,7 +578,7 @@ class UpdateVerificationAndInstallTest {
         awaitCondition { controller.state.value is UpdateState.NeedsInstallPermission }
 
         val firstNeedsPerm = controller.state.value
-        val cachedFile = File(updatesDir, "600.apk")
+        val cachedFile = File(updatesDir, "$TEST_NEXT_VC.apk")
         assertTrue(cachedFile.isFile)
         assertEquals(1, apkRequests.get())
 
@@ -607,7 +607,7 @@ class UpdateVerificationAndInstallTest {
         controller2.startUpdate()
         awaitCondition { controller2.state.value is UpdateState.NeedsInstallPermission }
 
-        val cachedFile2 = File(updatesDir, "600.apk")
+        val cachedFile2 = File(updatesDir, "$TEST_NEXT_VC.apk")
         val tampered = cachedFile2.readBytes()
         tampered[0] = (tampered[0].toInt() xor 0xFF).toByte()
         cachedFile2.writeBytes(tampered)
@@ -632,7 +632,7 @@ class UpdateVerificationAndInstallTest {
 
         // Case 1: dismiss() during staging write after onInstallPermissionResult()
         shadowOf(context.packageManager).setCanRequestPackageInstalls(false)
-        enqueueManifestAndApk(versionCode = 600, apkBytes = apkBytes)
+        enqueueManifestAndApk(versionCode = TEST_NEXT_VC, apkBytes = apkBytes)
         val c1 = createTestController(context, client, scope)
         c1.checkNow()
         awaitCondition { c1.state.value is UpdateState.Available }
@@ -678,7 +678,7 @@ class UpdateVerificationAndInstallTest {
             TestPackageInstallerShadow.reset()
             updatesDir.listFiles().orEmpty().forEach { it.delete() }
             shadowOf(context.packageManager).setCanRequestPackageInstalls(false)
-            enqueueManifestAndApk(versionCode = 600, apkBytes = apkBytes)
+            enqueueManifestAndApk(versionCode = TEST_NEXT_VC, apkBytes = apkBytes)
             val c2 = createTestController(context, client, scope)
             c2.checkNow()
             awaitCondition { c2.state.value is UpdateState.Available }
@@ -709,7 +709,7 @@ class UpdateVerificationAndInstallTest {
     @Test
     fun cancelDuringSessionWrite_abortsWithoutCommit_andAbandonsSession() = runBlocking {
         val apkBytes = "rb4-cancel-during-write-apk".toByteArray()
-        enqueueManifestAndApk(versionCode = 600, apkBytes = apkBytes)
+        enqueueManifestAndApk(versionCode = TEST_NEXT_VC, apkBytes = apkBytes)
 
         val enteredWrite = CountDownLatch(1)
         val releaseWrite = CountDownLatch(1)

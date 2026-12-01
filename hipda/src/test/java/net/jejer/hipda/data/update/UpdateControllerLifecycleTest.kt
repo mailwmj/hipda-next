@@ -103,8 +103,8 @@ class UpdateControllerLifecycleTest {
     fun autoCheck_throttles24hAcrossSequentialAndConcurrentCalls_andAdvancesAfter24hPlus1ms() = runBlocking {
         val fakeClock = AtomicLong(0L)
         val client = forwardingClient()
-        server.enqueue(jsonResponse(manifestJsonString(versionCode = 503)))
-        server.enqueue(jsonResponse(manifestJsonString(versionCode = 600)))
+        server.enqueue(jsonResponse(manifestJsonString(versionCode = TEST_CURRENT_VC)))
+        server.enqueue(jsonResponse(manifestJsonString(versionCode = TEST_NEXT_VC)))
 
         val controller = createTestController(context, client, scope, clockMs = fakeClock)
 
@@ -129,7 +129,7 @@ class UpdateControllerLifecycleTest {
         val fakeClock = AtomicLong(10_000_000L)
         val client = forwardingClient()
         server.enqueue(MockResponse.Builder().code(500).body("boom").build())
-        server.enqueue(jsonResponse(manifestJsonString(versionCode = 600)))
+        server.enqueue(jsonResponse(manifestJsonString(versionCode = TEST_NEXT_VC)))
 
         val controller = createTestController(context, client, scope, clockMs = fakeClock)
         controller.autoCheckOnLaunch()
@@ -161,7 +161,7 @@ class UpdateControllerLifecycleTest {
                     apkRequests.incrementAndGet()
                     MockResponse.Builder().code(200).body("apk").build()
                 } else {
-                    jsonResponse(manifestJsonString(versionCode = 600))
+                    jsonResponse(manifestJsonString(versionCode = TEST_NEXT_VC))
                 }
         }
         val controller = createTestController(context, forwardingClient(), scope)
@@ -190,9 +190,9 @@ class UpdateControllerLifecycleTest {
                 return if (n == 1) {
                     autoEntered.countDown()
                     releaseAuto.await(5, TimeUnit.SECONDS)
-                    jsonResponse(manifestJsonString(versionCode = 599))
+                    jsonResponse(manifestJsonString(versionCode = TEST_NEXT_VC))
                 } else {
-                    jsonResponse(manifestJsonString(versionCode = 600))
+                    jsonResponse(manifestJsonString(versionCode = TEST_NEXT_VC_2))
                 }
             }
         }
@@ -203,11 +203,11 @@ class UpdateControllerLifecycleTest {
 
         controller.checkNow()
         awaitCondition { controller.state.value is UpdateState.Available }
-        assertEquals(600, (controller.state.value as UpdateState.Available).manifest.versionCode)
+        assertEquals(TEST_NEXT_VC_2, (controller.state.value as UpdateState.Available).manifest.versionCode)
 
         releaseAuto.countDown()
         delay(80L)
-        assertEquals(600, (controller.state.value as UpdateState.Available).manifest.versionCode)
+        assertEquals(TEST_NEXT_VC_2, (controller.state.value as UpdateState.Available).manifest.versionCode)
 
         val autoEntered2 = CountDownLatch(1)
         val releaseAuto2 = CountDownLatch(1)
@@ -218,7 +218,7 @@ class UpdateControllerLifecycleTest {
                 return if (n == 1) {
                     autoEntered2.countDown()
                     releaseAuto2.await(5, TimeUnit.SECONDS)
-                    jsonResponse(manifestJsonString(versionCode = 601))
+                    jsonResponse(manifestJsonString(versionCode = TEST_NEXT_VC_3))
                 } else {
                     MockResponse.Builder().code(500).body("err").build()
                 }
@@ -262,7 +262,7 @@ class UpdateControllerLifecycleTest {
                     releaseAuto.await(5, TimeUnit.SECONDS)
                     MockResponse.Builder().code(504).body("timeout").build()
                 } else {
-                    jsonResponse(manifestJsonString(versionCode = 600, sha256 = sha, size = apkBytes.size.toLong()))
+                    jsonResponse(manifestJsonString(versionCode = TEST_NEXT_VC, sha256 = sha, size = apkBytes.size.toLong()))
                 }
             }
         }
@@ -313,7 +313,7 @@ class UpdateControllerLifecycleTest {
                     manifestCount.incrementAndGet()
                     manifestGate.countDown()
                     releaseManifest.await(5, TimeUnit.SECONDS)
-                    jsonResponse(manifestJsonString(versionCode = 600, sha256 = sha, size = apkBytes.size.toLong()))
+                    jsonResponse(manifestJsonString(versionCode = TEST_NEXT_VC, sha256 = sha, size = apkBytes.size.toLong()))
                 }
         }
 
@@ -344,7 +344,7 @@ class UpdateControllerLifecycleTest {
         val client = forwardingClient()
         val controller = createTestController(context, client, scope, clockMs = fakeClock)
 
-        server.enqueue(jsonResponse(manifestJsonString(versionCode = 600)))
+        server.enqueue(jsonResponse(manifestJsonString(versionCode = TEST_NEXT_VC)))
         controller.autoCheckOnLaunch()
         awaitCondition { controller.state.value is UpdateState.Available }
 
@@ -352,24 +352,24 @@ class UpdateControllerLifecycleTest {
         assertEquals(UpdateState.Idle, controller.state.value)
 
         fakeClock.addAndGet(DefaultUpdateController.AUTO_CHECK_INTERVAL_MS + 1L)
-        server.enqueue(jsonResponse(manifestJsonString(versionCode = 600)))
+        server.enqueue(jsonResponse(manifestJsonString(versionCode = TEST_NEXT_VC)))
         controller.autoCheckOnLaunch()
         awaitCondition { server.requestCount == 2 }
         delay(60L)
         assertEquals(UpdateState.Idle, controller.state.value)
 
-        server.enqueue(jsonResponse(manifestJsonString(versionCode = 600)))
+        server.enqueue(jsonResponse(manifestJsonString(versionCode = TEST_NEXT_VC)))
         controller.checkNow()
         awaitCondition { controller.state.value is UpdateState.Available }
-        assertEquals(600, (controller.state.value as UpdateState.Available).manifest.versionCode)
+        assertEquals(TEST_NEXT_VC, (controller.state.value as UpdateState.Available).manifest.versionCode)
         controller.dismiss()
         assertEquals(UpdateState.Idle, controller.state.value)
 
         fakeClock.addAndGet(DefaultUpdateController.AUTO_CHECK_INTERVAL_MS + 1L)
-        server.enqueue(jsonResponse(manifestJsonString(versionCode = 601)))
+        server.enqueue(jsonResponse(manifestJsonString(versionCode = TEST_NEXT_VC_2)))
         controller.autoCheckOnLaunch()
         awaitCondition { controller.state.value is UpdateState.Available }
-        assertEquals(601, (controller.state.value as UpdateState.Available).manifest.versionCode)
+        assertEquals(TEST_NEXT_VC_2, (controller.state.value as UpdateState.Available).manifest.versionCode)
     }
 
     // -------------------------------------------------------------------------
@@ -384,7 +384,7 @@ class UpdateControllerLifecycleTest {
 
         // 1. SHA-256 mismatch
         val wrongSha = "0".repeat(64)
-        server.enqueue(jsonResponse(manifestJsonString(versionCode = 600, sha256 = wrongSha, size = realBytes.size.toLong())))
+        server.enqueue(jsonResponse(manifestJsonString(versionCode = TEST_NEXT_VC, sha256 = wrongSha, size = realBytes.size.toLong())))
         server.enqueue(MockResponse.Builder().code(200).body(Buffer().write(realBytes)).build())
         val c1 = createTestController(context, client, scope)
         c1.checkNow()
@@ -396,7 +396,7 @@ class UpdateControllerLifecycleTest {
 
         // 2. Fewer bytes than manifest.size
         val shortBytes = ByteArray(512) { 7 }
-        server.enqueue(jsonResponse(manifestJsonString(versionCode = 600, sha256 = realSha, size = realBytes.size.toLong())))
+        server.enqueue(jsonResponse(manifestJsonString(versionCode = TEST_NEXT_VC, sha256 = realSha, size = realBytes.size.toLong())))
         server.enqueue(MockResponse.Builder().code(200).body(Buffer().write(shortBytes)).build())
         val c2 = createTestController(context, client, scope)
         c2.checkNow()
@@ -426,7 +426,7 @@ class UpdateControllerLifecycleTest {
             }
             .build()
             .also { clients += it }
-        server.enqueue(jsonResponse(manifestJsonString(versionCode = 600, sha256 = realSha, size = realBytes.size.toLong())))
+        server.enqueue(jsonResponse(manifestJsonString(versionCode = TEST_NEXT_VC, sha256 = realSha, size = realBytes.size.toLong())))
         server.enqueue(MockResponse.Builder().code(200).chunkedBody(Buffer().write(oversized), 4096).build())
         val c3 = createTestController(context, countingClient, scope)
         c3.checkNow()
@@ -447,7 +447,7 @@ class UpdateControllerLifecycleTest {
         val client = forwardingClient()
         val expected = ByteArray(16 * 1024) { 3 }
         val sha = sha256Hex(expected)
-        server.enqueue(jsonResponse(manifestJsonString(versionCode = 600, sha256 = sha, size = expected.size.toLong())))
+        server.enqueue(jsonResponse(manifestJsonString(versionCode = TEST_NEXT_VC, sha256 = sha, size = expected.size.toLong())))
         server.enqueue(
             MockResponse.Builder()
                 .code(200)
@@ -474,7 +474,7 @@ class UpdateControllerLifecycleTest {
         val bodyBytes = ByteArray(totalSize.toInt()) { (it % 251).toByte() }
         val sha = sha256Hex(bodyBytes)
 
-        server.enqueue(jsonResponse(manifestJsonString(versionCode = 600, sha256 = sha, size = totalSize)))
+        server.enqueue(jsonResponse(manifestJsonString(versionCode = TEST_NEXT_VC, sha256 = sha, size = totalSize)))
         server.enqueue(
             MockResponse.Builder()
                 .code(200)
@@ -500,9 +500,9 @@ class UpdateControllerLifecycleTest {
 
     @Test
     fun startUpdate_reusesValidCachedApkWithoutRedownloading() = runBlocking {
-        val apkBytes = "cached-valid-apk-600".toByteArray()
+        val apkBytes = "cached-valid-apk-$TEST_NEXT_VC".toByteArray()
         val sha = sha256Hex(apkBytes)
-        File(updatesDir, "600.apk").writeBytes(apkBytes)
+        File(updatesDir, "$TEST_NEXT_VC.apk").writeBytes(apkBytes)
 
         val apkRequests = AtomicInteger(0)
         server.dispatcher = object : Dispatcher() {
@@ -511,7 +511,7 @@ class UpdateControllerLifecycleTest {
                     apkRequests.incrementAndGet()
                     MockResponse.Builder().code(200).body(Buffer().write(apkBytes)).build()
                 } else {
-                    jsonResponse(manifestJsonString(versionCode = 600, sha256 = sha, size = apkBytes.size.toLong()))
+                    jsonResponse(manifestJsonString(versionCode = TEST_NEXT_VC, sha256 = sha, size = apkBytes.size.toLong()))
                 }
         }
         val controller = createTestController(context, forwardingClient(), scope)
@@ -532,7 +532,7 @@ class UpdateControllerLifecycleTest {
     @Test
     fun probe_download_http206PartialContent_partialBody_mustFailAsDownloadError() = runBlocking {
         val fullBytes = "full-apk-bytes-for-206-probe".encodeToByteArray()
-        val manifest = manifestJsonString(versionCode = 600, sha256 = sha256Hex(fullBytes), size = fullBytes.size.toLong())
+        val manifest = manifestJsonString(versionCode = TEST_NEXT_VC, sha256 = sha256Hex(fullBytes), size = fullBytes.size.toLong())
 
         shadowOf(context.packageManager).setCanRequestPackageInstalls(false)
         // 服务器未收到 Range 却返回 206 部分字节 -> HTTP 协议错误应为 Download，而非 Verification
@@ -556,7 +556,7 @@ class UpdateControllerLifecycleTest {
     @Test
     fun probe_download_http206PartialContent_matchingLength_mustBeRejected() = runBlocking {
         val fullBytes = "full-apk-bytes-for-206-probe".encodeToByteArray()
-        val manifest = manifestJsonString(versionCode = 600, sha256 = sha256Hex(fullBytes), size = fullBytes.size.toLong())
+        val manifest = manifestJsonString(versionCode = TEST_NEXT_VC, sha256 = sha256Hex(fullBytes), size = fullBytes.size.toLong())
 
         shadowOf(context.packageManager).setCanRequestPackageInstalls(false)
         // 服务器返回 206（无 Range 请求）且恰好返回相等长度 -> 不应将 206 当作 200 OK 放行
@@ -587,7 +587,7 @@ class UpdateControllerLifecycleTest {
     @Test
     fun stateCallback_syncOnInstallPermissionResultFromNeedsInstallPermission_succeeds() = runBlocking {
         val apkBytes = "rb2-needs-perm-apk".toByteArray()
-        val manifest = manifestJsonString(versionCode = 600, sha256 = sha256Hex(apkBytes), size = apkBytes.size.toLong())
+        val manifest = manifestJsonString(versionCode = TEST_NEXT_VC, sha256 = sha256Hex(apkBytes), size = apkBytes.size.toLong())
         shadowOf(context.packageManager).setCanRequestPackageInstalls(false)
         server.enqueue(jsonResponse(manifest))
         server.enqueue(MockResponse.Builder().code(200).body(Buffer().write(apkBytes)).build())
@@ -617,7 +617,7 @@ class UpdateControllerLifecycleTest {
     @Test
     fun stateCallback_syncStartUpdateFromFailed_succeeds() = runBlocking {
         val apkBytes = "rb2-failed-retry-apk".toByteArray()
-        val manifest = manifestJsonString(versionCode = 600, sha256 = sha256Hex(apkBytes), size = apkBytes.size.toLong())
+        val manifest = manifestJsonString(versionCode = TEST_NEXT_VC, sha256 = sha256Hex(apkBytes), size = apkBytes.size.toLong())
         server.enqueue(jsonResponse(manifest))
         server.enqueue(MockResponse.Builder().code(500).body("transient").build())
         server.enqueue(MockResponse.Builder().code(200).body(Buffer().write(apkBytes)).build())
@@ -647,7 +647,7 @@ class UpdateControllerLifecycleTest {
     fun stateCallback_syncCheckNowFromUpToDateAndFailedCheck_succeeds() = runBlocking {
         server.enqueue(jsonResponse(manifestJsonString(versionCode = TEST_CURRENT_VC)))
         server.enqueue(MockResponse.Builder().code(500).body("err").build())
-        server.enqueue(jsonResponse(manifestJsonString(versionCode = 600)))
+        server.enqueue(jsonResponse(manifestJsonString(versionCode = TEST_NEXT_VC)))
 
         val controller = createTestController(context, forwardingClient(), scope)
         val triggeredUpToDate = AtomicBoolean(false)
@@ -666,7 +666,7 @@ class UpdateControllerLifecycleTest {
             awaitCondition { controller.state.value is UpdateState.Available }
             assertTrue(triggeredUpToDate.get())
             assertTrue(triggeredFailed.get())
-            assertEquals(600, (controller.state.value as UpdateState.Available).manifest.versionCode)
+            assertEquals(TEST_NEXT_VC, (controller.state.value as UpdateState.Available).manifest.versionCode)
             assertEquals(3, server.requestCount)
         } finally {
             collector.cancel()
@@ -680,7 +680,7 @@ class UpdateControllerLifecycleTest {
     @Test
     fun cancelThenImmediateRestartSameVersion_oldCleanupDoesNotDeleteNewPartFile() = runBlocking {
         val apkBytes = ByteArray(16 * 1024) { (it % 199).toByte() }
-        val manifest = manifestJsonString(versionCode = 600, sha256 = sha256Hex(apkBytes), size = apkBytes.size.toLong())
+        val manifest = manifestJsonString(versionCode = TEST_NEXT_VC, sha256 = sha256Hex(apkBytes), size = apkBytes.size.toLong())
         val firstDownloadWroteChunk = CountDownLatch(1)
         val allowFirstCleanup = CountDownLatch(1)
         val secondDownloadWroteChunk = CountDownLatch(1)
@@ -732,7 +732,7 @@ class UpdateControllerLifecycleTest {
         controller.startUpdate()
         assertTrue(firstDownloadWroteChunk.await(5, TimeUnit.SECONDS))
 
-        // Cancel #1 while its IO thread is still unwinding, immediately restart same version 600
+        // Cancel #1 while its IO thread is still unwinding, immediately restart same next version
         controller.cancel()
         assertEquals(UpdateState.Idle, controller.state.value)
         controller.checkNow()
@@ -753,7 +753,7 @@ class UpdateControllerLifecycleTest {
 
         val session = TestPackageInstallerShadow.openedSessions.single()
         assertEquals(apkBytes.toList(), session.writtenBytes().toList())
-        assertTrue(File(updatesDir, "600.apk").isFile)
+        assertTrue(File(updatesDir, "$TEST_NEXT_VC.apk").isFile)
         assertTrue(updatesDir.listFiles().orEmpty().none { it.name.endsWith(".part") })
     }
 
@@ -763,10 +763,10 @@ class UpdateControllerLifecycleTest {
 
     @Test
     fun startupCleanup_deletesStaleApksAndAllParts_keepsNewerApk_andAbandonsOrphanSessions() = runBlocking {
-        File(updatesDir, "500.apk").writeBytes("old".toByteArray())
-        File(updatesDir, "503.apk").writeBytes("current".toByteArray())
-        File(updatesDir, "601.apk").writeBytes("newer".toByteArray())
-        File(updatesDir, "601-1.apk.part").writeBytes("partial".toByteArray())
+        File(updatesDir, "$TEST_OLDER_VC.apk").writeBytes("old".toByteArray())
+        File(updatesDir, "$TEST_CURRENT_VC.apk").writeBytes("current".toByteArray())
+        File(updatesDir, "$TEST_NEXT_VC.apk").writeBytes("newer".toByteArray())
+        File(updatesDir, "$TEST_NEXT_VC-1.apk.part").writeBytes("partial".toByteArray())
 
         val pi = context.packageManager.packageInstaller
         val sid1 = pi.createSession(PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL))
@@ -780,11 +780,11 @@ class UpdateControllerLifecycleTest {
 
         awaitCondition {
             val files = updatesDir.listFiles().orEmpty().map { it.name }.sorted()
-            files == listOf("601.apk") && TestPackageInstallerShadow.abandonedSessionIds.containsAll(listOf(sid1, sid2))
+            files == listOf("$TEST_NEXT_VC.apk") && TestPackageInstallerShadow.abandonedSessionIds.containsAll(listOf(sid1, sid2))
         }
 
         val remaining = updatesDir.listFiles().orEmpty().map { it.name }.sorted()
-        assertEquals(listOf("601.apk"), remaining)
+        assertEquals(listOf("$TEST_NEXT_VC.apk"), remaining)
         assertTrue(TestPackageInstallerShadow.abandonedSessionIds.containsAll(listOf(sid1, sid2)))
         assertTrue(pi.mySessions.isEmpty())
     }

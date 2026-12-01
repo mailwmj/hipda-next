@@ -41,7 +41,10 @@ import org.robolectric.util.ReflectionHelpers
 
 internal const val TEST_PACKAGE_NAME: String = "net.jejer.hipda.next"
 internal val TEST_CURRENT_VC: Int = BuildConfig.VERSION_CODE
-internal val TEST_NEXT_VC: Int = BuildConfig.VERSION_CODE + 97
+internal val TEST_OLDER_VC: Int = TEST_CURRENT_VC - 1
+internal val TEST_NEXT_VC: Int = TEST_CURRENT_VC + 1
+internal val TEST_NEXT_VC_2: Int = TEST_CURRENT_VC + 2
+internal val TEST_NEXT_VC_3: Int = TEST_CURRENT_VC + 3
 internal const val TEST_APK_URL: String = "https://github.com/mailwmj/hipda-next/releases/download/v0.6.0/hipda-next-v0.6.0.apk"
 
 internal fun sha256Hex(bytes: ByteArray): String =
@@ -51,7 +54,7 @@ internal fun updatesDirFor(context: Context): File =
     File(context.cacheDir, DefaultUpdateController.UPDATES_DIR_NAME)
 
 internal fun manifestJsonString(
-    versionCode: Int = 600,
+    versionCode: Int = TEST_NEXT_VC,
     versionName: String = "0.6.0",
     apkUrl: String = TEST_APK_URL,
     sha256: String = sha256Hex("fake-apk-bytes".toByteArray()),
@@ -142,7 +145,7 @@ internal fun createTestSigningInfo(vararg signatures: Signature): SigningInfo =
 
 internal fun createTestPackageInfo(
     packageName: String = TEST_PACKAGE_NAME,
-    longVersionCode: Long = 600L,
+    longVersionCode: Long = TEST_NEXT_VC.toLong(),
     signingInfo: SigningInfo? = null,
     legacySignatures: Array<Signature>? = null,
 ): PackageInfo = PackageInfo().apply {
@@ -220,7 +223,7 @@ class TestPackageManagerShadow : ShadowApplicationPackageManager() {
 
     companion object {
         @Volatile var archivePackageName: String = TEST_PACKAGE_NAME
-        @Volatile var archiveLongVersionCode: Long = 600L
+        @Volatile var archiveLongVersionCode: Long = TEST_NEXT_VC.toLong()
         @Volatile var archiveSignatures: Array<Signature> = arrayOf(createTestSignature(primary = true))
         @Volatile var installedSignatures: Array<Signature> = arrayOf(createTestSignature(primary = true))
         @Volatile var forceNullSigningInfoWithLegacyFilled: Boolean = false
@@ -234,7 +237,7 @@ class TestPackageManagerShadow : ShadowApplicationPackageManager() {
 
         fun reset() {
             archivePackageName = TEST_PACKAGE_NAME
-            archiveLongVersionCode = 600L
+            archiveLongVersionCode = TEST_NEXT_VC.toLong()
             archiveSignatures = arrayOf(createTestSignature(primary = true))
             installedSignatures = arrayOf(createTestSignature(primary = true))
             forceNullSigningInfoWithLegacyFilled = false
@@ -256,7 +259,7 @@ class TestPackageManagerShadow : ShadowApplicationPackageManager() {
         ): PackageInfo? {
             if (packageName != TEST_PACKAGE_NAME) return fallback()
             installedFlagsSeen += flags
-            return buildPackageInfo(packageName, 503L, installedSignatures, flags, isArchive = false)
+            return buildPackageInfo(packageName, TEST_CURRENT_VC.toLong(), installedSignatures, flags, isArchive = false)
         }
 
         @Suppress("DEPRECATION")
