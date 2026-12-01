@@ -233,13 +233,13 @@ class UpdateNetworkAndClientTest {
         val client = forwardingClient()
         server.enqueue(redirectResponse("/asset/update.json?origin=https://foo@bar.com"))
         server.enqueue(redirectResponse("/asset/final.json?proto=https://"))
-        server.enqueue(jsonResponse(manifestJsonString(versionCode = 600)))
+        server.enqueue(jsonResponse(manifestJsonString(versionCode = TEST_NEXT_VC)))
         val controller = createTestController(context, client, scope)
 
         controller.checkNow()
         awaitCondition { controller.state.value is UpdateState.Available }
 
-        assertEquals(600, (controller.state.value as UpdateState.Available).manifest.versionCode)
+        assertEquals(TEST_NEXT_VC, (controller.state.value as UpdateState.Available).manifest.versionCode)
         assertEquals(3, server.requestCount)
     }
 
@@ -278,7 +278,7 @@ class UpdateNetworkAndClientTest {
         val sha = sha256Hex(apkBytes)
         val origins = CopyOnWriteArrayList<String>()
         val client = forwardingClient(origins)
-        TestPackageManagerShadow.archiveLongVersionCode = 600L
+        TestPackageManagerShadow.archiveLongVersionCode = TEST_NEXT_VC.toLong()
 
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
@@ -289,7 +289,7 @@ class UpdateNetworkAndClientTest {
                     "github.com" to "/mailwmj/hipda-next/releases/download/v0.6.0/update.json" ->
                         redirectResponse("https://release-assets.githubusercontent.com/assets/update.json")
                     "release-assets.githubusercontent.com" to "/assets/update.json" ->
-                        jsonResponse(manifestJsonString(versionCode = 600, sha256 = sha, size = apkBytes.size.toLong()))
+                        jsonResponse(manifestJsonString(versionCode = TEST_NEXT_VC, sha256 = sha, size = apkBytes.size.toLong()))
                     "github.com" to "/mailwmj/hipda-next/releases/download/v0.6.0/hipda-next-v0.6.0.apk" ->
                         redirectResponse("https://objects.githubusercontent.com/redirect-hop/hipda-next-v0.6.0.apk")
                     "objects.githubusercontent.com" to "/redirect-hop/hipda-next-v0.6.0.apk" ->
@@ -321,13 +321,13 @@ class UpdateNetworkAndClientTest {
     @Test
     fun manifestParsing_acceptsUnknownFields() = runBlocking {
         val client = forwardingClient()
-        server.enqueue(jsonResponse(manifestJsonString(versionCode = 600, extraFieldJson = "\"futureFlag\":true,\"channel\":\"stable\"")))
+        server.enqueue(jsonResponse(manifestJsonString(versionCode = TEST_NEXT_VC, extraFieldJson = "\"futureFlag\":true,\"channel\":\"stable\"")))
         val controller = createTestController(context, client, scope)
 
         controller.checkNow()
         awaitCondition { controller.state.value is UpdateState.Available }
         val available = controller.state.value as UpdateState.Available
-        assertEquals(600, available.manifest.versionCode)
+        assertEquals(TEST_NEXT_VC, available.manifest.versionCode)
     }
 
     @Test
@@ -382,22 +382,27 @@ class UpdateNetworkAndClientTest {
     fun manifestParsing_higherMinSdkOrNonNewerVersion_isUpToDateOnManualAndIdleOnAuto() = runBlocking {
         val client = forwardingClient()
         // 1. minSdk=35 > Build.VERSION.SDK_INT (34)
-        server.enqueue(jsonResponse(manifestJsonString(versionCode = 600, minSdk = 35)))
+        server.enqueue(jsonResponse(manifestJsonString(versionCode = TEST_NEXT_VC, minSdk = 35)))
         val manualMinSdkController = createTestController(context, client, scope)
         manualMinSdkController.checkNow()
         awaitCondition { manualMinSdkController.state.value == UpdateState.UpToDate }
 
-        server.enqueue(jsonResponse(manifestJsonString(versionCode = 600, minSdk = 35)))
+        server.enqueue(jsonResponse(manifestJsonString(versionCode = TEST_NEXT_VC, minSdk = 35)))
         val autoMinSdkController = createTestController(context, client, scope)
         autoMinSdkController.autoCheckOnLaunch()
         awaitCondition { server.requestCount == 2 }
         delay(50L)
         assertEquals(UpdateState.Idle, autoMinSdkController.state.value)
 
-        // 2. versionCode <= BuildConfig.VERSION_CODE
+        // 2. versionCode <= BuildConfig.VERSION_CODE (same & older)
         server.enqueue(jsonResponse(manifestJsonString(versionCode = TEST_CURRENT_VC, minSdk = 26)))
         val sameVersionController = createTestController(context, client, scope)
         sameVersionController.checkNow()
         awaitCondition { sameVersionController.state.value == UpdateState.UpToDate }
+
+        server.enqueue(jsonResponse(manifestJsonString(versionCode = TEST_OLDER_VC, minSdk = 26)))
+        val olderVersionController = createTestController(context, client, scope)
+        olderVersionController.checkNow()
+        awaitCondition { olderVersionController.state.value == UpdateState.UpToDate }
     }
 }
