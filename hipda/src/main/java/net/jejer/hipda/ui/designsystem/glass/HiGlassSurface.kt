@@ -107,7 +107,7 @@ object HiGlassTokens {
     // 降级态（无模糊）
     const val DegradedSurfaceAlpha: Float = 0.94f
 
-    // 描边：激活态高光强度默认 0f（不画描边高光）；降级态始终保留 0.5dp outlineVariant 细线不受此影响
+    // 描边：激活态高光强度默认 0f（不画描边高光）；悬浮玻璃降级态保留 0.5dp outlineVariant 细线不受此影响（贴边玻璃降级态不画描边）
     val BorderWidth: Dp = 0.75.dp
     val DegradedBorderWidth: Dp = 0.5.dp
     const val LightBorderHighlightTopLeftAlpha: Float = 0.85f
