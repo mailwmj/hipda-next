@@ -70,7 +70,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -192,7 +192,8 @@ class U26ThreadListLayoutTest {
 
         // 2) DataStore 持久化与重建恢复 + 脏枚举回退
         val file = File(tempFolder.newFolder(), "u26_settings.preferences_pb")
-        val scope1 = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val job1 = SupervisorJob()
+        val scope1 = CoroutineScope(job1 + Dispatchers.IO)
         try {
             val ds1 = PreferenceDataStoreFactory.create(
                 corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
@@ -210,10 +211,11 @@ class U26ThreadListLayoutTest {
             assertEquals(ThreadListLayout.AVATAR, updated.threadListLayout)
             assertEquals(false, updated.threadListZebra)
         } finally {
-            scope1.cancel()
+            job1.cancelAndJoin()
         }
 
-        val scope2 = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val job2 = SupervisorJob()
+        val scope2 = CoroutineScope(job2 + Dispatchers.IO)
         try {
             val ds2 = PreferenceDataStoreFactory.create(
                 corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
@@ -229,7 +231,7 @@ class U26ThreadListLayoutTest {
             ds2.edit { prefs -> prefs[stringPreferencesKey("thread_list_layout")] = "UNKNOWN_LAYOUT" }
             assertEquals(ThreadListLayout.STANDARD, repo2.settings.first().threadListLayout)
         } finally {
-            scope2.cancel()
+            job2.cancelAndJoin()
         }
 
         // 3) 设置页 UI 交互：位置（主题色之后、字号之前）、切换持久化、深色+纯黑隐藏开关但不改保存值、切回浅色恢复
