@@ -22,17 +22,22 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.collectLatest
 import net.jejer.hipda.R
 import net.jejer.hipda.feature.common.*
 import net.jejer.hipda.feature.compose.ComposeSendCapsuleButton
 import net.jejer.hipda.feature.mine.*
+import net.jejer.hipda.ui.designsystem.HiCappedFontScale
 import net.jejer.hipda.ui.designsystem.HiFilledTextField
 import net.jejer.hipda.ui.designsystem.HiShapeTokens
 import net.jejer.hipda.ui.designsystem.hiTopSafeBar
@@ -77,6 +82,11 @@ fun SearchPane(
 private val SEARCH_WIDE_BREAKPOINT: Dp = 840.dp
 private val SEARCH_MAX_BODY_WIDTH: Dp = 680.dp
 private val SEARCH_CAPSULE_VISUAL_HEIGHT: Dp = 34.dp
+private val SEARCH_INPUT_VISUAL_HEIGHT: Dp = 42.dp
+private val SEARCH_INPUT_TOUCH_HEIGHT: Dp = 48.dp
+private val SEARCH_INPUT_STYLE = TextStyle(fontFamily = FontFamily.Default, fontWeight = FontWeight.Normal, fontSize = 15.sp, lineHeight = 20.sp)
+private val SEARCH_TOP_CHIP_MIN_HEIGHT: Dp = 32.dp
+private val SEARCH_TOP_CHIP_BORDER_WIDTH: Dp = 1.dp
 private val SEARCH_ROW_END_FADE_WIDTH: Dp = 32.dp
 
 @Composable
@@ -104,15 +114,13 @@ internal fun SearchScreenContent(
                 Column(bodyWidthModifier) {
                     Row(Modifier.fillMaxWidth().padding(start = if (showBack && onBack != null) 4.dp else 16.dp, end = 16.dp, top = 8.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         if (showBack && onBack != null) MineIconButton(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.common_action_back), onBack, cs.onSurface, 24.dp)
-                        TextField(
-                            value = uiState.query, onValueChange = { vm?.onQueryChange(it) }, singleLine = true,
-                            placeholder = { Text(stringResource(R.string.common_search_hint), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            leadingIcon = { Icon(Icons.Rounded.Search, null, tint = cs.onSurfaceVariant, modifier = Modifier.size(20.dp)) },
-                            trailingIcon = if (uiState.query.isNotEmpty()) { { MineIconButton(Icons.Rounded.Close, clearDesc, { vm?.clearQuery() }) } } else null,
-                            shape = HiShapeTokens.Full,
-                            colors = TextFieldDefaults.colors(focusedContainerColor = cs.surfaceContainerHigh, unfocusedContainerColor = cs.surfaceContainerHigh, focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, disabledIndicatorColor = Color.Transparent),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { vm?.submitSearch() }),
-                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
+                        SearchCompactInput(
+                            query = uiState.query,
+                            onQueryChange = { vm?.onQueryChange(it) },
+                            onClear = { vm?.clearQuery() },
+                            onSubmit = { vm?.submitSearch() },
+                            clearDesc = clearDesc,
+                            modifier = Modifier.weight(1f),
                         )
                     }
                     SearchFilterCapsulesAndPanel(uiState, clearDesc, vm)
@@ -188,6 +196,74 @@ private fun SearchFilterCapsule(label: String, selected: Boolean, onClick: () ->
     }
 }
 
+@Composable
+private fun SearchCompactInput(
+    query: String, onQueryChange: (String) -> Unit, onClear: () -> Unit,
+    onSubmit: () -> Unit, clearDesc: String, modifier: Modifier = Modifier,
+) {
+    val cs = MaterialTheme.colorScheme
+    val searchHint = stringResource(R.string.common_search_hint)
+    val inputStyle = remember(cs.onSurface) { SEARCH_INPUT_STYLE.copy(color = cs.onSurface) }
+    HiCappedFontScale {
+        BasicTextField(
+            value = query, onValueChange = onQueryChange, singleLine = true,
+            textStyle = inputStyle, cursorBrush = SolidColor(cs.primary),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
+            modifier = modifier.defaultMinSize(minHeight = SEARCH_INPUT_TOUCH_HEIGHT),
+            decorationBox = { innerTextField ->
+                Box(Modifier.fillMaxWidth().heightIn(min = SEARCH_INPUT_TOUCH_HEIGHT), contentAlignment = Alignment.CenterStart) {
+                    Box(Modifier.fillMaxWidth().height(SEARCH_INPUT_VISUAL_HEIGHT).clip(HiShapeTokens.Full).background(cs.surfaceContainerHigh))
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = if (query.isNotEmpty()) 0.dp else 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Rounded.Search, null, tint = cs.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                            if (query.isEmpty()) {
+                                Text(searchHint, style = SEARCH_INPUT_STYLE, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            innerTextField()
+                        }
+                        if (query.isNotEmpty()) MineIconButton(Icons.Rounded.Close, clearDesc, onClear)
+                    }
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun SearchTopChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    val bgColor by animateColorAsState(if (selected) cs.secondaryContainer else cs.secondaryContainer.copy(alpha = 0f), HiMotion.effectsFast(), label = "SearchTopChipBg")
+    val borderColor by animateColorAsState(if (selected) cs.outlineVariant.copy(alpha = 0f) else cs.outlineVariant, HiMotion.effectsFast(), label = "SearchTopChipBorder")
+    val fgColor by animateColorAsState(if (selected) cs.onSecondaryContainer else cs.onSurfaceVariant, HiMotion.effectsFast(), label = "SearchTopChipFg")
+    Box(
+        modifier = Modifier
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .hiPressScale(interaction)
+            .selectable(selected = selected, interactionSource = interaction, indication = null, role = Role.Checkbox, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .heightIn(min = SEARCH_TOP_CHIP_MIN_HEIGHT)
+                .clip(HiShapeTokens.Small)
+                .background(bgColor)
+                .then(if (borderColor.alpha > 0f) Modifier.border(SEARCH_TOP_CHIP_BORDER_WIDTH, borderColor, HiShapeTokens.Small) else Modifier)
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            HiCappedFontScale {
+                Text(label, style = MaterialTheme.typography.labelLarge, color = fgColor, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
 private fun Modifier.horizontalEndFade(fadeWidth: Dp = SEARCH_ROW_END_FADE_WIDTH, canScrollForward: () -> Boolean): Modifier =
     graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen).drawWithContent {
         drawContent()
@@ -218,9 +294,9 @@ private fun SearchFilterCapsulesAndPanel(uiState: SearchUiState, clearDesc: Stri
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        item("f") { SearchFilterCapsule(uiState.selectedForumId?.let { "$forumBase · ${ForumMetadataRegistry.resolve(it).fullName}" } ?: forumBase, uiState.selectedForumId != null || uiState.expandedFilterSection == SearchFilterSection.Forum) { vm?.toggleFilterSection(SearchFilterSection.Forum) } }
-        item("s") { SearchFilterCapsule(stringResource(if (uiState.fullText) R.string.search_filter_fulltext else R.string.search_filter_title), uiState.fullText || uiState.expandedFilterSection == SearchFilterSection.Scope) { vm?.toggleFilterSection(SearchFilterSection.Scope) } }
-        item("a") { SearchFilterCapsule(uiState.author.trim().takeIf(String::isNotEmpty)?.let { "$authorBase · $it" } ?: authorBase, uiState.author.isNotBlank() || uiState.expandedFilterSection == SearchFilterSection.Author) { vm?.toggleFilterSection(SearchFilterSection.Author) } }
+        item("f") { SearchTopChip(uiState.selectedForumId?.let { "$forumBase · ${ForumMetadataRegistry.resolve(it).fullName}" } ?: forumBase, uiState.selectedForumId != null || uiState.expandedFilterSection == SearchFilterSection.Forum) { vm?.toggleFilterSection(SearchFilterSection.Forum) } }
+        item("s") { SearchTopChip(stringResource(if (uiState.fullText) R.string.search_filter_fulltext else R.string.search_filter_title), uiState.fullText || uiState.expandedFilterSection == SearchFilterSection.Scope) { vm?.toggleFilterSection(SearchFilterSection.Scope) } }
+        item("a") { SearchTopChip(uiState.author.trim().takeIf(String::isNotEmpty)?.let { "$authorBase · $it" } ?: authorBase, uiState.author.isNotBlank() || uiState.expandedFilterSection == SearchFilterSection.Author) { vm?.toggleFilterSection(SearchFilterSection.Author) } }
     }
     var displayed by remember { mutableStateOf(uiState.expandedFilterSection ?: SearchFilterSection.Forum) }
     uiState.expandedFilterSection?.let { displayed = it }
