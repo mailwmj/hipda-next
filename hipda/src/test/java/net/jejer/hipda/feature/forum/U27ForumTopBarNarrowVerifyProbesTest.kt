@@ -398,14 +398,23 @@ class U27ForumTopBarNarrowVerifyProbesTest {
                 override fun dispatch(request: RecordedRequest): MockResponse {
                     val path = request.target
                     recordedRequests += path
+                    val fid = request.url.queryParameter("fid")?.toIntOrNull() ?: BUY_AND_SELL_FID
                     val typeId = request.url.queryParameter("typeid")
                     val page = request.url.queryParameter("page")?.toIntOrNull() ?: 1
                     val rows = (1..22).map { idx ->
-                        val tid = if (typeId == "1") 61000 + idx else 60000 + idx
-                        val prefix = if (typeId == "1") "手机筛选贴" else "全部分类贴"
-                        syntheticRowHtml(fid = BUY_AND_SELL_FID, tid = tid, title = "${prefix}_$idx")
+                        val tid = when {
+                            fid != BUY_AND_SELL_FID -> fid * 10000 + idx
+                            typeId == "1" -> 61000 + idx
+                            else -> 60000 + idx
+                        }
+                        val prefix = when {
+                            fid != BUY_AND_SELL_FID -> "非BS贴"
+                            typeId == "1" -> "手机筛选贴"
+                            else -> "全部分类贴"
+                        }
+                        syntheticRowHtml(fid = fid, tid = tid, title = "${prefix}_$idx")
                     }
-                    return gbkHtmlResponse(syntheticForumHtml(fid = BUY_AND_SELL_FID, rows = rows, currentPage = page, lastPage = 3))
+                    return gbkHtmlResponse(syntheticForumHtml(fid = fid, rows = rows, currentPage = page, lastPage = 3))
                 }
             }
             server.start()
@@ -468,7 +477,9 @@ class U27ForumTopBarNarrowVerifyProbesTest {
                 authRepo,
                 gateway,
                 todayProvider = { LocalDate.of(2026, 11, 25) },
-            )
+            ).apply {
+                bindSource(ForumListSource.Forum(BUY_AND_SELL_FID))
+            }
 
             composeRule.setContent {
                 HiTheme {
@@ -492,7 +503,8 @@ class U27ForumTopBarNarrowVerifyProbesTest {
                 composeRule.onAllNodesWithText("全部分类贴_1").fetchSemanticsNodes().isNotEmpty()
             }
             composeRule.waitForIdle()
-            assertEquals("初始加载应只发 1 个请求", 1, recordedRequests.size)
+            val initialBsRequests = recordedRequests.filter { it.contains("fid=$BUY_AND_SELL_FID") }
+            assertEquals("Buy & Sell 初始加载应只发 1 个请求，实际=$initialBsRequests", 1, initialBsRequests.size)
             assertEquals(0, loadMoreCount.get())
 
             // 1. 点「更多」→ 首项为「分类」

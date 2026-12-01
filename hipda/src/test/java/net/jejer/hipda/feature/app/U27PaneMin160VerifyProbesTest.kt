@@ -47,6 +47,7 @@ import androidx.lifecycle.HasDefaultViewModelProviderFactory
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.window.layout.WindowLayoutInfo
 import java.io.File
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CompletableDeferred
@@ -59,6 +60,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import net.jejer.hipda.R
@@ -285,6 +287,10 @@ class U27PaneMin160VerifyProbesTest {
         val dsScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val dsFile = File(tempFolder.newFolder(), "probe1a.preferences_pb")
         val settingsRepo = createDataStoreBackedRepo(dsFile, dsScope)
+        val latestSettings = AtomicReference<AppSettings?>(null)
+        dsScope.launch {
+            settingsRepo.settings.collect { latestSettings.set(it) }
+        }
         val authRepo = OfflineAuthRepository()
         val gateway = SiteAccessGateway(OkHttpClient(), ChallengeDetector(), ChallengeSolver { SolveResult.Cancelled })
         val threadListRepo = OfflineThreadListRepository()
@@ -334,10 +340,8 @@ class U27PaneMin160VerifyProbesTest {
                     }
                 }
                 composeRule.waitForIdle()
-                runBlocking {
-                    withTimeout(5_000L) {
-                        settingsRepo.settings.first()
-                    }
+                composeRule.waitUntil(5_000L) {
+                    latestSettings.get() != null
                 }
                 composeRule.waitUntil(5_000L) { listPaneNodes().fetchSemanticsNodes().isNotEmpty() }
                 composeRule.waitForIdle()
@@ -350,11 +354,10 @@ class U27PaneMin160VerifyProbesTest {
                 composeRule.waitForIdle()
                 assertApproxDp("933x696 拖到 160dp 后不回弹", 160f, currentMiddlePaneWidthDp())
 
-                val afterLandscapeDrag = runBlocking {
-                    withTimeout(5_000L) {
-                        settingsRepo.settings.first { it.paneMiddleWidthLandscapeDp == 160 }
-                    }
+                composeRule.waitUntil(5_000L) {
+                    latestSettings.get()?.paneMiddleWidthLandscapeDp == 160
                 }
+                val afterLandscapeDrag = requireNotNull(latestSettings.get())
                 assertEquals(160, afterLandscapeDrag.paneMiddleWidthLandscapeDp)
                 assertNull("横屏拖动绝不能串写竖屏自定义宽", afterLandscapeDrag.paneMiddleWidthPortraitDp)
 
@@ -363,7 +366,7 @@ class U27PaneMin160VerifyProbesTest {
                 composeRule.waitForIdle()
                 assertApproxDp("旋转到竖屏 696x933 应使用竖屏默认 256dp 而非横屏 160dp", 256f, currentMiddlePaneWidthDp())
 
-                val afterRotate = runBlocking { withTimeout(3_000L) { settingsRepo.settings.first() } }
+                val afterRotate = requireNotNull(latestSettings.get())
                 assertEquals(160, afterRotate.paneMiddleWidthLandscapeDp)
                 assertNull(afterRotate.paneMiddleWidthPortraitDp)
 
@@ -371,11 +374,10 @@ class U27PaneMin160VerifyProbesTest {
                 dragDividerSlowToDp(200f)
                 composeRule.waitForIdle()
                 assertApproxDp("竖屏 696x933 拖至 200dp", 200f, currentMiddlePaneWidthDp())
-                val afterPortraitDrag = runBlocking {
-                    withTimeout(5_000L) {
-                        settingsRepo.settings.first { it.paneMiddleWidthPortraitDp == 200 }
-                    }
+                composeRule.waitUntil(5_000L) {
+                    latestSettings.get()?.paneMiddleWidthPortraitDp == 200
                 }
+                val afterPortraitDrag = requireNotNull(latestSettings.get())
                 assertEquals("竖屏拖动绝不能覆盖横屏 160dp", 160, afterPortraitDrag.paneMiddleWidthLandscapeDp)
 
                 // 折叠进入物理铰链双栏（749×559 半折）
@@ -430,7 +432,8 @@ class U27PaneMin160VerifyProbesTest {
                 composeRule.waitForIdle()
                 assertApproxDp("切回竖屏 696x933 必须保持 200dp", 200f, currentMiddlePaneWidthDp())
 
-                val finalSettings = runBlocking { withTimeout(3_000L) { settingsRepo.settings.first() } }
+                composeRule.waitForIdle()
+                val finalSettings = requireNotNull(latestSettings.get())
                 assertEquals(160, finalSettings.paneMiddleWidthLandscapeDp)
                 assertEquals(200, finalSettings.paneMiddleWidthPortraitDp)
             }
