@@ -167,22 +167,37 @@ class HiGlassScreenshotTest {
         themeMode = HiThemeMode.DARK,
     )
 
+    @Test
+    fun glass_light_topbar_sheet_powerSave() = captureTopBarSheetSpecimen(
+        name = "glass_specimen_light_topbar_sheet_powerSave",
+        themeMode = HiThemeMode.LIGHT,
+        environment = GlassEnvironmentState(setOf(GlassDegradationReason.POWER_SAVE_MODE)),
+    )
+
+    @Test
+    fun glass_dark_topbar_sheet_powerSave() = captureTopBarSheetSpecimen(
+        name = "glass_specimen_dark_topbar_sheet_powerSave",
+        themeMode = HiThemeMode.DARK,
+        environment = GlassEnvironmentState(setOf(GlassDegradationReason.POWER_SAVE_MODE)),
+    )
+
     private fun captureTopBarSheetSpecimen(
         name: String,
         themeMode: HiThemeMode,
+        environment: GlassEnvironmentState = GlassEnvironmentState.RefractionAndBlur,
     ) {
         composeRule.setContent {
             HiTheme(
                 themeMode = themeMode,
                 seed = HiColorPresets.Brand.toSeed(),
             ) {
-                ProvideGlassEnvironment(state = GlassEnvironmentState.RefractionAndBlur) {
+                ProvideGlassEnvironment(state = environment) {
                     TopBarAndSheetGlassSpecimenScreen(darkTheme = themeMode == HiThemeMode.DARK)
                 }
             }
         }
         composeRule.assertGlassSurfaceCountAtMost(2)
-        composeRule.assertAllGlassSurfacesBlurActive(true)
+        composeRule.assertAllGlassSurfacesBlurActive(environment.blurEnabled)
         composeRule.onRoot().captureHiSnapshot(name)
     }
 

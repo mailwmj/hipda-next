@@ -358,8 +358,8 @@ data class HiGlassStyleSpec(
  * 纯函数解析毛玻璃视觉规格（支持四路档位）：
  * - 激活态（[GlassRenderTier.REFRACTION_AND_BLUR] / [GlassRenderTier.BLUR_ONLY]）底色默认浅色取
  *   `surfaceContainerLowest`、深色取 `surfaceContainer`，配左上→右下渐变高光描边；
- * - 降级态（[GlassRenderTier.SOLID_DEGRADED]）默认保留 `surface`（94% 不透明）+ `outlineVariant` 细描边，
- *   守住 WCAG 4.5:1 对比度；
+ * - 降级态（[GlassRenderTier.SOLID_DEGRADED]）默认保留 `surface`（94% 不透明）守住 WCAG 4.5:1 对比度；
+ *   悬浮态（`floating = true`）保留 `outlineVariant` 细描边，贴边态（`floating = false`）不绘制描边；
  * - 显式传入非 [Color.Unspecified] 的 [surfaceColor] 时，激活态与降级态均尊重该底色。
  */
 fun resolveHiGlassStyleSpec(
@@ -404,7 +404,11 @@ fun resolveHiGlassStyleSpec(
     } else {
         emptyList()
     }
-    val borderColor = if (blurEnabled) borderHighlightColors.first() else colorScheme.outlineVariant
+    val borderColor = when {
+        blurEnabled -> borderHighlightColors.first()
+        floating -> colorScheme.outlineVariant
+        else -> Color.Transparent
+    }
     val borderOutlineColor = if (blurEnabled && !darkTheme && strength > 0f) {
         Color.Black.copy(alpha = (HiGlassTokens.LightBorderOutlineAlpha * strength).coerceIn(0f, 1f))
     } else {
@@ -426,7 +430,11 @@ fun resolveHiGlassStyleSpec(
         surfaceColor = resolvedSurfaceColor,
         activeTintColor = resolvedSurfaceColor.copy(alpha = tintAlpha),
         degradedSurfaceColor = degradedBaseColor.copy(alpha = HiGlassTokens.DegradedSurfaceAlpha),
-        borderWidth = if (blurEnabled) style.borderWidth else HiGlassTokens.DegradedBorderWidth,
+        borderWidth = when {
+            blurEnabled -> style.borderWidth
+            floating -> HiGlassTokens.DegradedBorderWidth
+            else -> 0.dp
+        },
         borderColor = borderColor,
         borderHighlightColors = borderHighlightColors,
         borderOutlineColor = borderOutlineColor,
@@ -571,7 +579,7 @@ private fun supportsLensShape(shape: Shape): Boolean =
  * - Android 13+（[GlassRenderTier.REFRACTION_AND_BLUR]）：`vibrancy`/`colorControls` + `blur` + `lens` 边缘折射；
  * - Android 12–12L（[GlassRenderTier.BLUR_ONLY]）：仅 `vibrancy`/`colorControls` + `blur`，严禁调用 `lens()`；
  * - Android 11 及以下或省电/降低透明度/高对比度（[GlassRenderTier.SOLID_DEGRADED]）：不挂载 `drawBackdrop`，
- *   直接绘制 94% 不透明纯色背景与细描边，并通知 [HiGlassState] 释放 `layerBackdrop` 离屏录制开销。
+ *   直接绘制 94% 不透明纯色背景（悬浮态保留细描边，贴边态无描边），并通知 [HiGlassState] 释放 `layerBackdrop` 离屏录制开销。
  */
 @Composable
 fun HiGlassSurface(
@@ -662,7 +670,7 @@ fun HiGlassSurface(
     }
 
     // Modifier.border 在 drawContent() 之后绘制：链上靠前者最后绘制（位于顶层）。
-    // 激活态仅在 borderHighlightStrength > 0 时绘制渐变高光/暗轮廓；降级态始终绘制 0.5dp outlineVariant 细描边。
+    // 激活态仅在 borderHighlightStrength > 0 时绘制渐变高光/暗轮廓；降级态按规格决定是否绘制细描边。
     val borderModifier = if (styleSpec.blurEnabled) {
         val hasHighlight = styleSpec.borderHighlightColors.size >= 2 && styleSpec.borderHighlightColors.any { it.alpha > 0f }
         val hasOutline = styleSpec.borderOutlineColor.alpha > 0f
@@ -677,8 +685,10 @@ fun HiGlassSurface(
             hasOutline -> Modifier.border(HiGlassTokens.DegradedBorderWidth, styleSpec.borderOutlineColor, shape)
             else -> Modifier
         }
-    } else {
+    } else if (styleSpec.borderWidth > 0.dp && styleSpec.borderColor.alpha > 0f) {
         Modifier.border(styleSpec.borderWidth, styleSpec.borderColor, shape)
+    } else {
+        Modifier
     }
 
     val insideGlassRegion = LocalInsideHiGlassRegion.current
