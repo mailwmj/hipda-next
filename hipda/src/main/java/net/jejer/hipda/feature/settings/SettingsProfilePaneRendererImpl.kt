@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -15,6 +16,7 @@ import javax.inject.Singleton
 import net.jejer.hipda.data.account.SavedAccount
 import net.jejer.hipda.data.auth.AuthRepository
 import net.jejer.hipda.data.settings.SettingsRepository
+import net.jejer.hipda.data.update.UpdateController
 import net.jejer.hipda.data.user.BlacklistRepository
 import net.jejer.hipda.data.user.UserRepository
 import net.jejer.hipda.feature.common.*
@@ -33,6 +35,7 @@ class SettingsProfilePaneRendererImpl @Inject constructor(
     private val authRepository: AuthRepository,
     private val blacklistRepository: BlacklistRepository,
     private val userRepository: UserRepository,
+    private val updateController: UpdateController,
 ) : SettingsProfilePaneRenderer {
 
     @Composable
@@ -76,6 +79,7 @@ class SettingsProfilePaneRendererImpl @Inject constructor(
             viewModelFactory { initializer { BlacklistViewModel(authRepository, blacklistRepository) } }
         }
         val opener = remember(appContext) { AndroidSystemNotificationSettingsOpener(appContext) }
+        val updateState by updateController.state.collectAsStateWithLifecycle()
 
         SettingsDetailPane(
             group = group,
@@ -86,6 +90,8 @@ class SettingsProfilePaneRendererImpl @Inject constructor(
             onOpenThread = onOpenThread,
             blacklistContent = { onBlacklistBack, padding -> BlacklistScreen(viewModel(factory = blacklistFactory), onBlacklistBack, onOpenLogin, padding) },
             contentPadding = contentPadding,
+            updateState = updateState,
+            onCheckForUpdates = updateController::checkNow,
         )
     }
 

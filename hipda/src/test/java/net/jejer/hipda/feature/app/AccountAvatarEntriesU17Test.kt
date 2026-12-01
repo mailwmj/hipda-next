@@ -58,6 +58,8 @@ import net.jejer.hipda.data.favorite.FavoriteSyncResult
 import net.jejer.hipda.data.local.HiDatabase
 import net.jejer.hipda.data.network.access.AccessPriority
 import net.jejer.hipda.data.settings.AppSettings
+import net.jejer.hipda.data.update.UpdateController
+import net.jejer.hipda.data.update.UpdateState
 import net.jejer.hipda.data.user.BlacklistMutationResult
 import net.jejer.hipda.data.user.BlacklistRepository
 import net.jejer.hipda.data.user.BlacklistSyncResult
@@ -136,6 +138,18 @@ class AccountAvatarEntriesU17Test {
             authRepository = multiAuthRepo,
             blacklistRepository = StubBlacklistRepository,
             userRepository = StubUserRepository,
+            updateController = object : UpdateController {
+                override val state: StateFlow<UpdateState> = MutableStateFlow(UpdateState.Idle)
+                override fun autoCheckOnLaunch() = Unit
+                override fun checkNow() = Unit
+                override fun startUpdate() = Unit
+                override fun onInstallPermissionResult() = Unit
+                override fun onConfirmIntentLaunched() = Unit
+                override fun onConfirmIntentLaunchFailed() = Unit
+                override fun cancel() = Unit
+                override fun ignoreCurrent() = Unit
+                override fun dismiss() = Unit
+            },
         )
         val loginOverlayRenderer = LoginOverlayRendererImpl(
             authRepository = multiAuthRepo,

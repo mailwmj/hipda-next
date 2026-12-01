@@ -29,6 +29,7 @@ import net.jejer.hipda.data.settings.PaneSplit
 import net.jejer.hipda.data.settings.SettingsRepository
 import net.jejer.hipda.data.threaddetail.ThreadDetailLoadResult
 import net.jejer.hipda.data.threaddetail.ThreadDetailRepository
+import net.jejer.hipda.data.update.UpdateController
 import net.jejer.hipda.feature.common.ForumListSource
 import net.jejer.hipda.feature.common.ForumReselectCommand
 import net.jejer.hipda.feature.common.LoginOverlayMode
@@ -70,6 +71,7 @@ class NextAppHostViewModel internal constructor(
     private val releaseNotesPromptStore: ReleaseNotesPromptStore?,
     private val currentVersionCode: Int,
     private val clockMs: () -> Long = SystemClock::elapsedRealtime,
+    internal val updateController: UpdateController? = null,
 ) : ViewModel() {
 
     @Inject
@@ -78,12 +80,14 @@ class NextAppHostViewModel internal constructor(
         threadDetailRepository: ThreadDetailRepository,
         notificationScheduler: NotificationScheduler,
         releaseNotesPromptStore: ReleaseNotesPromptStore,
+        updateController: UpdateController,
     ) : this(
         settingsRepository = settingsRepository,
         threadDetailRepository = threadDetailRepository,
         notificationScheduler = notificationScheduler,
         releaseNotesPromptStore = releaseNotesPromptStore,
         currentVersionCode = BuildConfig.VERSION_CODE,
+        updateController = updateController,
     )
 
     constructor(
@@ -126,6 +130,7 @@ class NextAppHostViewModel internal constructor(
     val forumReselectCommands: SharedFlow<ForumReselectCommand> = _forumReselectCommands.asSharedFlow()
 
     init {
+        updateController?.autoCheckOnLaunch()
         notificationScheduler?.let { scheduler ->
             viewModelScope.launch {
                 try {
