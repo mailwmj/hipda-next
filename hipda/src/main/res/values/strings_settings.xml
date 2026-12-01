@@ -22,6 +22,10 @@
     <string name="settings_light_background_pale_green">淡绿</string>
     <string name="settings_theme_color_title">主题色</string>
     <string name="settings_theme_color_wallpaper">跟随壁纸</string>
+    <string name="settings_thread_list_layout_title">列表布局</string>
+    <string name="settings_thread_list_layout_standard">标准</string>
+    <string name="settings_thread_list_layout_avatar">头像</string>
+    <string name="settings_thread_list_zebra_title">列表斑马格</string>
     <string name="settings_font_size_title">字号</string>
     <string name="settings_font_size_decrease">减小字号</string>
     <string name="settings_font_size_increase">增大字号</string>
