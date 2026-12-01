@@ -179,7 +179,7 @@ fun resolveEffectivePaneSplit(persistedSplit: PaneSplit, anchors: Map<PaneSplit,
     else -> anchors.keys.firstOrNull() ?: PaneSplit.DEFAULT
 }
 
-/** 纯函数计算三栏中栏连续可调展开区间（`[220dp, maxDp]`，严格守住右栏 `≥ 360dp` 硬底线）。 */
+/** 纯函数计算三栏中栏连续可调展开区间（`[160dp, maxDp]`，严格守住右栏 `≥ 360dp` 硬底线）。 */
 fun resolveMiddlePaneDragRangeDp(paneLayout: ShellPaneLayout): IntRange =
     SHELL_MIDDLE_PANE_DRAG_MIN_WIDTH_DP..(paneLayout.contentWidthDp - SHELL_RIGHT_PANE_MIN_WIDTH_DP).coerceAtLeast(SHELL_MIDDLE_PANE_DRAG_MIN_WIDTH_DP)
 

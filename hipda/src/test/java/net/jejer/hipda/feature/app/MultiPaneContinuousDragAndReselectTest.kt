@@ -140,9 +140,9 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
 
 /**
- * M2 验收测试套件：
+ * M2 / U27 验收测试套件：
  * 1. DataStore 自定义中栏宽持久化、重建恢复、越界/损坏回退与 `PaneSplit` 原子互斥（含 `FakeSettingsRepository` 一致性）；
- * 2. 三栏连续拖动停留无回弹、`220dp` 中栏下限与 `360dp` 右栏硬底线、死区收起/回弹、空右栏每帧 `≥ 220dp`；
+ * 2. 三栏连续拖动停留无回弹、`160dp` 中栏下限与 `360dp` 右栏硬底线、死区收起/回弹（中点 `80dp`）、空右栏每帧 `≥ 160dp`；
  * 3. 同帧 `down→move→up` 与动画打断竞态（`lesson.md` L45）、冷流首帧恢复无闪烁、`220dp × 30sp × 1.3` 跨卡排版校验；
  * 4. 自定义宽度下的无障碍「默认宽度」复位、方向键就近切档与 `stateDescription`；
  * 5. 「论坛」重选全形态语义（单栏 / `640dp` 图标轨 / 铰链双栏有帖先回列表保滚动位 `0` 请求；列表态与三栏态 `400ms` 单击回顶 / 双击刷新 `≤ 1` 批 / 三连击不重复 / 刷新中不并发 / 切换清空窗口 / 一次性无重放 / 胶囊拖拽取消不误触）。
@@ -222,20 +222,22 @@ class MultiPaneContinuousDragAndReselectTest {
             assertEquals(PaneSplit.DEFAULT, restored.paneSplitPortrait)
             assertEquals(PaneSplit.DEFAULT, restored.paneSplitLandscape)
 
-            // 写入 < 220 或 null 移除键
-            repo2.setPaneMiddleWidthPortraitDp(219)
+            // 写入下限 160 可正常持久化，写入 < 160（159）或 null 移除键
+            repo2.setPaneMiddleWidthPortraitDp(160)
+            assertEquals(160, repo2.settings.first().paneMiddleWidthPortraitDp)
+            repo2.setPaneMiddleWidthPortraitDp(159)
             repo2.setPaneMiddleWidthLandscapeDp(null)
             val afterInvalidWrite = repo2.settings.first()
             assertNull(afterInvalidWrite.paneMiddleWidthPortraitDp)
             assertNull(afterInvalidWrite.paneMiddleWidthLandscapeDp)
 
-            // 磁盘损坏 / 越界值安全回退 null
+            // 磁盘损坏 / 越界值（159）安全回退 null
             ds2.edit { prefs ->
-                prefs[intPreferencesKey("pane_middle_width_portrait_dp")] = 100
+                prefs[intPreferencesKey("pane_middle_width_portrait_dp")] = 159
                 prefs[stringPreferencesKey("pane_middle_width_landscape_dp")] = "bad_value"
             }
             val afterCorrupt = repo2.settings.first()
-            assertNull("小于 220dp 的脏值必须回退 null", afterCorrupt.paneMiddleWidthPortraitDp)
+            assertNull("小于 160dp 的脏值（159）必须回退 null", afterCorrupt.paneMiddleWidthPortraitDp)
             assertNull("类型损坏值必须回退 null", afterCorrupt.paneMiddleWidthLandscapeDp)
         } finally {
             scope2.cancel()
@@ -254,18 +256,18 @@ class MultiPaneContinuousDragAndReselectTest {
         assertNull(fake.settings.value.paneMiddleWidthLandscapeDp)
         assertEquals(PaneSplit.COLLAPSED, fake.settings.value.paneSplitLandscape)
 
-        fake.setPaneMiddleWidthPortraitDp(219)
+        fake.setPaneMiddleWidthPortraitDp(159)
         assertNull(fake.settings.value.paneMiddleWidthPortraitDp)
         fake.setPaneMiddleWidthPortraitDp(SHELL_MIDDLE_PANE_DRAG_MIN_WIDTH_DP)
-        assertEquals(220, fake.settings.value.paneMiddleWidthPortraitDp)
+        assertEquals(160, fake.settings.value.paneMiddleWidthPortraitDp)
         assertEquals(PaneSplit.DEFAULT, fake.settings.value.paneSplitPortrait)
     }
 
-    // ---- 2. 连续拖动无回弹、220dp 与 360dp 双硬底线、死区规则 ----
+    // ---- 2. 连续拖动无回弹、160dp 与 360dp 双硬底线、死区规则 ----
 
     @Test
     @Config(qualifiers = "w933dp-h696dp-xhdpi")
-    fun continuousDrag_w749AndW933_stopsAtCustomWidthWithoutRebound_andGuards220And360HardFloors() {
+    fun continuousDrag_w749AndW933_stopsAtCustomWidthWithoutRebound_andGuards160And360HardFloors() {
         val harness = MultiPaneTestHarness()
         val windowSize = mutableStateOf(DpSize(749.dp, 559.dp))
         composeRule.setContent {
@@ -287,20 +289,20 @@ class MultiPaneContinuousDragAndReselectTest {
         assertEquals(235, harness.settingsRepo.settingsFlow.value.paneMiddleWidthLandscapeDp)
         assertEquals(PaneSplit.DEFAULT, harness.settingsRepo.settingsFlow.value.paneSplitLandscape)
 
-        // 继续向左拖 15dp -> 220dp 精确到达连续下限（单步越过 touchSlop）
+        // 继续向左拖 75dp -> 160dp 精确到达连续下限（单步越过 touchSlop）
         val densityPx = composeRule.density
         composeRule.onNodeWithTag(HiShellTestTags.PaneDivider).performTouchInput {
             down(center)
-            moveBy(Offset(with(densityPx) { -35.dp.toPx() }, 0f))
+            moveBy(Offset(with(densityPx) { -95.dp.toPx() }, 0f))
             advanceEventTime(16L)
             moveBy(Offset(with(densityPx) { 20.dp.toPx() }, 0f))
             advanceEventTime(16L)
             up()
         }
         composeRule.waitForIdle()
-        assertEquals("连续拖动下限必须可达 220dp", 220f, readPaneWidthDp("列表"), 1f)
-        assertEquals("右栏宽应为 465dp ≥ 360dp", 465f, readPaneWidthDp("正文"), 1f)
-        assertEquals(220, harness.settingsRepo.settingsFlow.value.paneMiddleWidthLandscapeDp)
+        assertEquals("连续拖动下限必须可达 160dp", 160f, readPaneWidthDp("列表"), 1f)
+        assertEquals("右栏宽应为 525dp ≥ 360dp", 525f, readPaneWidthDp("正文"), 1f)
+        assertEquals(160, harness.settingsRepo.settingsFlow.value.paneMiddleWidthLandscapeDp)
 
         // 向右大幅拖动：每帧右栏必须 ≥ 360dp（749 - 64 - 360 = 325dp）
         composeRule.mainClock.autoAdvance = false
@@ -323,9 +325,20 @@ class MultiPaneContinuousDragAndReselectTest {
         assertEquals(325f, readPaneWidthDp("列表"), 1f)
         assertEquals(360f, readPaneWidthDp("正文"), 1f)
 
-        // 切到 933×696：拖至 340dp 自定义宽（非 298 默认、非 373 均衡）
+        // 切到 933×696：先向左拖到 160dp 停住不回弹并持久化 160
         harness.settingsRepo.updateSettings { it.copy(paneMiddleWidthLandscapeDp = null, paneSplitLandscape = PaneSplit.DEFAULT) }
         windowSize.value = DpSize(933.dp, 696.dp)
+        composeRule.waitForIdle()
+        assertEquals(298f, readPaneWidthDp("列表"), 1f)
+
+        dragDividerByDp(-138f, steps = 3)
+        composeRule.waitForIdle()
+        assertEquals("933×696 连续拖动下限必须停留在 160dp 不回弹", 160f, readPaneWidthDp("列表"), 1f)
+        assertEquals("933×696 拖到 160dp 后右栏应为 586dp ≥ 360dp", 586f, readPaneWidthDp("正文"), 1f)
+        assertEquals(160, harness.settingsRepo.settingsFlow.value.paneMiddleWidthLandscapeDp)
+
+        // 回到默认 298dp 再拖至 340dp 自定义宽（非 298 默认、非 373 均衡）
+        invokeDividerAction("默认宽度")
         composeRule.waitForIdle()
         assertEquals(298f, readPaneWidthDp("列表"), 1f)
 
@@ -348,8 +361,41 @@ class MultiPaneContinuousDragAndReselectTest {
     }
 
     @Test
+    fun rightPaneHardFloor_contentWidthBelow160Plus360_hasNoDraggableRange_andPreservesSidebarAndDefaultConstants() {
+        fun threePaneLayout(contentWidthDp: Int, sidebarWidthDp: Int = 64) = net.jejer.hipda.ui.shell.ShellPaneLayout(
+            layoutMode = ShellPaneLayoutMode.CompactThreePane,
+            navigationMode = net.jejer.hipda.ui.shell.ShellNavigationMode.SidebarCollapsed,
+            windowWidthDp = contentWidthDp + sidebarWidthDp,
+            sidebarWidthDp = sidebarWidthDp,
+            isSidebarExpanded = false,
+            canToggleSidebarPermanent = false,
+            middlePaneWidthDp = 256,
+            rightPaneWidthDp = (contentWidthDp - 256).coerceAtLeast(0),
+        )
+
+        // 内容宽不足 160 + 360 = 520 时不出现可拖区间（退化为单点 160..160）
+        for (contentW in listOf(480, 500, 519, 520)) {
+            val range = resolveMiddlePaneDragRangeDp(threePaneLayout(contentW))
+            assertEquals("contentWidthDp=$contentW 应退化为单点 160..160 无可拖区间", 160..160, range)
+        }
+        // 内容宽超过 160 + 360 时才出现可拖区间，且右栏始终 ≥ 360dp
+        assertEquals(160..161, resolveMiddlePaneDragRangeDp(threePaneLayout(521)))
+        assertEquals(160..325, resolveMiddlePaneDragRangeDp(calculateShellPaneLayout(749f, 559f, hasDetailContent = true)))
+        assertEquals(160..386, resolveMiddlePaneDragRangeDp(calculateShellPaneLayout(933f, 696f, hasDetailContent = true)))
+
+        // 窄窗（< 680dp）不进入三栏、无分隔线锚点
+        val narrow679 = calculateShellPaneLayout(679f, 700f, hasDetailContent = true)
+        assertFalse(narrow679.isThreePane)
+        assertTrue(resolvePaneSplitAnchors(narrow679, hasDetailContent = true).isEmpty())
+
+        // 确认左栏展开上限（220）与默认中栏下限（256）未被误改
+        assertEquals(220, net.jejer.hipda.ui.shell.SHELL_SIDEBAR_EXPANDED_MAX_WIDTH_DP)
+        assertEquals(256, net.jejer.hipda.ui.shell.SHELL_MIDDLE_PANE_MIN_WIDTH_DP)
+    }
+
+    @Test
     @Config(qualifiers = "w749dp-h559dp-xhdpi")
-    fun continuousDrag_deadZoneBelow110Collapses_between110And220ReboundsTo220_andLeftFlingCollapses() {
+    fun continuousDrag_deadZoneBelow80Collapses_between80And160ReboundsTo160_andLeftFlingCollapses() {
         val harness = MultiPaneTestHarness()
         composeRule.setContent { harness.RenderRoot() }
         composeRule.waitForIdle()
@@ -357,25 +403,25 @@ class MultiPaneContinuousDragAndReselectTest {
         composeRule.waitForIdle()
 
         val density = composeRule.density
-        // 1. 慢拖至 150dp（位于 [110dp, 220dp) 且松手前停顿归零速度）-> 弹回 220dp 并持久化 220
+        // 1. 慢拖至 90dp（位于 [80dp, 160dp) 且松手前停顿归零速度）-> 弹回 160dp 并持久化 160
         composeRule.onNodeWithTag(HiShellTestTags.PaneDivider).performTouchInput {
             down(center)
             repeat(4) {
-                moveBy(Offset(with(density) { -31.dp.toPx() }, 0f))
+                moveBy(Offset(with(density) { -46.dp.toPx() }, 0f))
                 advanceEventTime(60L)
             }
             advanceEventTime(220L)
             up()
         }
         composeRule.waitForIdle()
-        assertEquals("停在 [110dp, 220dp) 且无向左甩手应弹回 220dp", 220f, readPaneWidthDp("列表"), 1f)
-        assertEquals(220, harness.settingsRepo.settingsFlow.value.paneMiddleWidthLandscapeDp)
+        assertEquals("停在 [80dp, 160dp)（90dp）且无向左甩手应弹回 160dp", 160f, readPaneWidthDp("列表"), 1f)
+        assertEquals(160, harness.settingsRepo.settingsFlow.value.paneMiddleWidthLandscapeDp)
 
-        // 2. 慢拖至 80dp（< 110dp）-> 吸附 0dp 收起并持久化 COLLAPSED（同步清除自定义宽）
+        // 2. 慢拖至 60dp（< 80dp，授权将原 80dp 死区用例改为 60dp）-> 吸附 0dp 收起并持久化 COLLAPSED（同步清除自定义宽）
         composeRule.onNodeWithTag(HiShellTestTags.PaneDivider).performTouchInput {
             down(center)
             repeat(5) {
-                moveBy(Offset(with(density) { -28.dp.toPx() }, 0f))
+                moveBy(Offset(with(density) { -20.dp.toPx() }, 0f))
                 advanceEventTime(60L)
             }
             advanceEventTime(220L)
@@ -386,15 +432,33 @@ class MultiPaneContinuousDragAndReselectTest {
         assertEquals(PaneSplit.COLLAPSED, harness.settingsRepo.settingsFlow.value.paneSplitLandscape)
         assertNull(harness.settingsRepo.settingsFlow.value.paneMiddleWidthLandscapeDp)
 
-        // 3. 恢复默认后在 [110dp, 220dp) 以向左初速达阈值松手 -> 直接吸附 0dp 收起
+        // 2b. 恢复默认后慢拖至 70dp（< 80dp 新中点）-> 吸附 0dp 收起并持久化 COLLAPSED
         invokeDividerAction("默认宽度")
         composeRule.waitForIdle()
         assertEquals(274f, readPaneWidthDp("列表"), 1f)
         composeRule.onNodeWithTag(HiShellTestTags.PaneDivider).performTouchInput {
             down(center)
-            moveBy(Offset(with(density) { -60.dp.toPx() }, 0f))
+            repeat(6) {
+                moveBy(Offset(with(density) { -34.dp.toPx() }, 0f))
+                advanceEventTime(60L)
+            }
+            advanceEventTime(220L)
+            up()
+        }
+        composeRule.waitForIdle()
+        composeRule.onNode(paneMatcher("列表")).assertDoesNotExist()
+        assertEquals(PaneSplit.COLLAPSED, harness.settingsRepo.settingsFlow.value.paneSplitLandscape)
+        assertNull(harness.settingsRepo.settingsFlow.value.paneMiddleWidthLandscapeDp)
+
+        // 3. 恢复默认后在 [80dp, 160dp)（约 124dp）以向左初速达阈值松手 -> 直接吸附 0dp 收起
+        invokeDividerAction("默认宽度")
+        composeRule.waitForIdle()
+        assertEquals(274f, readPaneWidthDp("列表"), 1f)
+        composeRule.onNodeWithTag(HiShellTestTags.PaneDivider).performTouchInput {
+            down(center)
+            moveBy(Offset(with(density) { -75.dp.toPx() }, 0f))
             advanceEventTime(16L)
-            moveBy(Offset(with(density) { -60.dp.toPx() }, 0f))
+            moveBy(Offset(with(density) { -75.dp.toPx() }, 0f))
             advanceEventTime(16L)
             up()
         }
@@ -405,7 +469,7 @@ class MultiPaneContinuousDragAndReselectTest {
 
     @Test
     @Config(qualifiers = "w749dp-h559dp-xhdpi")
-    fun continuousDrag_emptyRightPane_enforces220FloorEveryFrame_andOmitsCollapse() {
+    fun continuousDrag_emptyRightPane_enforces160FloorEveryFrame_andOmitsCollapse() {
         val harness = MultiPaneTestHarness()
         composeRule.setContent { harness.RenderRoot() }
         composeRule.waitForIdle()
@@ -424,20 +488,20 @@ class MultiPaneContinuousDragAndReselectTest {
                 }
                 composeRule.mainClock.advanceTimeByFrame()
                 val wDp = readPaneWidthDp("列表")
-                assertTrue("空右栏拖动中第 $step 帧中栏宽 ${wDp}dp 跌破 220dp 底线", wDp >= 219.5f)
+                assertTrue("空右栏拖动中第 $step 帧中栏宽 ${wDp}dp 跌破 160dp 底线", wDp >= 159.5f)
             }
             composeRule.onNodeWithTag(HiShellTestTags.PaneDivider).performTouchInput { up() }
             repeat(6) { frame ->
                 composeRule.mainClock.advanceTimeByFrame()
                 val wDp = readPaneWidthDp("列表")
-                assertTrue("空右栏松手后第 $frame 帧中栏宽 ${wDp}dp 跌破 220dp 底线", wDp >= 219.5f)
+                assertTrue("空右栏松手后第 $frame 帧中栏宽 ${wDp}dp 跌破 160dp 底线", wDp >= 159.5f)
             }
         } finally {
             composeRule.mainClock.autoAdvance = true
         }
         composeRule.waitForIdle()
-        assertEquals(220f, readPaneWidthDp("列表"), 1f)
-        assertEquals(220, harness.settingsRepo.settingsFlow.value.paneMiddleWidthLandscapeDp)
+        assertEquals(160f, readPaneWidthDp("列表"), 1f)
+        assertEquals(160, harness.settingsRepo.settingsFlow.value.paneMiddleWidthLandscapeDp)
     }
 
     @Test
@@ -493,7 +557,7 @@ class MultiPaneContinuousDragAndReselectTest {
      * 闭合 R-M2 B1 & S2：
      * 1. 真实 DataStore + 三栏容器在死区吸附动画中途离开页面（卸载销毁）后再进入，UI 宽度与 DataStore 持久化宽度严格一致；
      * 2. `PaneDividerController` 过渡协程被取消时绝不吞异常，也不在未持久化前提下强跳 `targetPx` 致 UI 与 DataStore 失步；
-     * 3. 从 `COLLAPSED` 关闭帖子切为空右栏时首帧即落位 `DEFAULT(274dp)`，无 `SideEffect` 1 帧 `220dp` 滞后。
+     * 3. 从 `COLLAPSED` 关闭帖子切为空右栏时首帧即落位 `DEFAULT(274dp)`，无 `SideEffect` 1 帧 `160dp` 滞后。
      */
     @Test
     @Config(qualifiers = "w749dp-h559dp-xhdpi")
@@ -592,14 +656,14 @@ class MultiPaneContinuousDragAndReselectTest {
                 assertFalse("取消后 isAnimating 必须归 false", controller.isAnimating)
                 assertTrue("取消后未持久化时不得把 widthPx 强跳至 0f，widthPx=${controller.widthPx}", controller.widthPx > 10f)
 
-                // Part C（S2）：COLLAPSED 下关帖变空右栏，首帧即落 DEFAULT(274dp) 无 1 帧 220dp 滞后
+                // Part C（S2）：COLLAPSED 下关帖变空右栏，首帧即落 DEFAULT(274dp) 无 1 帧 160dp 滞后
                 runBlocking { repo.setPaneSplitLandscape(PaneSplit.COLLAPSED) }
                 repeat(4) { composeRule.mainClock.advanceTimeByFrame() }
                 composeRule.onNode(paneMatcher("列表")).assertDoesNotExist()
 
                 hostVm.closeThread()
                 composeRule.mainClock.advanceTimeByFrame()
-                assertEquals("空右栏回退首帧即应为 DEFAULT 274dp，无 1 帧 220dp 滞后", 274f, readPaneWidthDp("列表"), 1f)
+                assertEquals("空右栏回退首帧即应为 DEFAULT 274dp，无 1 帧 160dp 滞后", 274f, readPaneWidthDp("列表"), 1f)
             } finally {
                 composeRule.mainClock.autoAdvance = true
             }
@@ -658,7 +722,7 @@ class MultiPaneContinuousDragAndReselectTest {
             val density = composeRule.density
             composeRule.mainClock.autoAdvance = false
             try {
-                // 在 933×696 横屏三栏把分隔线拖入 < 110dp 死区（约 70dp）并松手，启动收起动画
+                // 在 933×696 横屏三栏把分隔线拖入 < 80dp 死区（约 69dp）并松手，启动收起动画
                 composeRule.onNodeWithTag(HiShellTestTags.PaneDivider).performTouchInput {
                     down(center)
                     repeat(7) {
@@ -750,6 +814,119 @@ class MultiPaneContinuousDragAndReselectTest {
             assertTrue("动画中途方向回调切换后绝不得写入竖屏键：$portraitWrites", portraitWrites.isEmpty())
         } finally {
             composeRule.mainClock.autoAdvance = true
+        }
+    }
+
+    /**
+     * U27 验收 5（M2 V 第二轮回归）：
+     * 从 300dp 快速甩到 160dp 附近触发死区动画（回弹至 160dp 或快速左甩收起至 0dp），
+     * 动画飞行中途分别缩到竖屏单栏（411×891）与旋转到竖屏三栏（744×860）：
+     * 绝不向竖屏持久化键串写任何值，且离栏时立即取消协程不回写旧方向。
+     */
+    @Test
+    @Config(qualifiers = "w933dp-h860dp-xhdpi")
+    fun continuousDrag_fastFlickNear160From300_midAnimationRotateOrShrinkToPortrait_neverCrossWritesOrientation() {
+        val file = File(tempFolder.newFolder(), "u27_flick160_rotate_race.preferences_pb")
+        val dsScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val ds = createDataStore(file, dsScope)
+            val repo = DataStoreSettingsRepository(ds)
+            runBlocking {
+                repo.setPaneSplitPortrait(PaneSplit.DEFAULT)
+                repo.setPaneMiddleWidthLandscapeDp(300)
+            }
+            val harness = MultiPaneTestHarness()
+            val hostVm = NextAppHostViewModel(repo, null, null, null, 1)
+            val windowSize = mutableStateOf(DpSize(933.dp, 696.dp))
+
+            composeRule.setContent {
+                Box(Modifier.size(windowSize.value)) {
+                    MultiPaneResizableWindowHost(windowSize.value) {
+                        CompositionLocalProvider(LocalViewModelStoreOwner provides harness.parentOwner) {
+                            NextAppRoot(
+                                settingsFlow = repo.settings,
+                                currentAccountFlow = harness.authRepo.currentAccount,
+                                smsUnreadCountFlow = harness.smsUnread,
+                                notifyUnreadCountFlow = harness.notifyUnread,
+                                imageLoader = OfflineTestImageLoader,
+                                hostViewModel = hostVm,
+                                forumViewModel = harness.forumViewModel,
+                            )
+                        }
+                    }
+                }
+            }
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("测试帖子标题 1001").performClick()
+            composeRule.waitForIdle()
+            assertEquals(300f, readPaneWidthDp("列表"), 1f)
+
+            val density = composeRule.density
+            composeRule.mainClock.autoAdvance = false
+            try {
+                // 场景 A：300dp 拖入死区约 100dp（[80, 160)）松手启动回弹至 160dp 动画，中途缩到竖屏单栏 411×891
+                composeRule.onNodeWithTag(HiShellTestTags.PaneDivider).performTouchInput {
+                    down(center)
+                    repeat(5) {
+                        moveBy(Offset(with(density) { -40.dp.toPx() }, 0f), delayMillis = 45L)
+                    }
+                    advanceEventTime(220L)
+                    up()
+                }
+                composeRule.mainClock.advanceTimeByFrame()
+                composeRule.mainClock.advanceTimeByFrame()
+                val midReboundW = readPaneWidthDp("列表")
+                assertTrue("100dp -> 160dp 回弹中途应位于 (100dp, 159dp)，实际=$midReboundW", midReboundW > 100f && midReboundW < 159f)
+
+                composeRule.runOnIdle {
+                    windowSize.value = DpSize(411.dp, 891.dp)
+                    Snapshot.sendApplyNotifications()
+                }
+                repeat(70) { composeRule.mainClock.advanceTimeByFrame() }
+                composeRule.onNodeWithTag(HiShellTestTags.PaneDivider).assertDoesNotExist()
+
+                val afterShrink = runBlocking { repo.settings.first() }
+                assertEquals("回弹动画中途缩到竖屏单栏不得串写竖屏 split", PaneSplit.DEFAULT, afterShrink.paneSplitPortrait)
+                assertNull("回弹动画中途缩到竖屏单栏不得串写竖屏自定义宽", afterShrink.paneMiddleWidthPortraitDp)
+                assertEquals("离栏取消回弹动画后横屏应保持 300dp", 300, afterShrink.paneMiddleWidthLandscapeDp)
+
+                // 恢复 933×696，确认 UI 回到 300dp
+                composeRule.runOnIdle {
+                    windowSize.value = DpSize(933.dp, 696.dp)
+                    Snapshot.sendApplyNotifications()
+                }
+                repeat(4) { composeRule.mainClock.advanceTimeByFrame() }
+                assertEquals(300f, readPaneWidthDp("列表"), 1f)
+
+                // 场景 B：从 300dp 快速向左甩到 160dp 附近（约 140dp，高左速触发 140dp -> 0dp 收起动画），中途直接旋转到竖屏三栏 744×860
+                composeRule.onNodeWithTag(HiShellTestTags.PaneDivider).performTouchInput {
+                    down(center)
+                    moveBy(Offset(with(density) { -80.dp.toPx() }, 0f), delayMillis = 16L)
+                    moveBy(Offset(with(density) { -80.dp.toPx() }, 0f), delayMillis = 16L)
+                    up()
+                }
+                composeRule.mainClock.advanceTimeByFrame()
+                composeRule.mainClock.advanceTimeByFrame()
+                val midFlickW = readPaneWidthDp("列表")
+                assertTrue("140dp 甩手收起中途应位于 (5dp, 140dp)，实际=$midFlickW", midFlickW > 5f && midFlickW < 140f)
+
+                composeRule.runOnIdle {
+                    windowSize.value = DpSize(744.dp, 860.dp)
+                    Snapshot.sendApplyNotifications()
+                }
+                repeat(70) { composeRule.mainClock.advanceTimeByFrame() }
+
+                val afterRotate = runBlocking { repo.settings.first() }
+                assertEquals("横屏甩手动画中途旋转至竖屏三栏不得串写竖屏 paneSplitPortrait", PaneSplit.DEFAULT, afterRotate.paneSplitPortrait)
+                assertNull("横屏甩手动画中途旋转至竖屏三栏不得串写竖屏自定义宽", afterRotate.paneMiddleWidthPortraitDp)
+                assertEquals("竖屏三栏（744×860）应保持自身默认宽 272dp", 272f, readPaneWidthDp("列表"), 1f)
+            } finally {
+                composeRule.mainClock.autoAdvance = true
+            }
+        } finally {
+            dsScope.cancel()
+            runBlocking { dsScope.coroutineContext[Job]?.join() }
+            file.delete()
         }
     }
 

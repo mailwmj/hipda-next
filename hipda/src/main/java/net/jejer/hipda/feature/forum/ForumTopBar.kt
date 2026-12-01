@@ -62,6 +62,8 @@ import net.jejer.hipda.ui.designsystem.motion.rememberHiMotionCoroutineScope
 import net.jejer.hipda.ui.designsystem.topbar.hiTopBarTapToScrollTop
 
 internal val FORUM_TOP_BAR_TITLE_ROW_HEIGHT: Dp = 48.dp
+private val FORUM_TOP_BAR_ACTION_SIZE: Dp = 48.dp
+private val FORUM_TOP_BAR_MIN_TITLE_WIDTH: Dp = 48.dp
 private const val TopBarSnapEpsilonPx: Float = 0.5f
 
 @Immutable
@@ -271,99 +273,113 @@ private fun ForumTopBarUpperRow(
         BUY_AND_SELL_CATEGORIES.firstOrNull { it.typeId == normalizedSelectedTypeId } ?: BUY_AND_SELL_CATEGORIES.first()
     }
     val activeCategoryLabel = stringResource(activeCategory.labelRes)
+    val isFiltered = activeCategory.typeId.isNotEmpty()
+    val filterTypeLabel = stringResource(R.string.forum_action_filter_type)
+    val categoryMenuItemLabel = if (isFiltered) "$filterTypeLabel · $activeCategoryLabel" else filterTypeLabel
     val hideUpperRowSemantics by remember(showForumTabs, scrollState) { derivedStateOf { !showForumTabs && scrollState.collapseFraction >= 0.99f } }
+    LaunchedEffect(showCategoryFilter) { if (!showCategoryFilter) categoryMenuExpanded = false }
     LaunchedEffect(scrollState) {
         snapshotFlow { scrollState.collapseFraction >= 0.99f }.distinctUntilChanged().collect { if (it && upperRowHasFocus) focusManager.clearFocus() }
     }
 
     HiCappedFontScale {
-        Row(
-            modifier = Modifier.fillMaxWidth().height(FORUM_TOP_BAR_TITLE_ROW_HEIGHT)
-                .onFocusChanged { upperRowHasFocus = it.hasFocus }
-                .focusProperties { val hidden = scrollState.collapseFraction >= 0.99f; canFocus = !hidden; onEnter = { if (hidden) cancelFocusChange() } }
-                .focusGroup()
-                .then(if (hideUpperRowSemantics) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier)
-                .graphicsLayer { alpha = (1f - scrollState.collapseFraction).coerceIn(0f, 1f) }
-                .padding(start = if (onOpenSidebar != null) 4.dp else 16.dp, end = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (onOpenSidebar != null) {
-                val sidebarInteraction = remember { MutableInteractionSource() }
-                IconButton(onClick = onOpenSidebar, interactionSource = sidebarInteraction, modifier = Modifier.defaultMinSize(48.dp, 48.dp).hiPressScale(sidebarInteraction)) {
-                    Icon(Icons.Rounded.Menu, contentDescription = stringResource(R.string.shell_sidebar_expand), tint = cs.onSurface, modifier = Modifier.size(22.dp))
-                }
-            }
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .then(if (onScrollToTop != null) Modifier.hiTopBarTapToScrollTop(onScrollToTop, enabled = canScrollToTop) else Modifier),
-                contentAlignment = Alignment.CenterStart,
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val startPadding = if (onOpenSidebar != null) 4.dp else 16.dp
+            val totalButtons = (if (onOpenSidebar != null) 1 else 0) + 3
+            val collapseCategoryIntoMore = showCategoryFilter && showSortMenu &&
+                maxWidth < FORUM_TOP_BAR_ACTION_SIZE * totalButtons + startPadding + 4.dp + FORUM_TOP_BAR_MIN_TITLE_WIDTH
+            Row(
+                modifier = Modifier.fillMaxWidth().height(FORUM_TOP_BAR_TITLE_ROW_HEIGHT)
+                    .onFocusChanged { upperRowHasFocus = it.hasFocus }
+                    .focusProperties { val hidden = scrollState.collapseFraction >= 0.99f; canFocus = !hidden; onEnter = { if (hidden) cancelFocusChange() } }
+                    .focusGroup()
+                    .then(if (hideUpperRowSemantics) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier)
+                    .graphicsLayer { alpha = (1f - scrollState.collapseFraction).coerceIn(0f, 1f) }
+                    .padding(start = startPadding, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(title, style = MaterialTheme.typography.titleLarge, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            if (showCategoryFilter) {
-                Box {
-                    val filterInteraction = remember { MutableInteractionSource() }
-                    val isFiltered = normalizedSelectedTypeId.isNotEmpty()
-                    IconButton(
-                        onClick = { categoryMenuExpanded = true },
-                        interactionSource = filterInteraction,
-                        modifier = Modifier
-                            .defaultMinSize(48.dp, 48.dp)
-                            .hiPressScale(filterInteraction)
-                            .semantics { stateDescription = activeCategoryLabel },
-                    ) {
-                        Icon(
-                            imageVector = FilterListVectorIcon,
-                            contentDescription = stringResource(R.string.forum_action_filter_type),
-                            tint = if (isFiltered) cs.primary else cs.onSurface,
-                            modifier = Modifier.size(22.dp),
-                        )
+                if (onOpenSidebar != null) {
+                    val sidebarInteraction = remember { MutableInteractionSource() }
+                    IconButton(onClick = onOpenSidebar, interactionSource = sidebarInteraction, modifier = Modifier.defaultMinSize(48.dp, 48.dp).hiPressScale(sidebarInteraction)) {
+                        Icon(Icons.Rounded.Menu, contentDescription = stringResource(R.string.shell_sidebar_expand), tint = cs.onSurface, modifier = Modifier.size(22.dp))
                     }
-                    DropdownMenu(
-                        expanded = categoryMenuExpanded,
-                        onDismissRequest = { categoryMenuExpanded = false },
-                        modifier = Modifier.background(cs.surfaceContainerHigh),
-                    ) {
-                        BUY_AND_SELL_CATEGORIES.forEach { category ->
-                            val isSelected = category.typeId == normalizedSelectedTypeId
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .then(if (onScrollToTop != null) Modifier.hiTopBarTapToScrollTop(onScrollToTop, enabled = canScrollToTop) else Modifier),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    Text(title, style = MaterialTheme.typography.titleLarge, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                if (showCategoryFilter && !collapseCategoryIntoMore) {
+                    Box {
+                        val filterInteraction = remember { MutableInteractionSource() }
+                        IconButton(
+                            onClick = { categoryMenuExpanded = true },
+                            interactionSource = filterInteraction,
+                            modifier = Modifier.defaultMinSize(48.dp, 48.dp).hiPressScale(filterInteraction).semantics { stateDescription = activeCategoryLabel },
+                        ) {
+                            Icon(FilterListVectorIcon, contentDescription = filterTypeLabel, tint = if (isFiltered) cs.primary else cs.onSurface, modifier = Modifier.size(22.dp))
+                        }
+                        BuyAndSellCategoryDropdownMenu(categoryMenuExpanded, activeCategory.typeId, { categoryMenuExpanded = false }, onSelectTypeId)
+                    }
+                }
+                val newThreadInteraction = remember { MutableInteractionSource() }
+                IconButton(onClick = onNewThreadClick, interactionSource = newThreadInteraction, modifier = Modifier.defaultMinSize(48.dp, 48.dp).hiPressScale(newThreadInteraction)) {
+                    Icon(Icons.Rounded.Edit, contentDescription = stringResource(R.string.forum_action_new_thread), tint = cs.onSurface, modifier = Modifier.size(22.dp))
+                }
+                if (showSortMenu) {
+                    Box {
+                        val moreInteraction = remember { MutableInteractionSource() }
+                        IconButton(onClick = { menuExpanded = true }, interactionSource = moreInteraction, modifier = Modifier.defaultMinSize(48.dp, 48.dp).hiPressScale(moreInteraction)) {
+                            Icon(Icons.Rounded.MoreVert, contentDescription = stringResource(R.string.forum_action_more), tint = cs.onSurface, modifier = Modifier.size(22.dp))
+                        }
+                        DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }, modifier = Modifier.background(cs.surfaceContainerHigh)) {
+                            if (collapseCategoryIntoMore) {
+                                DropdownMenuItem(
+                                    text = { Text(categoryMenuItemLabel) },
+                                    onClick = { menuExpanded = false; categoryMenuExpanded = true },
+                                )
+                            }
                             DropdownMenuItem(
-                                text = { Text(stringResource(category.labelRes)) },
-                                trailingIcon = if (isSelected) ({ Icon(Icons.Rounded.Check, null, tint = cs.primary, modifier = Modifier.size(18.dp)) }) else null,
-                                onClick = {
-                                    categoryMenuExpanded = false
-                                    onSelectTypeId(category.typeId.ifEmpty { null })
-                                },
+                                text = { Text(stringResource(R.string.forum_sort_by_reply)) },
+                                trailingIcon = if (!sortByPostTime) ({ Icon(Icons.Rounded.Check, null, tint = cs.primary, modifier = Modifier.size(18.dp)) }) else null,
+                                onClick = { menuExpanded = false; if (sortByPostTime) onSelectSortByPostTime(false) },
                             )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.forum_sort_by_post)) },
+                                trailingIcon = if (sortByPostTime) ({ Icon(Icons.Rounded.Check, null, tint = cs.primary, modifier = Modifier.size(18.dp)) }) else null,
+                                onClick = { menuExpanded = false; if (!sortByPostTime) onSelectSortByPostTime(true) },
+                            )
+                        }
+                        if (collapseCategoryIntoMore) {
+                            BuyAndSellCategoryDropdownMenu(categoryMenuExpanded, activeCategory.typeId, { categoryMenuExpanded = false }, onSelectTypeId)
                         }
                     }
                 }
             }
-            val newThreadInteraction = remember { MutableInteractionSource() }
-            IconButton(onClick = onNewThreadClick, interactionSource = newThreadInteraction, modifier = Modifier.defaultMinSize(48.dp, 48.dp).hiPressScale(newThreadInteraction)) {
-                Icon(Icons.Rounded.Edit, contentDescription = stringResource(R.string.forum_action_new_thread), tint = cs.onSurface, modifier = Modifier.size(22.dp))
-            }
-            if (showSortMenu) {
-                Box {
-                    val moreInteraction = remember { MutableInteractionSource() }
-                    IconButton(onClick = { menuExpanded = true }, interactionSource = moreInteraction, modifier = Modifier.defaultMinSize(48.dp, 48.dp).hiPressScale(moreInteraction)) {
-                        Icon(Icons.Rounded.MoreVert, contentDescription = stringResource(R.string.forum_action_more), tint = cs.onSurface, modifier = Modifier.size(22.dp))
-                    }
-                    DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }, modifier = Modifier.background(cs.surfaceContainerHigh)) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.forum_sort_by_reply)) },
-                            trailingIcon = if (!sortByPostTime) ({ Icon(Icons.Rounded.Check, null, tint = cs.primary, modifier = Modifier.size(18.dp)) }) else null,
-                            onClick = { menuExpanded = false; if (sortByPostTime) onSelectSortByPostTime(false) },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.forum_sort_by_post)) },
-                            trailingIcon = if (sortByPostTime) ({ Icon(Icons.Rounded.Check, null, tint = cs.primary, modifier = Modifier.size(18.dp)) }) else null,
-                            onClick = { menuExpanded = false; if (!sortByPostTime) onSelectSortByPostTime(true) },
-                        )
-                    }
-                }
-            }
+        }
+    }
+}
+
+@Composable
+private fun BuyAndSellCategoryDropdownMenu(
+    expanded: Boolean,
+    activeTypeId: String,
+    onDismissRequest: () -> Unit,
+    onSelectTypeId: (String?) -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismissRequest, modifier = Modifier.background(cs.surfaceContainerHigh)) {
+        BUY_AND_SELL_CATEGORIES.forEach { category ->
+            val isSelected = category.typeId == activeTypeId
+            DropdownMenuItem(
+                text = { Text(stringResource(category.labelRes)) },
+                trailingIcon = if (isSelected) ({ Icon(Icons.Rounded.Check, null, tint = cs.primary, modifier = Modifier.size(18.dp)) }) else null,
+                onClick = { onDismissRequest(); onSelectTypeId(category.typeId.ifEmpty { null }) },
+            )
         }
     }
 }

@@ -191,7 +191,7 @@ fun rememberMultiPaneSlotHolder(hostViewModel: NextAppHostViewModel): MultiPaneS
 /**
  * M5 完整多栏阅读引擎（单栏 / 图标轨单栏 / 紧凑与完整三栏 / 物理铰链双栏 / 全屏阅读）：
  * - 三栏中右分隔线由父容器 `Box` 横向门控手势驱动 [PaneDividerController] 连续拖拽（拖动态同步像素状态、松手死区与切档走 `Animatable` + `HiMotion.spatialSnap()`），
- *   不遮挡中栏右上「更多」/右栏左上「返回」及列表竖滑（R-E3 B1），空右栏每帧严格 `≥ 220dp` 且不含 `0dp`（B4-E3 ①）；
+ *   不遮挡中栏右上「更多」/右栏左上「返回」及列表竖滑（R-E3 B1），空右栏每帧严格 `≥ 160dp` 且不含 `0dp`（B4-E3 ①）；
  * - 消费外层提升的 [slotHolder] 并按分支快照 [destination] 渲染，跨一级目的地保留全部 `LazyListState`
  *   且切页过渡期间同页与同玻璃源绝不双份挂载（R-E3 B2）；
  * - 详情顶栏 `全屏阅读 / 显示列表` 联动隐藏左中栏并释放中栏玻璃源；铰链双栏强制 `useGlassTopBar = false` 守 3 区域上限。

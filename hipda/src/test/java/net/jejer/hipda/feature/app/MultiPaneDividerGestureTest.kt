@@ -187,8 +187,8 @@ class MultiPaneDividerGestureTest {
                     composeRule.mainClock.advanceTimeByFrame()
                     val wDp = with(density) { composeRule.onNode(paneMatcher("列表")).fetchSemanticsNode().boundsInRoot.width.toDp().value }
                     assertTrue(
-                        "B4-E3 ①（M2 连续拖动）：第 $frame 帧中栏宽 ${wDp}dp 跌破空右栏硬底线 220dp",
-                        wDp >= 219.5f,
+                        "B4-E3 ①（M2/U27 连续拖动）：第 $frame 帧中栏宽 ${wDp}dp 跌破空右栏硬底线 160dp",
+                        wDp >= 159.5f,
                     )
                 }
             } finally {
@@ -196,7 +196,7 @@ class MultiPaneDividerGestureTest {
             }
             composeRule.waitForIdle()
             val settledWidth = with(density) { composeRule.onNode(paneMatcher("列表")).fetchSemanticsNode().boundsInRoot.width.toDp().value }
-            assertEquals("松手后必须停留在连续拖动下限 220dp（不收起、不弹回）", 220f, settledWidth, 1f)
+            assertEquals("松手后必须停留在连续拖动下限 160dp（不收起、不弹回）", 160f, settledWidth, 1f)
         }
 
         verifyEmptyRightPaneFloor(expectedDefaultDp = 274f)

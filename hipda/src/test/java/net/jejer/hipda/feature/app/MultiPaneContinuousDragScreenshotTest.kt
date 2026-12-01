@@ -28,8 +28,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * M2 三栏中右分隔线连续拖动新增 Roborazzi 截图基线（共 2 张）：
- * 1. `multipane_drag_min220_w749_light`：`749×559` 拖至 `220dp` 中栏下限 + 右栏 `465dp ≥ 360dp`；
+ * M2 / U27 三栏中右分隔线连续拖动 Roborazzi 截图基线（共 2 张）：
+ * 1. `multipane_drag_min160_w749_light`：`749×559` 拖至 `160dp` 中栏下限 + 右栏 `525dp ≥ 360dp`；
  * 2. `multipane_drag_custom_w933_dark`：`933×696` 连续拖至自定义中间宽 `340dp`，深色模式。
  */
 @RunWith(RobolectricTestRunner::class)
@@ -45,7 +45,7 @@ class MultiPaneContinuousDragScreenshotTest {
 
     @Test
     @Config(qualifiers = FeatureScreenshotQualifiers.FOLD8_LANDSCAPE_749_559)
-    fun multipane_drag_min220_w749_light() {
+    fun multipane_drag_min160_w749_light() {
         val harness = createHarness(ThemeMode.LIGHT)
         composeRule.setContent {
             harness.RenderRoot(glassEnvironment = GlassEnvironmentState.RefractionAndBlur)
@@ -53,13 +53,13 @@ class MultiPaneContinuousDragScreenshotTest {
         composeRule.waitForIdle()
 
         val density = composeRule.density
-        // 749×559 默认中栏 274dp -> 向左连续拖动 54dp 落到 220dp 下限
+        // 749×559 默认中栏 274dp -> 向左连续拖动 114dp 落到 160dp 下限
         composeRule.onNodeWithTag(HiShellTestTags.PaneDivider).performTouchInput {
             down(center)
-            moveBy(Offset(with(density) { -27.dp.toPx() }, 0f))
-            advanceEventTime(16L)
-            moveBy(Offset(with(density) { -27.dp.toPx() }, 0f))
-            advanceEventTime(16L)
+            repeat(3) {
+                moveBy(Offset(with(density) { -38.dp.toPx() }, 0f))
+                advanceEventTime(16L)
+            }
             up()
         }
         composeRule.waitForIdle()
@@ -70,12 +70,12 @@ class MultiPaneContinuousDragScreenshotTest {
         val detailWidthDp = with(density) {
             composeRule.onNode(paneMatcher("正文")).fetchSemanticsNode().boundsInRoot.width.toDp().value
         }
-        assertEquals("749×559 连续拖至 220dp 下限应停留在 220dp", 220f, listWidthDp, 1f)
-        assertTrue("右栏必须守住 ≥ 360dp 底线（预期 465dp），实际=$detailWidthDp", detailWidthDp >= 464f)
-        assertEquals(220, harness.settingsRepo.settingsFlow.value.paneMiddleWidthLandscapeDp)
+        assertEquals("749×559 连续拖至 160dp 下限应停留在 160dp", 160f, listWidthDp, 1f)
+        assertTrue("右栏必须守住 ≥ 360dp 底线（预期 525dp），实际=$detailWidthDp", detailWidthDp >= 524f)
+        assertEquals(160, harness.settingsRepo.settingsFlow.value.paneMiddleWidthLandscapeDp)
 
         composeRule.assertGlassSurfaceCountAtMost(HiGlassTokens.MaxGlassSurfacesOnScreen)
-        composeRule.onRoot().captureHiSnapshot("multipane_drag_min220_w749_light")
+        composeRule.onRoot().captureHiSnapshot("multipane_drag_min160_w749_light")
     }
 
     @Test
