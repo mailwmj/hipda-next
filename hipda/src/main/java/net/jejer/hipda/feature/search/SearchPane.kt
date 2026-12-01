@@ -155,7 +155,6 @@ internal fun SearchScreenContent(
                         isTitleBold = item.isTitleBold,
                         rowBackground = rowBg,
                         avatarUrl = item.avatarUrl,
-                        allowAvatarLayout = true,
                     ) {
                         navArgs?.let(onOpenThread)
                     }

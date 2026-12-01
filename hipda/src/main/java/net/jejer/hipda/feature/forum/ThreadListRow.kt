@@ -60,12 +60,11 @@ val THREAD_ROW_ULTRA_COMPACT_WIDTH_THRESHOLD: Dp = 220.dp
 const val THREAD_TITLE_READ_DARK_ALPHA: Float = 0.74f
 
 internal const val THREAD_ROW_SELECTED_ALPHA: Float = 0.36f
-internal const val THREAD_ROW_SELECTED_LIGHT_ALPHA: Float = 0.12f
-internal const val THREAD_ROW_SELECTED_DARK_ALPHA: Float = 0.14f
+private const val THREAD_ROW_SELECTED_LIGHT_ALPHA: Float = 0.14f
+private const val THREAD_ROW_SELECTED_DARK_ALPHA: Float = 0.14f
 private const val STICKY_PIN_INLINE_ID: String = "sticky_pin"
 internal val THREAD_ROW_AVATAR_SIZE: Dp = 18.dp
 internal val THREAD_ROW_LARGE_AVATAR_SIZE: Dp = 36.dp
-internal val THREAD_ROW_AVATAR_TOP_OFFSET: Dp = 2.dp
 private const val THREAD_AVATAR_INITIAL_FONT_RATIO: Float = 0.55f
 private const val THREAD_LARGE_AVATAR_INITIAL_FONT_RATIO: Float = 0.45f
 
@@ -128,15 +127,11 @@ fun resolveThreadRowBackground(colorScheme: ColorScheme, selected: Boolean): Col
 
 /**
  * 帖子列表选中行不透明底色（U26）：
- * 以 `primary @ α`（浅色 0.12、深色与纯黑 0.14）合成于 `surfaceContainer`，不依赖 `secondaryContainer`。
+ * 以 `primary @ α`（浅色、深色与纯黑均为 0.14）合成于 `surfaceContainer`，不依赖 `secondaryContainer`。
  */
-fun resolveThreadRowSelectedBackground(
-    colorScheme: ColorScheme,
-    isDark: Boolean,
-): Color {
-    val alpha = if (isDark) THREAD_ROW_SELECTED_DARK_ALPHA else THREAD_ROW_SELECTED_LIGHT_ALPHA
-    return colorScheme.primary.copy(alpha = alpha).compositeOver(colorScheme.surfaceContainer)
-}
+fun resolveThreadRowSelectedBackground(colorScheme: ColorScheme, isDark: Boolean): Color =
+    colorScheme.primary.copy(alpha = if (isDark) THREAD_ROW_SELECTED_DARK_ALPHA else THREAD_ROW_SELECTED_LIGHT_ALPHA)
+        .compositeOver(colorScheme.surfaceContainer)
 
 fun resolveThreadRowZebraBackground(
     colorScheme: ColorScheme,
@@ -148,14 +143,17 @@ fun resolveThreadRowZebraBackground(
 fun resolveThreadRowDividerStartIndent(
     layout: HiThreadListLayout,
     availableWidth: Dp,
-    allowAvatarLayout: Boolean = true,
+    allowAvatarLayout: Boolean,
 ): Dp = when {
-    availableWidth != Dp.Unspecified && availableWidth < THREAD_ROW_ULTRA_COMPACT_WIDTH_THRESHOLD -> 12.dp
+    availableWidth < THREAD_ROW_ULTRA_COMPACT_WIDTH_THRESHOLD -> 12.dp
     allowAvatarLayout &&
         layout == HiThreadListLayout.AVATAR &&
-        (availableWidth == Dp.Unspecified || availableWidth >= THREAD_ROW_AVATAR_LAYOUT_MIN_WIDTH) -> 64.dp
+        availableWidth >= THREAD_ROW_AVATAR_LAYOUT_MIN_WIDTH -> 64.dp
     else -> 16.dp
 }
+
+internal fun resolveLargeAvatarTopOffset(titleFirstLineHeight: Dp): Dp =
+    ((titleFirstLineHeight - THREAD_ROW_LARGE_AVATAR_SIZE) * 0.5f).coerceIn(2.dp, 8.dp)
 
 /** 论坛帖子列表项：支持标准/头像布局、斑马格开关、窄宽度退让与通栏方角选中底色。 */
 @Composable
@@ -194,8 +192,6 @@ private fun ThreadListRowContent(
     val cs = MaterialTheme.colorScheme
     val themeState = HiTheme.state
     val darkTheme = themeState.darkTheme
-    val pureBlack = themeState.pureBlack
-    val zebraEnabled = !pureBlack && themeState.threadListZebra
     val isUltraNarrow = availableWidth < THREAD_ROW_ULTRA_COMPACT_WIDTH_THRESHOLD
     val useAvatarLayout = themeState.threadListLayout == HiThreadListLayout.AVATAR && availableWidth >= THREAD_ROW_AVATAR_LAYOUT_MIN_WIDTH
     val showInlineAvatar = !isUltraNarrow && !useAvatarLayout
@@ -211,7 +207,7 @@ private fun ThreadListRowContent(
     val rowBg = if (selected) {
         resolveThreadRowSelectedBackground(cs, darkTheme)
     } else {
-        resolveThreadRowZebraBackground(cs, rowIndex, pureBlack, zebraEnabled)
+        resolveThreadRowZebraBackground(cs, rowIndex, pureBlack = false, zebraEnabled = themeState.threadListZebra)
     }
     val titleColor = remember(cs, summary.titleColor, rowBg, item.isVisited, darkTheme) {
         resolveHighlightedThreadTitleColor(cs, summary.titleColor, rowBg, item.isVisited, darkTheme)
@@ -330,7 +326,7 @@ private fun ThreadListRowContent(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.Top,
         ) {
-            Box(Modifier.padding(top = THREAD_ROW_AVATAR_TOP_OFFSET)) {
+            Box(Modifier.padding(top = resolveLargeAvatarTopOffset(with(LocalDensity.current) { titleStyle.lineHeight.toDp() }))) {
                 ThreadAuthorAvatar(summary.avatarUrl, trimmedAuthor, THREAD_ROW_LARGE_AVATAR_SIZE)
             }
             Column(

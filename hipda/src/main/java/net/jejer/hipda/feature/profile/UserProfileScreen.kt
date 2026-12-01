@@ -39,7 +39,6 @@ import net.jejer.hipda.feature.common.*
 import net.jejer.hipda.feature.forum.resolveThreadRowDividerStartIndent
 import net.jejer.hipda.feature.forum.resolveThreadRowZebraBackground
 import net.jejer.hipda.feature.mine.ListLoadMoreButton
-import net.jejer.hipda.feature.mine.LocalMineListWidth
 import net.jejer.hipda.feature.mine.MineThreadDivider
 import net.jejer.hipda.feature.mine.MineThreadRow
 import net.jejer.hipda.ui.designsystem.HI_HIGHLIGHTER_TAB_ROW_HEIGHT
@@ -332,43 +331,40 @@ private fun ProfileThreadsTab(uiState: UserProfileUiState, listState: LazyListSt
         LaunchedEffect(shouldLoadMore) { if (shouldLoadMore) latestOnLoadMore() }
 
         val themeState = HiTheme.state
-        val pureBlack = themeState.pureBlack
-        val zebraEnabled = !pureBlack && themeState.threadListZebra
-        val showDividers = !zebraEnabled
         val openLastPageLabel = stringResource(R.string.common_action_open_last_page)
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            val dividerStartIndent = resolveThreadRowDividerStartIndent(themeState.threadListLayout, maxWidth, allowAvatarLayout = false)
-            CompositionLocalProvider(LocalMineListWidth provides maxWidth) {
-                LazyColumn(state = listState, contentPadding = PaddingValues(top = 4.dp, bottom = contentPadding.calculateBottomPadding() + 24.dp), modifier = Modifier.fillMaxSize()) {
-                    itemsIndexed(items, key = { idx, it -> "${idx}:${it.tid.orEmpty()}:${it.pid.orEmpty()}" }) { index, item ->
-                        val tid = item.tid?.trim().orEmpty()
-                        val navArgs = ThreadNavArgs(tid, item.title, forumName = item.forumName, author = item.author ?: uiState.displayUsername.ifBlank { null }, targetPid = item.pid)
-                        val rowBg = resolveThreadRowZebraBackground(MaterialTheme.colorScheme, index, pureBlack, zebraEnabled)
-                        Column(Modifier.fillMaxWidth().background(rowBg)) {
-                            MineThreadRow(
-                                title = item.title,
-                                forumName = item.forumName,
-                                author = navArgs.author,
-                                time = item.time,
-                                enabled = tid.isNotEmpty(),
-                                onLongClickLabel = openLastPageLabel,
-                                onLongClick = { onOpenThread(navArgs.copy(openLastPage = true)) },
-                                titleColor = item.titleColor,
-                                isTitleBold = item.isTitleBold,
-                                rowBackground = rowBg,
-                            ) {
-                                onOpenThread(navArgs)
-                            }
-                            if (showDividers) MineThreadDivider(dividerStartIndent)
+            val rowWidth = maxWidth
+            val dividerStartIndent = resolveThreadRowDividerStartIndent(themeState.threadListLayout, rowWidth, allowAvatarLayout = false)
+            LazyColumn(state = listState, contentPadding = PaddingValues(top = 4.dp, bottom = contentPadding.calculateBottomPadding() + 24.dp), modifier = Modifier.fillMaxSize()) {
+                itemsIndexed(items, key = { idx, it -> "${idx}:${it.tid.orEmpty()}:${it.pid.orEmpty()}" }) { index, item ->
+                    val tid = item.tid?.trim().orEmpty()
+                    val navArgs = ThreadNavArgs(tid, item.title, forumName = item.forumName, author = item.author ?: uiState.displayUsername.ifBlank { null }, targetPid = item.pid)
+                    val rowBg = resolveThreadRowZebraBackground(MaterialTheme.colorScheme, index, pureBlack = false, zebraEnabled = themeState.threadListZebra)
+                    Column(Modifier.fillMaxWidth().background(rowBg)) {
+                        MineThreadRow(
+                            title = item.title,
+                            forumName = item.forumName,
+                            author = navArgs.author,
+                            time = item.time,
+                            enabled = tid.isNotEmpty(),
+                            onLongClickLabel = openLastPageLabel,
+                            onLongClick = { onOpenThread(navArgs.copy(openLastPage = true)) },
+                            titleColor = item.titleColor,
+                            isTitleBold = item.isTitleBold,
+                            rowBackground = rowBg,
+                            availableWidth = rowWidth,
+                        ) {
+                            onOpenThread(navArgs)
                         }
+                        if (!themeState.threadListZebra) MineThreadDivider(dividerStartIndent)
                     }
-                    item("threads_footer") {
-                        when {
-                            uiState.isLoadingNextThreadsPage -> HiListFooter(HiFooterState.Loading)
-                            uiState.nextThreadsPageFailed -> HiListFooter(HiFooterState.Failed(latestOnLoadMore))
-                            uiState.autoLoadMoreThreadsPaused && uiState.hasNextThreadsPage -> ListLoadMoreButton(latestOnLoadMore)
-                            !uiState.hasNextThreadsPage -> HiListFooter(HiFooterState.End)
-                        }
+                }
+                item("threads_footer") {
+                    when {
+                        uiState.isLoadingNextThreadsPage -> HiListFooter(HiFooterState.Loading)
+                        uiState.nextThreadsPageFailed -> HiListFooter(HiFooterState.Failed(latestOnLoadMore))
+                        uiState.autoLoadMoreThreadsPaused && uiState.hasNextThreadsPage -> ListLoadMoreButton(latestOnLoadMore)
+                        !uiState.hasNextThreadsPage -> HiListFooter(HiFooterState.End)
                     }
                 }
             }

@@ -142,6 +142,7 @@ import net.jejer.hipda.ui.designsystem.HiLightBackground
 import net.jejer.hipda.ui.designsystem.HiTheme
 import net.jejer.hipda.ui.designsystem.HiThemeMode
 import net.jejer.hipda.ui.designsystem.HiThreadListLayout
+import net.jejer.hipda.ui.designsystem.hiTypographyTokens
 import net.jejer.hipda.ui.designsystem.glass.wcagContrastRatio
 import net.jejer.hipda.ui.designsystem.hiColorSchemeFromSeed
 import net.jejer.hipda.ui.designsystem.state.HiLoadState
@@ -848,11 +849,24 @@ class U26ThreadListLayoutTest {
             waitForIdle()
             val d = density.density
             val initialNode = onNode(hasText("A") and hasAnyAncestor(hasTestTag("row_30sp")), useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode()
+            val titleNode = onNode(hasText("单行短标题") and hasAnyAncestor(hasTestTag("row_30sp")), useUnmergedTree = true).fetchSemanticsNode()
             val avatarNode = requireNotNull(initialNode.parent)
             val avatarBounds = avatarNode.boundsInRoot
             val initialBounds = initialNode.boundsInRoot
             assertEquals("30sp+1.3x 下头像宽仍须为 36dp", 36f, avatarBounds.width / d, 0.5f)
             assertEquals("30sp+1.3x 下头像高仍须为 36dp", 36f, avatarBounds.height / d, 0.5f)
+            val expectedOffsetDp = with(Density(d, fontScale = 1.3f)) {
+                resolveLargeAvatarTopOffset(hiTypographyTokens(HiFontSizeStep.STEP_10).threadTitle.lineHeight.toDp()).value
+            }
+            assertEquals(
+                "30sp+1.3x 下头像顶部应按 ((首行行高 - 36dp) * 0.5).coerceIn(2dp, 8dp) 对齐首行重心",
+                expectedOffsetDp,
+                (avatarBounds.top - titleNode.boundsInRoot.top) / d,
+                0.5f,
+            )
+            assertEquals(2.dp, resolveLargeAvatarTopOffset(22.4.dp))
+            assertEquals(3.dp, resolveLargeAvatarTopOffset(42.dp))
+            assertEquals(8.dp, resolveLargeAvatarTopOffset(54.6.dp))
             assertTrue(
                 "30sp+1.3x 下首字母 bounds($initialBounds) 不得溢出 36dp 头像圆框($avatarBounds)",
                 initialBounds.left >= avatarBounds.left - 0.5f &&

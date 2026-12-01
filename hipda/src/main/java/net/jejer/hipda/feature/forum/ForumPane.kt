@@ -265,7 +265,7 @@ fun ForumPane(
                         indicator = { PullToRefreshDefaults.Indicator(pullState, uiState.isRefreshing, Modifier.align(Alignment.TopCenter).padding(top = topBarExpandedHeight)) },
                     ) {
                         val themeState = HiTheme.state
-                        val showDividers = themeState.pureBlack || !themeState.threadListZebra
+                        val showDividers = !themeState.threadListZebra
                         val dividerStartIndent = resolveThreadRowDividerStartIndent(themeState.threadListLayout, rowAvailableWidth, allowAvatarLayout = true)
                         LazyColumn(state = listState, modifier = Modifier.fillMaxSize().then(glassSourceModifier), contentPadding = listContentPadding) {
                             itemsIndexed(items = uiState.items, key = { _, item -> item.tid }) { index, item ->

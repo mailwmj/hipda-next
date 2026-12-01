@@ -60,9 +60,6 @@ internal fun BrowseHistoryScreenContent(
 ) {
     val cs = MaterialTheme.colorScheme
     val themeState = HiTheme.state
-    val pureBlack = themeState.pureBlack
-    val zebraEnabled = !pureBlack && themeState.threadListZebra
-    val showDividers = !zebraEnabled
     val title = stringResource(R.string.shell_sidebar_history)
     val isScrolled by rememberListScrolled(listState)
     val scrollToTop = rememberHiScrollToTopAction(listState)
@@ -87,34 +84,33 @@ internal fun BrowseHistoryScreenContent(
                     val layoutDir = LocalLayoutDirection.current
                     val rowWidth = (maxWidth - listBottomPadding.calculateStartPadding(layoutDir) - listBottomPadding.calculateEndPadding(layoutDir)).coerceAtLeast(0.dp)
                     val dividerStartIndent = resolveThreadRowDividerStartIndent(themeState.threadListLayout, rowWidth, allowAvatarLayout = false)
-                    CompositionLocalProvider(LocalMineListWidth provides rowWidth) {
-                        LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = listBottomPadding) {
-                            itemsIndexed(items = uiState.items, key = { _, it -> it.tid }) { index, item ->
-                                val formattedTime = remember(item.lastVisitedAt) { formatHistoryTimestamp(item.lastVisitedAt) }
-                                val navArgs = ThreadNavArgs(item.tid, item.title, item.fid.toIntOrNull() ?: 0, item.forumName.takeIf(String::isNotBlank), item.author.takeIf(String::isNotBlank))
-                                val rowBg = resolveThreadRowZebraBackground(cs, index, pureBlack, zebraEnabled)
-                                Column(
-                                    Modifier
-                                        .animateItem(HiMotion.effectsDefault(), HiMotion.spatialDefault(), HiMotion.exit(HiMotion.effectsDefault()))
-                                        .fillMaxWidth()
-                                        .background(rowBg),
+                    LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = listBottomPadding) {
+                        itemsIndexed(items = uiState.items, key = { _, it -> it.tid }) { index, item ->
+                            val formattedTime = remember(item.lastVisitedAt) { formatHistoryTimestamp(item.lastVisitedAt) }
+                            val navArgs = ThreadNavArgs(item.tid, item.title, item.fid.toIntOrNull() ?: 0, item.forumName.takeIf(String::isNotBlank), item.author.takeIf(String::isNotBlank))
+                            val rowBg = resolveThreadRowZebraBackground(cs, index, pureBlack = false, zebraEnabled = themeState.threadListZebra)
+                            Column(
+                                Modifier
+                                    .animateItem(HiMotion.effectsDefault(), HiMotion.spatialDefault(), HiMotion.exit(HiMotion.effectsDefault()))
+                                    .fillMaxWidth()
+                                    .background(rowBg),
+                            ) {
+                                MineThreadRow(
+                                    title = item.title,
+                                    forumName = item.forumName,
+                                    author = item.author,
+                                    time = formattedTime,
+                                    referenceDate = referenceDate,
+                                    dismissDesc = deleteDesc,
+                                    onDismiss = { vm?.deleteItem(item) },
+                                    onLongClickLabel = openLastPageLabel,
+                                    onLongClick = { onOpenThread(navArgs.copy(openLastPage = true)) },
+                                    rowBackground = rowBg,
+                                    availableWidth = rowWidth,
                                 ) {
-                                    MineThreadRow(
-                                        title = item.title,
-                                        forumName = item.forumName,
-                                        author = item.author,
-                                        time = formattedTime,
-                                        referenceDate = referenceDate,
-                                        dismissDesc = deleteDesc,
-                                        onDismiss = { vm?.deleteItem(item) },
-                                        onLongClickLabel = openLastPageLabel,
-                                        onLongClick = { onOpenThread(navArgs.copy(openLastPage = true)) },
-                                        rowBackground = rowBg,
-                                    ) {
-                                        onOpenThread(navArgs)
-                                    }
-                                    if (showDividers) MineThreadDivider(dividerStartIndent)
+                                    onOpenThread(navArgs)
                                 }
+                                if (!themeState.threadListZebra) MineThreadDivider(dividerStartIndent)
                             }
                         }
                     }

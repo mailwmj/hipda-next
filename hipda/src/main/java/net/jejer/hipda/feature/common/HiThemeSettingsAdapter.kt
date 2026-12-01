@@ -12,8 +12,8 @@ data class HiThemeConfig(
     val fontSizeStep: HiFontSizeStep,
     val lineHeightPreset: HiLineHeightPreset,
     val lightBackground: HiLightBackground = HiLightBackground.STANDARD,
-    val threadListLayout: HiThreadListLayout = HiThreadListLayout.STANDARD,
-    val threadListZebra: Boolean = true,
+    val threadListLayout: HiThreadListLayout,
+    val threadListZebra: Boolean,
 )
 
 /** 无损适配层：将 [AppSettings] 映射到设计系统 `HiTheme` 参数。 */

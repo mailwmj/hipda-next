@@ -37,12 +37,12 @@ import net.jejer.hipda.data.network.access.*
 import net.jejer.hipda.feature.common.*
 import net.jejer.hipda.feature.forum.THREAD_ROW_AVATAR_LAYOUT_MIN_WIDTH
 import net.jejer.hipda.feature.forum.THREAD_ROW_AVATAR_SIZE
-import net.jejer.hipda.feature.forum.THREAD_ROW_AVATAR_TOP_OFFSET
 import net.jejer.hipda.feature.forum.THREAD_ROW_LARGE_AVATAR_SIZE
 import net.jejer.hipda.feature.forum.THREAD_ROW_ULTRA_COMPACT_WIDTH_THRESHOLD
 import net.jejer.hipda.feature.forum.ThreadAuthorAvatar
 import net.jejer.hipda.feature.forum.formatThreadTime
 import net.jejer.hipda.feature.forum.resolveHighlightedThreadTitleColor
+import net.jejer.hipda.feature.forum.resolveLargeAvatarTopOffset
 import net.jejer.hipda.feature.forum.resolveThreadRowDividerStartIndent
 import net.jejer.hipda.feature.forum.resolveThreadRowZebraBackground
 import net.jejer.hipda.feature.forum.resolveThreadTitleFontWeight
@@ -56,7 +56,8 @@ import net.jejer.hipda.ui.designsystem.topbar.HiSolidTopBar
 private const val MINE_PREFETCH_THRESHOLD: Int = 4
 private val historyTimeFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.US)
 private val FAVORITE_PERMISSION_KEYWORDS = listOf("无权", "权限", "不允许访问", "等级不够")
-internal val LocalMineListWidth = compositionLocalOf { Dp.Unspecified }
+@Immutable private data class MineListRowContext(val availableWidth: Dp = Dp.Unspecified, val allowAvatarLayout: Boolean = false)
+private val LocalMineListRowContext = compositionLocalOf { MineListRowContext() }
 
 private data class MinePrefetchTick<T>(
     val state: PagedTabState<T>,
@@ -241,16 +242,13 @@ internal fun <T> MinePaginatedList(
                 PullToRefreshBox(isRefreshing = tabState.isRefreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
                     BoxWithConstraints(Modifier.fillMaxSize()) {
                         val themeState = HiTheme.state
-                        val pureBlack = themeState.pureBlack
-                        val zebraEnabled = !pureBlack && themeState.threadListZebra
-                        val showDividers = !zebraEnabled
                         val layoutDir = LocalLayoutDirection.current
                         val rowWidth = (maxWidth - listBottomPadding.calculateStartPadding(layoutDir) - listBottomPadding.calculateEndPadding(layoutDir)).coerceAtLeast(0.dp)
                         val dividerStartIndent = resolveThreadRowDividerStartIndent(themeState.threadListLayout, rowWidth, allowAvatarLayout = allowAvatarLayout)
-                        CompositionLocalProvider(LocalMineListWidth provides rowWidth) {
+                        CompositionLocalProvider(LocalMineListRowContext provides MineListRowContext(rowWidth, allowAvatarLayout)) {
                             LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = listBottomPadding) {
                                 itemsIndexed(items = tabState.items, key = { _, item -> itemKey(item) }) { index, item ->
-                                    val rowBg = resolveThreadRowZebraBackground(MaterialTheme.colorScheme, index, pureBlack, zebraEnabled)
+                                    val rowBg = resolveThreadRowZebraBackground(MaterialTheme.colorScheme, index, pureBlack = false, zebraEnabled = themeState.threadListZebra)
                                     Column(
                                         Modifier
                                             .animateItem(HiMotion.effectsDefault(), HiMotion.spatialDefault(), HiMotion.exit(HiMotion.effectsDefault()))
@@ -258,7 +256,7 @@ internal fun <T> MinePaginatedList(
                                             .background(rowBg),
                                     ) {
                                         itemContent(item, rowBg)
-                                        if (showDividers) MineThreadDivider(dividerStartIndent)
+                                        if (!themeState.threadListZebra) MineThreadDivider(dividerStartIndent)
                                     }
                                 }
                                 item("mine_footer") {
@@ -292,7 +290,7 @@ internal fun ListLoadMoreButton(onClick: () -> Unit) {
 }
 
 @Composable
-internal fun MineThreadDivider(startIndent: Dp = 16.dp) {
+internal fun MineThreadDivider(startIndent: Dp) {
     HorizontalDivider(
         Modifier.padding(start = startIndent),
         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
@@ -317,10 +315,10 @@ internal fun MineThreadRow(
     isTitleBold: Boolean = false,
     rowBackground: Color = MaterialTheme.colorScheme.background,
     avatarUrl: String? = null,
-    allowAvatarLayout: Boolean = false,
-    availableWidth: Dp = LocalMineListWidth.current,
+    availableWidth: Dp = LocalMineListRowContext.current.availableWidth,
     onClick: () -> Unit,
 ) {
+    val allowAvatarLayout = LocalMineListRowContext.current.allowAvatarLayout
     if (availableWidth != Dp.Unspecified) {
         MineThreadRowContent(
             title, preview, forumName, author, time, dismissDesc, onDismiss,
@@ -414,7 +412,7 @@ private fun MineThreadRowContent(
         horizontalArrangement = Arrangement.spacedBy(if (useAvatarLayout) 12.dp else 8.dp),
     ) {
         if (useAvatarLayout) {
-            Box(Modifier.padding(top = THREAD_ROW_AVATAR_TOP_OFFSET)) {
+            Box(Modifier.padding(top = resolveLargeAvatarTopOffset(with(LocalDensity.current) { titleStyle.lineHeight.toDp() }))) {
                 ThreadAuthorAvatar(avatarUrl, trimmedAuthor, THREAD_ROW_LARGE_AVATAR_SIZE)
             }
         }
