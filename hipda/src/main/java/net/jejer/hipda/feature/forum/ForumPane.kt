@@ -25,7 +25,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import net.jejer.hipda.R
 import net.jejer.hipda.data.network.access.AccessPriority
@@ -73,6 +75,7 @@ fun ForumPane(
     onManageForumsClick: () -> Unit = {},
     viewModel: ForumViewModel = viewModel(),
     topBarScrollState: ForumTopBarScrollState = rememberForumTopBarScrollState(collapsible = chromeSpec.showForumTabs || chromeSpec.onOpenSidebar != null),
+    reselectCommands: Flow<ForumReselectCommand> = emptyFlow(),
 ) {
     LaunchedEffect(source) { viewModel.bindSource(source) }
     val uiState = viewModel.uiState.collectAsStateWithLifecycle().value
@@ -126,6 +129,16 @@ fun ForumPane(
     }
     val coroutineScope = rememberCoroutineScope()
     val scrollToTop = rememberHiScrollToTopAction(listState) { topBarScrollState.expand() }
+    val latestScrollToTop by rememberUpdatedState(scrollToTop)
+    LaunchedEffect(reselectCommands, viewModel) {
+        reselectCommands.collect { command ->
+            latestScrollToTop()
+            if (command == ForumReselectCommand.ScrollToTopAndRefresh) {
+                val live = viewModel.uiState.value
+                if (!live.isRefreshing && !live.isLoading) viewModel.refresh()
+            }
+        }
+    }
     val latestSelectedTypeId by rememberUpdatedState(uiState.selectedTypeId)
     val onSelectTypeId = remember(viewModel, listState, topBarScrollState, coroutineScope) {
         { typeId: String? ->

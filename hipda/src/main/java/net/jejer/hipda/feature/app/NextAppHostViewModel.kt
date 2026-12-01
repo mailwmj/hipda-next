@@ -1,6 +1,7 @@
 package net.jejer.hipda.feature.app
 
 import android.content.Intent
+import android.os.SystemClock
 import androidx.lifecycle.HasDefaultViewModelProviderFactory
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -29,6 +30,7 @@ import net.jejer.hipda.data.settings.SettingsRepository
 import net.jejer.hipda.data.threaddetail.ThreadDetailLoadResult
 import net.jejer.hipda.data.threaddetail.ThreadDetailRepository
 import net.jejer.hipda.feature.common.ForumListSource
+import net.jejer.hipda.feature.common.ForumReselectCommand
 import net.jejer.hipda.feature.common.LoginOverlayMode
 import net.jejer.hipda.feature.common.SettingsGroup
 import net.jejer.hipda.feature.common.SmsConversationArgs
@@ -41,6 +43,9 @@ import net.jejer.hipda.ui.shell.ShellPaneLayoutMode
 import net.jejer.hipda.ui.shell.ShellSidebarEntry
 import net.jejer.hipda.ui.shell.mapDestinationToSidebarEntry
 import net.jejer.hipda.ui.shell.toShellDestination
+
+/** 已选中「论坛」列表态双击触发刷新的最大时间窗口（毫秒）。 */
+const val FORUM_RESELECT_DOUBLE_TAP_WINDOW_MS: Long = 400L
 
 /** 外部链接/站内跳转异步解析失败或无法识别时发给宿主 Snackbar 的反馈事件。 */
 sealed interface DeepLinkFeedbackEvent {
@@ -64,6 +69,7 @@ class NextAppHostViewModel internal constructor(
     private val notificationScheduler: NotificationScheduler?,
     private val releaseNotesPromptStore: ReleaseNotesPromptStore?,
     private val currentVersionCode: Int,
+    private val clockMs: () -> Long = SystemClock::elapsedRealtime,
 ) : ViewModel() {
 
     @Inject
@@ -98,6 +104,8 @@ class NextAppHostViewModel internal constructor(
     private var deepLinkResolveGen: Long = 0L
     private var threadNavSeq: Long = 0L
     private var nextUserProfileNavId: Long = 0L
+    private var lastForumReselectMs: Long? = null
+    private var lastAccountUid: Any? = Unit
 
     private val _state = MutableStateFlow(NextAppState())
     val state: StateFlow<NextAppState> = _state.asStateFlow()
@@ -113,6 +121,9 @@ class NextAppHostViewModel internal constructor(
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
     val deepLinkFeedback: SharedFlow<DeepLinkFeedbackEvent> = _deepLinkFeedback.asSharedFlow()
+
+    private val _forumReselectCommands = MutableSharedFlow<ForumReselectCommand>(extraBufferCapacity = 8, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    val forumReselectCommands: SharedFlow<ForumReselectCommand> = _forumReselectCommands.asSharedFlow()
 
     init {
         notificationScheduler?.let { scheduler ->
@@ -227,6 +238,11 @@ class NextAppHostViewModel internal constructor(
         }
     }
 
+    fun syncAccountUid(uid: String?) {
+        if (lastAccountUid !== Unit && lastAccountUid != uid) lastForumReselectMs = null
+        lastAccountUid = uid
+    }
+
     fun openMessagesDestination(smsUnreadCount: Int, notifyUnreadCount: Int) {
         cancelDeepLinkResolve()
         hasMutatedState = true
@@ -237,9 +253,13 @@ class NextAppHostViewModel internal constructor(
         }
     }
 
-    fun selectDestination(destination: ShellDestination) {
+    fun selectDestination(destination: ShellDestination, layoutMode: ShellPaneLayoutMode = ShellPaneLayoutMode.SinglePane) {
         cancelDeepLinkResolve()
         hasMutatedState = true
+        if (destination == ShellDestination.Forum && _state.value.selectedDestination == ShellDestination.Forum) {
+            handleForumReselect(layoutMode)
+            return
+        }
         updateReleasingStaleThreads { cur ->
             val changed = cur.selectedDestination != destination
             val mappedEntry = mapDestinationToSidebarEntry(
@@ -258,11 +278,16 @@ class NextAppHostViewModel internal constructor(
         }
     }
 
-    fun selectSidebarEntry(entry: ShellSidebarEntry) {
+    fun selectSidebarEntry(entry: ShellSidebarEntry, layoutMode: ShellPaneLayoutMode = ShellPaneLayoutMode.CompactThreePane) {
         cancelDeepLinkResolve()
         hasMutatedState = true
         val nextSource = entry.toForumListSourceOrNull()
         if (nextSource != null) hasUserSelectedForum = true
+        val current = _state.value
+        if (nextSource != null && current.selectedDestination == ShellDestination.Forum && current.selectedSidebarEntry == entry) {
+            handleForumReselect(layoutMode)
+            return
+        }
         updateReleasingStaleThreads { cur ->
             val changed = cur.selectedSidebarEntry != entry || cur.selectedDestination != entry.toShellDestination()
             val isMineEntry = entry.isMineGroupChild || entry == ShellSidebarEntry.Settings
@@ -275,6 +300,22 @@ class NextAppHostViewModel internal constructor(
                 activeMineSubPage = if (isMineEntry) entry else null,
                 hingeShowingMineMenu = false,
             ).clearDetailIf(changed)
+        }
+    }
+
+    private fun handleForumReselect(layoutMode: ShellPaneLayoutMode) {
+        if (!layoutMode.isThreePane && _state.value.hasDetailContent) {
+            updateReleasingStaleThreads { it.clearDetailIf(true) }
+            return
+        }
+        val now = clockMs()
+        val prev = lastForumReselectMs
+        if (prev != null && now >= prev && now - prev <= FORUM_RESELECT_DOUBLE_TAP_WINDOW_MS) {
+            lastForumReselectMs = null
+            _forumReselectCommands.tryEmit(ForumReselectCommand.ScrollToTopAndRefresh)
+        } else {
+            lastForumReselectMs = now
+            _forumReselectCommands.tryEmit(ForumReselectCommand.ScrollToTop)
         }
     }
 
@@ -398,6 +439,7 @@ class NextAppHostViewModel internal constructor(
     /** 统一应用外部链接、桌面快捷方式与系统通知解析结果。 */
     fun applyDeepLink(target: DeepLinkTarget) {
         cancelDeepLinkResolve()
+        lastForumReselectMs = null
         when (target) {
             DeepLinkTarget.TodayNew -> {
                 selectForumSource(ForumListSource.TodayNew)
@@ -616,6 +658,13 @@ class NextAppHostViewModel internal constructor(
         }
     }
 
+    fun persistPaneMiddleWidth(isLandscape: Boolean, widthDp: Int) {
+        val repo = settingsRepository ?: return
+        viewModelScope.launch {
+            if (isLandscape) repo.setPaneMiddleWidthLandscapeDp(widthDp) else repo.setPaneMiddleWidthPortraitDp(widthDp)
+        }
+    }
+
     fun persistSidebarCollapsed(isLandscape: Boolean, collapsed: Boolean) {
         val repo = settingsRepository ?: return
         viewModelScope.launch {
@@ -624,6 +673,7 @@ class NextAppHostViewModel internal constructor(
     }
 
     private fun updateReleasingStaleThreads(transform: (NextAppState) -> NextAppState) {
+        lastForumReselectMs = null
         var staleTids: Set<String> = emptySet()
         _state.update { cur ->
             val next = transform(cur)

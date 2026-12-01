@@ -29,6 +29,7 @@ const val SHELL_SIDEBAR_EXPANDED_MIN_WIDTH_DP: Int = 176
 const val SHELL_SIDEBAR_EXPANDED_MAX_WIDTH_DP: Int = 220
 const val SHELL_SIDEBAR_MODAL_WIDTH_DP: Int = 240
 
+const val SHELL_MIDDLE_PANE_DRAG_MIN_WIDTH_DP: Int = 220
 const val SHELL_MIDDLE_PANE_MIN_WIDTH_DP: Int = 256
 const val SHELL_MIDDLE_PANE_MAX_WIDTH_DP: Int = 380
 const val SHELL_MIDDLE_PANE_BALANCED_MAX_WIDTH_DP: Int = 480
@@ -57,7 +58,10 @@ enum class ShellPaneLayoutMode {
     SinglePane,
     SidebarSinglePane,
     CompactThreePane,
-    ExpandedThreePane,
+    ExpandedThreePane;
+
+    val isThreePane: Boolean
+        get() = this == CompactThreePane || this == ExpandedThreePane
 }
 
 /** 竖向物理铰链在窗口坐标系内的左右边界（单位：dp）。 */
@@ -93,8 +97,7 @@ data class ShellPaneLayout(
         get() = navigationMode.isSidebar
 
     val isThreePane: Boolean
-        get() = layoutMode == ShellPaneLayoutMode.CompactThreePane ||
-            layoutMode == ShellPaneLayoutMode.ExpandedThreePane
+        get() = layoutMode.isThreePane
 
     val isTwoPane: Boolean
         get() = layoutMode == ShellPaneLayoutMode.HingeTwoPane

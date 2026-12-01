@@ -305,6 +305,8 @@ internal class RecordingSettingsRepository(initial: AppSettings = AppSettings())
     val settingsFlow: MutableStateFlow<AppSettings> get() = state
     val portraitSplitWrites = mutableListOf<PaneSplit>()
     val landscapeSplitWrites = mutableListOf<PaneSplit>()
+    val portraitMiddleWidthWrites = mutableListOf<Int?>()
+    val landscapeMiddleWidthWrites = mutableListOf<Int?>()
 
     fun updateSettings(transform: (AppSettings) -> AppSettings) = state.update(transform)
 
@@ -316,6 +318,16 @@ internal class RecordingSettingsRepository(initial: AppSettings = AppSettings())
     override suspend fun setPaneSplitLandscape(split: PaneSplit) {
         landscapeSplitWrites.add(split)
         super.setPaneSplitLandscape(split)
+    }
+
+    override suspend fun setPaneMiddleWidthPortraitDp(widthDp: Int?) {
+        portraitMiddleWidthWrites.add(widthDp)
+        super.setPaneMiddleWidthPortraitDp(widthDp)
+    }
+
+    override suspend fun setPaneMiddleWidthLandscapeDp(widthDp: Int?) {
+        landscapeMiddleWidthWrites.add(widthDp)
+        super.setPaneMiddleWidthLandscapeDp(widthDp)
     }
 }
 

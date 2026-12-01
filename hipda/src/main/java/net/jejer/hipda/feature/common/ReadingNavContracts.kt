@@ -16,6 +16,13 @@ sealed interface ForumListSource {
     data class Forum(val fid: Int) : ForumListSource
 }
 
+/** 已选中「论坛」重选后发给列表面板的一次性指令（无重放）。 */
+@Immutable
+sealed interface ForumReselectCommand {
+    data object ScrollToTop : ForumReselectCommand
+    data object ScrollToTopAndRefresh : ForumReselectCommand
+}
+
 @Immutable
 data class ThreadNavArgs(
     val tid: String,

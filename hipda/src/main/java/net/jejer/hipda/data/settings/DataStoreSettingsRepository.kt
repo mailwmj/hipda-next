@@ -22,6 +22,7 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.put
+import net.jejer.hipda.ui.shell.SHELL_MIDDLE_PANE_DRAG_MIN_WIDTH_DP
 
 internal object SettingsPreferenceKeys {
     // 外观与阅读
@@ -54,6 +55,8 @@ internal object SettingsPreferenceKeys {
     // 界面状态
     val PANE_SPLIT_PORTRAIT = stringPreferencesKey("pane_split_portrait")
     val PANE_SPLIT_LANDSCAPE = stringPreferencesKey("pane_split_landscape")
+    val PANE_MIDDLE_WIDTH_PORTRAIT_DP = intPreferencesKey("pane_middle_width_portrait_dp")
+    val PANE_MIDDLE_WIDTH_LANDSCAPE_DP = intPreferencesKey("pane_middle_width_landscape_dp")
     val SIDEBAR_COLLAPSED_PORTRAIT = booleanPreferencesKey("sidebar_collapsed_portrait")
     val SIDEBAR_COLLAPSED_LANDSCAPE = booleanPreferencesKey("sidebar_collapsed_landscape")
 }
@@ -138,16 +141,41 @@ class DataStoreSettingsRepository(
         setPreference(SettingsPreferenceKeys.IMAGE_CACHE_LIMIT_MB, sanitizeImageCacheLimitMb(limitMb))
 
     override suspend fun setPaneSplitPortrait(split: PaneSplit) =
-        setPreference(SettingsPreferenceKeys.PANE_SPLIT_PORTRAIT, split.name)
+        setPaneSplit(SettingsPreferenceKeys.PANE_SPLIT_PORTRAIT, SettingsPreferenceKeys.PANE_MIDDLE_WIDTH_PORTRAIT_DP, split)
 
     override suspend fun setPaneSplitLandscape(split: PaneSplit) =
-        setPreference(SettingsPreferenceKeys.PANE_SPLIT_LANDSCAPE, split.name)
+        setPaneSplit(SettingsPreferenceKeys.PANE_SPLIT_LANDSCAPE, SettingsPreferenceKeys.PANE_MIDDLE_WIDTH_LANDSCAPE_DP, split)
+
+    override suspend fun setPaneMiddleWidthPortraitDp(widthDp: Int?) =
+        setPaneMiddleWidthDp(SettingsPreferenceKeys.PANE_MIDDLE_WIDTH_PORTRAIT_DP, SettingsPreferenceKeys.PANE_SPLIT_PORTRAIT, widthDp)
+
+    override suspend fun setPaneMiddleWidthLandscapeDp(widthDp: Int?) =
+        setPaneMiddleWidthDp(SettingsPreferenceKeys.PANE_MIDDLE_WIDTH_LANDSCAPE_DP, SettingsPreferenceKeys.PANE_SPLIT_LANDSCAPE, widthDp)
 
     override suspend fun setSidebarCollapsedPortrait(collapsed: Boolean) =
         setPreference(SettingsPreferenceKeys.SIDEBAR_COLLAPSED_PORTRAIT, collapsed)
 
     override suspend fun setSidebarCollapsedLandscape(collapsed: Boolean) =
         setPreference(SettingsPreferenceKeys.SIDEBAR_COLLAPSED_LANDSCAPE, collapsed)
+
+    private suspend fun setPaneSplit(splitKey: Preferences.Key<String>, widthKey: Preferences.Key<Int>, split: PaneSplit) {
+        dataStore.edit { prefs ->
+            prefs[splitKey] = split.name
+            prefs.remove(widthKey)
+        }
+    }
+
+    private suspend fun setPaneMiddleWidthDp(widthKey: Preferences.Key<Int>, splitKey: Preferences.Key<String>, widthDp: Int?) {
+        val sanitized = sanitizePaneMiddleWidthDp(widthDp)
+        dataStore.edit { prefs ->
+            if (sanitized != null) {
+                prefs[widthKey] = sanitized
+                prefs[splitKey] = PaneSplit.DEFAULT.name
+            } else {
+                prefs.remove(widthKey)
+            }
+        }
+    }
 
     private suspend fun <T> setPreference(key: Preferences.Key<T>, value: T) {
         dataStore.edit { prefs -> prefs[key] = value }
@@ -214,6 +242,8 @@ class DataStoreSettingsRepository(
             entries = PaneSplit.entries,
             default = PaneSplit.DEFAULT,
         ),
+        paneMiddleWidthPortraitDp = sanitizePaneMiddleWidthDp(prefs.safeInt(SettingsPreferenceKeys.PANE_MIDDLE_WIDTH_PORTRAIT_DP)),
+        paneMiddleWidthLandscapeDp = sanitizePaneMiddleWidthDp(prefs.safeInt(SettingsPreferenceKeys.PANE_MIDDLE_WIDTH_LANDSCAPE_DP)),
         sidebarCollapsedPortrait =
             prefs.safeBoolean(SettingsPreferenceKeys.SIDEBAR_COLLAPSED_PORTRAIT) ?: false,
         sidebarCollapsedLandscape =
@@ -255,6 +285,9 @@ class DataStoreSettingsRepository(
 
     private fun sanitizeImageCacheLimitMb(limitMb: Int?): Int =
         if (limitMb != null && limitMb > 0) limitMb else AppSettings.DEFAULT_IMAGE_CACHE_LIMIT_MB
+
+    private fun sanitizePaneMiddleWidthDp(widthDp: Int?): Int? =
+        widthDp?.takeIf { it >= SHELL_MIDDLE_PANE_DRAG_MIN_WIDTH_DP }
 
     private fun encodeFollowedForums(forumIds: List<Int>): String = buildJsonArray {
         forumIds.filter { it > 0 }.distinct().forEach { add(it) }

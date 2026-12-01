@@ -43,6 +43,8 @@ interface SettingsRepository {
     // 界面状态
     suspend fun setPaneSplitPortrait(split: PaneSplit)
     suspend fun setPaneSplitLandscape(split: PaneSplit)
+    suspend fun setPaneMiddleWidthPortraitDp(widthDp: Int?)
+    suspend fun setPaneMiddleWidthLandscapeDp(widthDp: Int?)
     suspend fun setSidebarCollapsedPortrait(collapsed: Boolean)
     suspend fun setSidebarCollapsedLandscape(collapsed: Boolean)
 }
