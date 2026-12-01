@@ -41,6 +41,10 @@ jobs:
       - name: Check tag matches versionName
         run: |
           set -euo pipefail
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then
+            echo "::error::禁止使用含 '-' 的预发布 tag ($GITHUB_REF_NAME)，防止覆盖 releases/latest"
+            exit 1
+          fi
           version=$(sed -n 's/^ *versionName = "\(.*\)"/\1/p' hipda/build.gradle.kts)
           if [ "v$version" != "$GITHUB_REF_NAME" ]; then
             echo "::error::tag $GITHUB_REF_NAME 与 versionName $version 不一致"
@@ -86,11 +90,21 @@ jobs:
           awk 'NR==1{next} /^v[0-9]/{exit} {print}' hipda/src/main/assets/release-notes.txt > "$RUNNER_TEMP/notes.md"
           cat "$RUNNER_TEMP/notes.md"
 
+      - name: Generate update.json
+        run: |
+          set -euo pipefail
+          bash scripts/release/make-update-json.sh \
+            "$APK" \
+            "$GITHUB_REF_NAME" \
+            "$RUNNER_TEMP/notes.md" \
+            "$GITHUB_REPOSITORY" > update.json
+          cat update.json
+
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" "$APK" \
+          gh release create "$GITHUB_REF_NAME" "$APK" update.json \
             --repo "$GITHUB_REPOSITORY" \
             --title "HiPDA Next $GITHUB_REF_NAME" \
             --notes-file "$RUNNER_TEMP/notes.md"
