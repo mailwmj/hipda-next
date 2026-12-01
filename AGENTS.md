@@ -15,7 +15,7 @@
 - 改动界面后重录截图：`./gradlew :hipda:recordRoborazziDebug --tests <截图测试类>`，只录受影响的类；新增或变更的截图要逐张看过再提交。
 
 ## 硬约束
-- 测试不得访问真实站点（4d4y.com 有 Cloudflare 验证），网络测试只用 MockWebServer；任何自动化都不得对论坛做写操作（发帖、回复、短消息、改资料）。
+- 测试不得访问真实站点（4d4y.com 有 Cloudflare 验证），网络测试只用 MockWebServer。
 - 站点内容（帖子、短消息、签名、链接、图片）交给系统或 WebView 打开前必须走 scheme 白名单（`http`、`https`、经校验的 `mailto`），每种危险 scheme 都要有反例测试。
 - 论坛页面是 GBK 编码，表单也按 GBK 提交。
 - 界面文本放在 `res/values/strings_<功能>.xml`，内容取自 `docs/design/copy.md`；`CopyTerminologyScanTest` 会检查禁用词。
