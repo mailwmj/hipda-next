@@ -7,12 +7,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -22,7 +19,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -109,13 +105,13 @@ class UpdateScreenshotTest {
     )
 
     @Test
-    @Config(qualifiers = FeatureScreenshotQualifiers.NARROW_340_800)
+    @Config(qualifiers = FeatureScreenshotQualifiers.NARROW_340_800, fontScale = 1.3f)
     fun update_dialog_available_w340_30sp_scale130_light() = captureUpdateDialog(
         name = "update_dialog_available_w340_30sp_scale130_light",
         state = UpdateState.Available(sampleManifest),
         themeMode = HiThemeMode.LIGHT,
         fontSizeStep = HiFontSizeStep.STEP_10,
-        fontScale = 1.3f,
+        expectedFontScale = 1.3f,
         assertButtons = listOf("忽略此版本", "稍后", "更新"),
     )
 
@@ -140,13 +136,13 @@ class UpdateScreenshotTest {
     )
 
     @Test
-    @Config(qualifiers = FeatureScreenshotQualifiers.NARROW_340_800)
+    @Config(qualifiers = FeatureScreenshotQualifiers.NARROW_340_800, fontScale = 1.3f)
     fun update_dialog_downloading_w340_30sp_scale130_light() = captureUpdateDialog(
         name = "update_dialog_downloading_w340_30sp_scale130_light",
         state = UpdateState.Downloading(sampleManifest, downloadedBytes = 1_945_600L, totalBytes = 4_864_000L),
         themeMode = HiThemeMode.LIGHT,
         fontSizeStep = HiFontSizeStep.STEP_10,
-        fontScale = 1.3f,
+        expectedFontScale = 1.3f,
         assertButtons = listOf("取消"),
     )
 
@@ -171,13 +167,13 @@ class UpdateScreenshotTest {
     )
 
     @Test
-    @Config(qualifiers = FeatureScreenshotQualifiers.NARROW_340_800)
+    @Config(qualifiers = FeatureScreenshotQualifiers.NARROW_340_800, fontScale = 1.3f)
     fun update_dialog_permission_w340_30sp_scale130_light() = captureUpdateDialog(
         name = "update_dialog_permission_w340_30sp_scale130_light",
         state = UpdateState.NeedsInstallPermission(sampleManifest),
         themeMode = HiThemeMode.LIGHT,
         fontSizeStep = HiFontSizeStep.STEP_10,
-        fontScale = 1.3f,
+        expectedFontScale = 1.3f,
         assertButtons = listOf("取消", "打开系统设置"),
     )
 
@@ -202,13 +198,13 @@ class UpdateScreenshotTest {
     )
 
     @Test
-    @Config(qualifiers = FeatureScreenshotQualifiers.NARROW_340_800)
+    @Config(qualifiers = FeatureScreenshotQualifiers.NARROW_340_800, fontScale = 1.3f)
     fun update_dialog_failed_verification_w340_30sp_scale130_light() = captureUpdateDialog(
         name = "update_dialog_failed_verification_w340_30sp_scale130_light",
         state = UpdateState.Failed(sampleManifest, UpdateFailure.Verification),
         themeMode = HiThemeMode.LIGHT,
         fontSizeStep = HiFontSizeStep.STEP_10,
-        fontScale = 1.3f,
+        expectedFontScale = 1.3f,
         assertButtons = listOf("关闭", "前往 GitHub 下载", "重试"),
     )
 
@@ -233,13 +229,13 @@ class UpdateScreenshotTest {
     )
 
     @Test
-    @Config(qualifiers = FeatureScreenshotQualifiers.NARROW_340_800)
+    @Config(qualifiers = FeatureScreenshotQualifiers.NARROW_340_800, fontScale = 1.3f)
     fun settings_about_update_checking_w340_30sp_scale130_light() = captureAboutUpdateState(
         name = "settings_about_update_checking_w340_30sp_scale130_light",
         updateState = UpdateState.Checking,
         themeMode = HiThemeMode.LIGHT,
         fontSizeStep = HiFontSizeStep.STEP_10,
-        fontScale = 1.3f,
+        expectedFontScale = 1.3f,
         assertFullTexts = listOf("检查更新", "正在检查…"),
     )
 
@@ -260,13 +256,13 @@ class UpdateScreenshotTest {
     )
 
     @Test
-    @Config(qualifiers = FeatureScreenshotQualifiers.NARROW_340_800)
+    @Config(qualifiers = FeatureScreenshotQualifiers.NARROW_340_800, fontScale = 1.3f)
     fun settings_about_update_available_w340_30sp_scale130_light() = captureAboutUpdateState(
         name = "settings_about_update_available_w340_30sp_scale130_light",
         updateState = UpdateState.Available(sampleManifest),
         themeMode = HiThemeMode.LIGHT,
         fontSizeStep = HiFontSizeStep.STEP_10,
-        fontScale = 1.3f,
+        expectedFontScale = 1.3f,
         assertFullTexts = listOf("检查更新", "发现新版本 0.6.0"),
     )
 
@@ -279,12 +275,16 @@ class UpdateScreenshotTest {
         state: UpdateState,
         themeMode: HiThemeMode,
         fontSizeStep: HiFontSizeStep = HiFontSizeStep.DEFAULT,
-        fontScale: Float = 1f,
+        expectedFontScale: Float = 1f,
         assertButtons: List<String> = emptyList(),
     ) = withAnimatorDurationScale(0f) {
         val controller = StaticUpdateController(state)
         setContent {
-            ScaledTheme(themeMode = themeMode, fontSizeStep = fontSizeStep, fontScale = fontScale) {
+            HiTheme(
+                themeMode = themeMode,
+                seed = HiColorPresets.Brand.toSeed(),
+                fontSizeStep = fontSizeStep,
+            ) {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                     UpdateDialogHost(
                         controller = controller,
@@ -295,10 +295,17 @@ class UpdateScreenshotTest {
         }
         waitForIdle()
         assertGlassSurfaceCountAtMost(0)
+        val dialogNode = onNode(isDialog()).fetchSemanticsNode()
+        assertEquals(
+            "弹窗窗口内 LocalDensity.fontScale 必须等于预期值",
+            expectedFontScale,
+            dialogNode.layoutInfo.density.fontScale,
+            0.01f,
+        )
         if (assertButtons.isNotEmpty()) {
-            val dialogBounds = onNode(isDialog()).fetchSemanticsNode().boundsInRoot
+            val dialogBounds = dialogNode.boundsInRoot
             val buttonBounds = assertButtons.map { label ->
-                label to assertTextCompletelyDisplayed(label, containerBounds = dialogBounds)
+                label to assertTextCompletelyDisplayed(label, containerBounds = dialogBounds, expectedFontScale = expectedFontScale)
             }
             for (i in buttonBounds.indices) {
                 for (j in i + 1 until buttonBounds.size) {
@@ -320,11 +327,15 @@ class UpdateScreenshotTest {
         updateState: UpdateState,
         themeMode: HiThemeMode,
         fontSizeStep: HiFontSizeStep = HiFontSizeStep.DEFAULT,
-        fontScale: Float = 1f,
+        expectedFontScale: Float = 1f,
         assertFullTexts: List<String> = emptyList(),
     ) = withAnimatorDurationScale(0f) {
         setContent {
-            ScaledTheme(themeMode = themeMode, fontSizeStep = fontSizeStep, fontScale = fontScale) {
+            HiTheme(
+                themeMode = themeMode,
+                seed = HiColorPresets.Brand.toSeed(),
+                fontSizeStep = fontSizeStep,
+            ) {
                 val vm = remember {
                     SettingsViewModel(
                         settingsRepository = FakeSettingsRepository(AppSettings()),
@@ -359,36 +370,20 @@ class UpdateScreenshotTest {
         waitForIdle()
         assertGlassSurfaceCountAtMost(0)
         if (assertFullTexts.isNotEmpty()) {
-            val rootBounds = onRoot().fetchSemanticsNode().boundsInRoot
+            val rootNode = onRoot().fetchSemanticsNode()
+            assertEquals(expectedFontScale, rootNode.layoutInfo.density.fontScale, 0.01f)
+            val rootBounds = rootNode.boundsInRoot
             assertFullTexts.forEach { text ->
-                assertTextCompletelyDisplayed(text, containerBounds = rootBounds)
+                assertTextCompletelyDisplayed(text, containerBounds = rootBounds, expectedFontScale = expectedFontScale)
             }
         }
         onRoot().captureHiSnapshot(name)
     }
 
-    @Composable
-    private fun ScaledTheme(
-        themeMode: HiThemeMode,
-        fontSizeStep: HiFontSizeStep,
-        fontScale: Float,
-        content: @Composable () -> Unit,
-    ) {
-        val baseDensity = LocalDensity.current
-        CompositionLocalProvider(LocalDensity provides Density(baseDensity.density, fontScale)) {
-            HiTheme(
-                themeMode = themeMode,
-                seed = HiColorPresets.Brand.toSeed(),
-                fontSizeStep = fontSizeStep,
-            ) {
-                content()
-            }
-        }
-    }
-
     private fun ComposeUiTest.assertTextCompletelyDisplayed(
         label: String,
         containerBounds: Rect,
+        expectedFontScale: Float,
     ): Rect {
         val interaction = onNodeWithText(label, useUnmergedTree = true)
         interaction.assertIsDisplayed()
@@ -396,6 +391,7 @@ class UpdateScreenshotTest {
         interaction.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         val layout = layouts.single()
         assertEquals("「$label」语义布局文本必须匹配", label, layout.layoutInput.text.text)
+        assertEquals("「$label」文本排版 fontScale 必须等于预期值", expectedFontScale, layout.layoutInput.density.fontScale, 0.01f)
         assertFalse("「$label」不得高度溢出", layout.didOverflowHeight)
         val bounds = interaction.fetchSemanticsNode().boundsInRoot
         for (line in 0 until layout.lineCount) {

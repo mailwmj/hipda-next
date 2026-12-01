@@ -42,7 +42,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import java.lang.ref.WeakReference
-import kotlinx.coroutines.CancellationException
+import java.util.WeakHashMap
 import net.jejer.hipda.R
 import net.jejer.hipda.data.update.UpdateController
 import net.jejer.hipda.data.update.UpdateFailure
@@ -58,7 +58,6 @@ const val GITHUB_RELEASES_LATEST_URL: String = "https://github.com/mailwmj/hipda
 fun UpdateDialogHost(
     controller: UpdateController,
     externalLinkOpener: ExternalLinkOpener,
-    modifier: Modifier = Modifier,
 ) {
     val state by controller.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -83,18 +82,8 @@ fun UpdateDialogHost(
         is UpdateState.Available -> UpdateAlertDialog(
             title = stringResource(R.string.update_dialog_available_title, current.manifest.versionName),
             onDismissRequest = controller::dismiss,
-            modifier = modifier,
             text = current.manifest.notes.takeIf { it.isNotBlank() }?.let { notes ->
-                {
-                    Box(Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
-                        Text(
-                            text = notes,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-                        )
-                    }
-                }
+                { UpdateBodyText(notes, scrollable = true) }
             },
             dismissButton = {
                 UpdateDialogAction(R.string.update_action_later, controller::dismiss)
@@ -112,7 +101,6 @@ fun UpdateDialogHost(
                 title = stringResource(R.string.update_dialog_downloading_title),
                 onDismissRequest = controller::cancel,
                 dismissOnClickOutside = false,
-                modifier = modifier,
                 text = {
                     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
@@ -133,19 +121,33 @@ fun UpdateDialogHost(
         is UpdateState.NeedsInstallPermission -> NeedsInstallPermissionDialog(
             onDismiss = controller::dismiss,
             onInstallPermissionResult = controller::onInstallPermissionResult,
-            modifier = modifier,
         )
-        is UpdateState.Failed -> if (current.failure != UpdateFailure.Check) {
-            FailedUpdateDialog(
-                failure = current.failure,
-                onRetry = controller::startUpdate,
-                onOpenGitHub = {
-                    externalLinkOpener.open(GITHUB_RELEASES_LATEST_URL)
-                    controller.dismiss()
-                },
-                onDismiss = controller::dismiss,
-                modifier = modifier,
-            )
+        is UpdateState.Failed -> {
+            val titleRes = when (current.failure) {
+                UpdateFailure.Download -> R.string.update_dialog_download_failed_title
+                UpdateFailure.Verification -> R.string.update_dialog_verification_failed_title
+                UpdateFailure.Install -> R.string.update_dialog_install_failed_title
+                UpdateFailure.Check -> null
+            }
+            if (titleRes != null) {
+                UpdateAlertDialog(
+                    title = stringResource(titleRes),
+                    onDismissRequest = controller::dismiss,
+                    text = if (current.failure == UpdateFailure.Verification) {
+                        { UpdateBodyText(stringResource(R.string.update_dialog_verification_failed_message)) }
+                    } else {
+                        null
+                    },
+                    dismissButton = {
+                        UpdateDialogAction(R.string.update_action_close, controller::dismiss)
+                        UpdateDialogAction(R.string.update_action_open_github) {
+                            externalLinkOpener.open(GITHUB_RELEASES_LATEST_URL)
+                            controller.dismiss()
+                        }
+                    },
+                    confirmButton = { UpdateDialogAction(R.string.update_action_retry, controller::startUpdate) },
+                )
+            }
         }
         UpdateState.Idle,
         UpdateState.Checking,
@@ -159,7 +161,6 @@ fun UpdateDialogHost(
 private fun NeedsInstallPermissionDialog(
     onDismiss: () -> Unit,
     onInstallPermissionResult: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -180,14 +181,7 @@ private fun NeedsInstallPermissionDialog(
     UpdateAlertDialog(
         title = stringResource(R.string.update_dialog_permission_title),
         onDismissRequest = onDismiss,
-        modifier = modifier,
-        text = {
-            Text(
-                text = stringResource(R.string.update_dialog_permission_message),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-        },
+        text = { UpdateBodyText(stringResource(R.string.update_dialog_permission_message)) },
         dismissButton = { UpdateDialogAction(R.string.update_action_cancel, onDismiss) },
         confirmButton = {
             UpdateDialogAction(R.string.update_action_open_settings) {
@@ -199,47 +193,27 @@ private fun NeedsInstallPermissionDialog(
 }
 
 @Composable
-private fun FailedUpdateDialog(
-    failure: UpdateFailure,
-    onRetry: () -> Unit,
-    onOpenGitHub: () -> Unit,
-    onDismiss: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val titleRes = when (failure) {
-        UpdateFailure.Download -> R.string.update_dialog_download_failed_title
-        UpdateFailure.Verification -> R.string.update_dialog_verification_failed_title
-        UpdateFailure.Install -> R.string.update_dialog_install_failed_title
-        UpdateFailure.Check -> return
+private fun UpdateBodyText(text: String, scrollable: Boolean = false) {
+    val style = MaterialTheme.typography.bodyMedium
+    val color = MaterialTheme.colorScheme.onSurface
+    if (scrollable) {
+        Box(Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
+            Text(
+                text = text,
+                style = style,
+                color = color,
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+            )
+        }
+    } else {
+        Text(text = text, style = style, color = color)
     }
-    UpdateAlertDialog(
-        title = stringResource(titleRes),
-        onDismissRequest = onDismiss,
-        modifier = modifier,
-        text = if (failure == UpdateFailure.Verification) {
-            {
-                Text(
-                    text = stringResource(R.string.update_dialog_verification_failed_message),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-            }
-        } else {
-            null
-        },
-        dismissButton = {
-            UpdateDialogAction(R.string.update_action_close, onDismiss)
-            UpdateDialogAction(R.string.update_action_open_github, onOpenGitHub)
-        },
-        confirmButton = { UpdateDialogAction(R.string.update_action_retry, onRetry) },
-    )
 }
 
 @Composable
 private fun UpdateAlertDialog(
     title: String,
     onDismissRequest: () -> Unit,
-    modifier: Modifier = Modifier,
     dismissOnClickOutside: Boolean = true,
     text: (@Composable () -> Unit)? = null,
     dismissButton: (@Composable () -> Unit)? = null,
@@ -253,7 +227,7 @@ private fun UpdateAlertDialog(
             dismissOnClickOutside = dismissOnClickOutside,
             usePlatformDefaultWidth = false,
         ),
-        modifier = modifier.padding(horizontal = 24.dp).widthIn(min = 280.dp, max = 520.dp),
+        modifier = Modifier.padding(horizontal = 24.dp).widthIn(min = 280.dp, max = 520.dp),
         title = { Text(title) },
         text = text,
         dismissButton = dismissButton,
@@ -281,8 +255,6 @@ private fun launchConfirmInstall(
     val launched = try {
         context.startActivity(intentToLaunch)
         true
-    } catch (e: CancellationException) {
-        throw e
     } catch (_: Exception) {
         false
     }
@@ -317,28 +289,17 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 
 /** 按对象引用身份记录每个 [UpdateController] 已启动的 [UpdateState.ConfirmInstall]，避免旋转或 Activity 重建重复启动。 */
 private object ConfirmInstallLaunchTracker {
-    private class Entry(
-        val controller: WeakReference<UpdateController>,
-        var state: WeakReference<UpdateState.ConfirmInstall>,
-    )
-
-    private val entries = ArrayList<Entry>(2)
+    private val launched = WeakHashMap<UpdateController, WeakReference<UpdateState.ConfirmInstall>>()
 
     @Synchronized
     fun tryMarkLaunched(controller: UpdateController, state: UpdateState.ConfirmInstall): Boolean {
-        entries.removeAll { it.controller.get() == null }
-        val existing = entries.firstOrNull { it.controller.get() === controller }
-        if (existing != null) {
-            if (existing.state.get() === state) return false
-            existing.state = WeakReference(state)
-            return true
-        }
-        entries += Entry(WeakReference(controller), WeakReference(state))
+        if (launched[controller]?.get() === state) return false
+        launched[controller] = WeakReference(state)
         return true
     }
 
     @Synchronized
     fun clear(controller: UpdateController) {
-        entries.removeAll { it.controller.get() == null || it.controller.get() === controller }
+        launched.remove(controller)
     }
 }

@@ -551,20 +551,21 @@ private fun LazyListScope.aboutItems(
     item("version") { ClickableSettingRow(stringResource(R.string.settings_version_title), appVersionName, enabled = false, onClick = {}) }
     item("check_update") {
         val checking = updateState is UpdateState.Checking
-        val summary = when (updateState) {
-            UpdateState.Checking -> stringResource(R.string.update_settings_checking)
-            UpdateState.UpToDate -> stringResource(R.string.update_settings_up_to_date)
-            is UpdateState.Available -> stringResource(R.string.update_settings_available, updateState.manifest.versionName)
-            is UpdateState.Downloading -> stringResource(R.string.update_settings_available, updateState.manifest.versionName)
-            is UpdateState.NeedsInstallPermission -> stringResource(R.string.update_settings_available, updateState.manifest.versionName)
-            is UpdateState.ConfirmInstall -> stringResource(R.string.update_settings_available, updateState.manifest.versionName)
-            is UpdateState.Installing -> stringResource(R.string.update_settings_available, updateState.manifest.versionName)
-            is UpdateState.Failed -> if (updateState.failure == UpdateFailure.Check) {
+        val availableVersion = when (updateState) {
+            is UpdateState.Available -> updateState.manifest.versionName
+            is UpdateState.Downloading -> updateState.manifest.versionName
+            is UpdateState.NeedsInstallPermission -> updateState.manifest.versionName
+            is UpdateState.ConfirmInstall -> updateState.manifest.versionName
+            is UpdateState.Installing -> updateState.manifest.versionName
+            else -> null
+        }
+        val summary = when {
+            checking -> stringResource(R.string.update_settings_checking)
+            updateState is UpdateState.UpToDate -> stringResource(R.string.update_settings_up_to_date)
+            availableVersion != null -> stringResource(R.string.update_settings_available, availableVersion)
+            updateState is UpdateState.Failed && updateState.failure == UpdateFailure.Check ->
                 stringResource(R.string.update_settings_check_failed)
-            } else {
-                null
-            }
-            UpdateState.Idle -> null
+            else -> null
         }
         ClickableSettingRow(
             title = stringResource(R.string.update_settings_check_title),

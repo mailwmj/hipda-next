@@ -49,6 +49,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.test.core.app.ApplicationProvider
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -503,6 +504,56 @@ class UpdateUiBehaviorTest {
 
         assertEquals(1, controller.confirmIntentLaunchFailedCalls)
         assertEquals(0, controller.confirmIntentLaunchedCalls)
+    }
+
+    @Test
+    fun confirmInstall_startActivityThrowsCancellationException_callsLaunchFailedAndKeepsCollectorAlive() = withAnimatorDurationScale(0f) {
+        val controller = FakeUpdateController(
+            UpdateState.ConfirmInstall(sampleManifest, Intent("action.CANCEL_THROW")),
+        )
+        val lifecycleOwner = ControlledLifecycleOwner(Lifecycle.State.RESUMED)
+        var shouldThrowCancellation = true
+        val launchedIntents = CopyOnWriteArrayList<Intent>()
+
+        setContent {
+            val baseContext = LocalContext.current
+            val context = remember(baseContext) {
+                RecordingStartActivityContext(baseContext) { intent ->
+                    if (shouldThrowCancellation) {
+                        throw CancellationException("simulated startActivity cancellation")
+                    }
+                    launchedIntents += intent
+                }
+            }
+            CompositionLocalProvider(
+                LocalContext provides context,
+                LocalLifecycleOwner provides lifecycleOwner,
+            ) {
+                HiTheme {
+                    UpdateDialogHost(
+                        controller = controller,
+                        externalLinkOpener = ExternalLinkOpener { true },
+                    )
+                }
+            }
+        }
+        waitForIdle()
+
+        assertEquals("startActivity 抛 CancellationException 也必须调用 onConfirmIntentLaunchFailed", 1, controller.confirmIntentLaunchFailedCalls)
+        assertEquals(0, controller.confirmIntentLaunchedCalls)
+        assertEquals(0, launchedIntents.size)
+
+        // 收集协程不得被取消：后续经 Idle 推入新 ConfirmInstall 实例必须正常启动
+        shouldThrowCancellation = false
+        controller.mutableState.value = UpdateState.Idle
+        waitForIdle()
+        controller.mutableState.value = UpdateState.ConfirmInstall(sampleManifest, Intent("action.NEXT_CONFIRM"))
+        waitForIdle()
+
+        assertEquals("抛 CancellationException 后收集协程应仍存活并启动后续新实例", 1, launchedIntents.size)
+        assertEquals("action.NEXT_CONFIRM", launchedIntents.single().action)
+        assertEquals(1, controller.confirmIntentLaunchedCalls)
+        assertEquals(1, controller.confirmIntentLaunchFailedCalls)
     }
 
     // -------------------------------------------------------------------------
