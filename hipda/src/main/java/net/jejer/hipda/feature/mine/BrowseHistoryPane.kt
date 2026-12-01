@@ -8,7 +8,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
@@ -18,7 +17,6 @@ import java.time.LocalDate
 import kotlinx.coroutines.flow.collectLatest
 import net.jejer.hipda.R
 import net.jejer.hipda.feature.common.*
-import net.jejer.hipda.feature.forum.resolveThreadRowDividerStartIndent
 import net.jejer.hipda.feature.forum.resolveThreadRowZebraBackground
 import net.jejer.hipda.ui.designsystem.HiTheme
 import net.jejer.hipda.ui.designsystem.feedback.hiPressScale
@@ -59,7 +57,7 @@ internal fun BrowseHistoryScreenContent(
     referenceDate: LocalDate = LocalDate.now(),
 ) {
     val cs = MaterialTheme.colorScheme
-    val themeState = HiTheme.state
+    val pureBlack = HiTheme.state.pureBlack
     val title = stringResource(R.string.shell_sidebar_history)
     val isScrolled by rememberListScrolled(listState)
     val scrollToTop = rememberHiScrollToTopAction(listState)
@@ -80,38 +78,30 @@ internal fun BrowseHistoryScreenContent(
             when {
                 uiState.isLoading && uiState.items.isEmpty() -> MineListSkeleton(listBottomPadding)
                 uiState.items.isEmpty() -> Box(Modifier.fillMaxSize().padding(listBottomPadding), Alignment.Center) { HiEmptyState(stringResource(R.string.mine_empty_history)) }
-                else -> BoxWithConstraints(Modifier.fillMaxSize()) {
-                    val layoutDir = LocalLayoutDirection.current
-                    val rowWidth = (maxWidth - listBottomPadding.calculateStartPadding(layoutDir) - listBottomPadding.calculateEndPadding(layoutDir)).coerceAtLeast(0.dp)
-                    val dividerStartIndent = resolveThreadRowDividerStartIndent(themeState.threadListLayout, rowWidth, allowAvatarLayout = false)
-                    LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = listBottomPadding) {
-                        itemsIndexed(items = uiState.items, key = { _, it -> it.tid }) { index, item ->
-                            val formattedTime = remember(item.lastVisitedAt) { formatHistoryTimestamp(item.lastVisitedAt) }
-                            val navArgs = ThreadNavArgs(item.tid, item.title, item.fid.toIntOrNull() ?: 0, item.forumName.takeIf(String::isNotBlank), item.author.takeIf(String::isNotBlank))
-                            val rowBg = resolveThreadRowZebraBackground(cs, index, pureBlack = false, zebraEnabled = themeState.threadListZebra)
-                            Column(
-                                Modifier
-                                    .animateItem(HiMotion.effectsDefault(), HiMotion.spatialDefault(), HiMotion.exit(HiMotion.effectsDefault()))
-                                    .fillMaxWidth()
-                                    .background(rowBg),
+                else -> LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = listBottomPadding) {
+                    itemsIndexed(items = uiState.items, key = { _, it -> it.tid }) { index, item ->
+                        val formattedTime = remember(item.lastVisitedAt) { formatHistoryTimestamp(item.lastVisitedAt) }
+                        val navArgs = ThreadNavArgs(item.tid, item.title, item.fid.toIntOrNull() ?: 0, item.forumName.takeIf(String::isNotBlank), item.author.takeIf(String::isNotBlank))
+                        Column(
+                            Modifier
+                                .animateItem(HiMotion.effectsDefault(), HiMotion.spatialDefault(), HiMotion.exit(HiMotion.effectsDefault()))
+                                .fillMaxWidth()
+                                .background(resolveThreadRowZebraBackground(cs, index, pureBlack)),
+                        ) {
+                            MineThreadRow(
+                                title = item.title,
+                                forumName = item.forumName,
+                                author = item.author,
+                                time = formattedTime,
+                                referenceDate = referenceDate,
+                                dismissDesc = deleteDesc,
+                                onDismiss = { vm?.deleteItem(item) },
+                                onLongClickLabel = openLastPageLabel,
+                                onLongClick = { onOpenThread(navArgs.copy(openLastPage = true)) },
                             ) {
-                                MineThreadRow(
-                                    title = item.title,
-                                    forumName = item.forumName,
-                                    author = item.author,
-                                    time = formattedTime,
-                                    referenceDate = referenceDate,
-                                    dismissDesc = deleteDesc,
-                                    onDismiss = { vm?.deleteItem(item) },
-                                    onLongClickLabel = openLastPageLabel,
-                                    onLongClick = { onOpenThread(navArgs.copy(openLastPage = true)) },
-                                    rowBackground = rowBg,
-                                    availableWidth = rowWidth,
-                                ) {
-                                    onOpenThread(navArgs)
-                                }
-                                if (!themeState.threadListZebra) MineThreadDivider(dividerStartIndent)
+                                onOpenThread(navArgs)
                             }
+                            if (pureBlack) MineThreadDivider()
                         }
                     }
                 }

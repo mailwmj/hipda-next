@@ -152,8 +152,7 @@ fun ForumPane(
     }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize().nestedScroll(topBarScrollState.nestedScrollConnection)) {
-        val rowAvailableWidth = (maxWidth - contentPadding.calculateStartPadding(layoutDir) - contentPadding.calculateEndPadding(layoutDir)).coerceAtLeast(0.dp)
-        val compactRow = rowAvailableWidth < FORUM_COMPACT_ROW_WIDTH_THRESHOLD
+        val compactRow = maxWidth < FORUM_COMPACT_ROW_WIDTH_THRESHOLD
         val widthPx = constraints.maxWidth.toFloat()
         val defaultTopBarHeightPx = with(LocalDensity.current) { topBarExpandedHeight.toPx() }
         val topBarHeightRef = remember { floatArrayOf(0f) }
@@ -264,9 +263,8 @@ fun ForumPane(
                         modifier = Modifier.fillMaxSize(),
                         indicator = { PullToRefreshDefaults.Indicator(pullState, uiState.isRefreshing, Modifier.align(Alignment.TopCenter).padding(top = topBarExpandedHeight)) },
                     ) {
-                        val themeState = HiTheme.state
-                        val showDividers = !themeState.threadListZebra
-                        val dividerStartIndent = resolveThreadRowDividerStartIndent(themeState.threadListLayout, rowAvailableWidth, allowAvatarLayout = true)
+                        val pureBlack = HiTheme.state.pureBlack
+                        val dividerStartIndent = 16.dp
                         LazyColumn(state = listState, modifier = Modifier.fillMaxSize().then(glassSourceModifier), contentPadding = listContentPadding) {
                             itemsIndexed(items = uiState.items, key = { _, item -> item.tid }) { index, item ->
                                 Column(Modifier.animateItem(HiMotion.effectsDefault(), HiMotion.spatialDefault(), HiMotion.exit(HiMotion.effectsDefault()))) {
@@ -279,11 +277,10 @@ fun ForumPane(
                                         selected = isSelected,
                                         compactLayout = compactRow,
                                         referenceDate = uiState.referenceDate,
-                                        availableWidth = rowAvailableWidth,
                                         onClick = { onOpenThread(navArgs) },
                                         onLongClick = { onOpenThread(navArgs.copy(openLastPage = true)) },
                                     )
-                                    if (showDividers) {
+                                    if (pureBlack) {
                                         val nextIsSelected = selectedTid != null && uiState.items.getOrNull(index + 1)?.tid == selectedTid
                                         if (!isSelected && !nextIsSelected) {
                                             HorizontalDivider(Modifier.padding(start = dividerStartIndent), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), thickness = 0.5.dp)

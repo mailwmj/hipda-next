@@ -12,8 +12,6 @@ data class HiThemeConfig(
     val fontSizeStep: HiFontSizeStep,
     val lineHeightPreset: HiLineHeightPreset,
     val lightBackground: HiLightBackground = HiLightBackground.STANDARD,
-    val threadListLayout: HiThreadListLayout,
-    val threadListZebra: Boolean,
 )
 
 /** 无损适配层：将 [AppSettings] 映射到设计系统 `HiTheme` 参数。 */
@@ -38,11 +36,6 @@ object HiThemeSettingsAdapter {
             LightBackground.WARM_PAPER -> HiLightBackground.WARM_PAPER
             LightBackground.PALE_GREEN -> HiLightBackground.PALE_GREEN
         },
-        threadListLayout = when (settings.threadListLayout) {
-            ThreadListLayout.STANDARD -> HiThreadListLayout.STANDARD
-            ThreadListLayout.AVATAR -> HiThreadListLayout.AVATAR
-        },
-        threadListZebra = settings.threadListZebra,
     )
 
     fun resolveThemeSeed(themeSeed: String): HiThemeSeed {

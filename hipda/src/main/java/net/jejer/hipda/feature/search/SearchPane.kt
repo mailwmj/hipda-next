@@ -146,7 +146,6 @@ internal fun SearchScreenContent(
                     uiState.results, uiState.challengeState, stringResource(R.string.search_empty_results), listState, contentPadding,
                     { "${it.tid.orEmpty()}:${it.pid.orEmpty()}:${it.title}" }, { vm?.refresh() }, { vm?.loadMore() }, { vm?.retry(it) }, onOpenLogin,
                     bodyWidthModifier.weight(1f), emptyAction = if (uiState.hasActiveFilters) HiStateAction(stringResource(R.string.search_action_clear_filters)) { vm?.clearFiltersAndRetry() } else null,
-                    allowAvatarLayout = true,
                 ) { item, rowBg ->
                     val navArgs = item.tid?.takeIf(String::isNotBlank)?.let { tid ->
                         ThreadNavArgs(tid, item.title, forumName = item.forumName, author = item.author, targetPid = item.pid?.takeIf(String::isNotBlank))
@@ -162,7 +161,6 @@ internal fun SearchScreenContent(
                         titleColor = item.titleColor,
                         isTitleBold = item.isTitleBold,
                         rowBackground = rowBg,
-                        avatarUrl = item.avatarUrl,
                     ) {
                         navArgs?.let(onOpenThread)
                     }

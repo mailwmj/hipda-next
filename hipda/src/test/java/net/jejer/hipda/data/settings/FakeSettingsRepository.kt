@@ -30,12 +30,6 @@ open class FakeSettingsRepository(
     override suspend fun setThemeSeed(themeSeed: String) =
         state.update { it.copy(themeSeed = themeSeed) }
 
-    override suspend fun setThreadListLayout(layout: ThreadListLayout) =
-        state.update { it.copy(threadListLayout = layout) }
-
-    override suspend fun setThreadListZebra(enabled: Boolean) =
-        state.update { it.copy(threadListZebra = enabled) }
-
     override suspend fun setFontStep(step: Int) =
         state.update { it.copy(fontStep = step) }
 

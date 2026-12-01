@@ -20,14 +20,6 @@ enum class LightBackground {
 }
 
 /**
- * Thread list row layout mode (product-design §7.10).
- */
-enum class ThreadListLayout {
-    STANDARD,
-    AVATAR,
-}
-
-/**
  * Reading body line spacing presets (product-design §5, §7.10).
  */
 enum class LineSpacing(val multiplier: Float) {
@@ -63,8 +55,6 @@ data class AppSettings(
     val pureBlack: Boolean = false,
     val lightBackground: LightBackground = LightBackground.STANDARD,
     val themeSeed: String = THEME_SEED_WALLPAPER,
-    val threadListLayout: ThreadListLayout = ThreadListLayout.STANDARD,
-    val threadListZebra: Boolean = true,
     val fontStep: Int = DEFAULT_FONT_STEP,
     val lineSpacing: LineSpacing = LineSpacing.STANDARD,
     // 论坛与发帖
