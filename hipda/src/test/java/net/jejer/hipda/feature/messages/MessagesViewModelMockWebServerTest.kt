@@ -343,10 +343,11 @@ class MessagesViewModelMockWebServerTest {
         vm.onNewSmsRecipientChange("新收件人")
         vm.onNewSmsBodyChange("通过用户名发送正文")
         server.enqueue(gbkHtmlResponse(smsPrefetchHtml("fh_new_1")))
-        server.enqueue(gbkXmlResponse("""<?xml version="1.0" encoding="gbk"?><root><![CDATA[抱歉，找不到该用户]]></root>"""))
         vm.sendNewSms()
         mainDispatcher.scheduler.runCurrent()
         assertTrue(vm.uiState.value.compose.isSending)
+        // 发送回包在断言 isSending 之后才入队：MockWebServer 的队列分发器会挂住请求直到入队，避免真实 IO 线程先回包的竞态
+        server.enqueue(gbkXmlResponse("""<?xml version="1.0" encoding="gbk"?><root><![CDATA[抱歉，找不到该用户]]></root>"""))
         waitUntil { !vm.uiState.value.compose.isSending }
         assertTrue("失败必须留在本对话框", vm.uiState.value.compose.isVisible)
         assertEquals("新收件人", vm.uiState.value.compose.recipient)
