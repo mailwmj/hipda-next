@@ -381,34 +381,48 @@ fun SettingsDetailPane(
 }
 
 private fun LazyListScope.appearanceItems(settings: AppSettings, isDynamicColorSupported: Boolean, vm: SettingsViewModel) {
-    item("theme_mode") {
-        SegmentedSettingBlock(
-            stringResource(R.string.settings_theme_title),
-            listOf(ThemeMode.SYSTEM to stringResource(R.string.settings_theme_system), ThemeMode.LIGHT to stringResource(R.string.settings_theme_light), ThemeMode.DARK to stringResource(R.string.settings_theme_dark)),
-            settings.themeMode, vm::setThemeMode,
-        )
-    }
-    item("pure_black") { SwitchSettingRow(stringResource(R.string.settings_pure_black_title), stringResource(R.string.settings_pure_black_summary), settings.pureBlack, vm::setPureBlack) }
-    item("light_background") {
-        SegmentedSettingBlock(
-            stringResource(R.string.settings_light_background_title),
-            listOf(
-                LightBackground.STANDARD to stringResource(R.string.settings_light_background_standard),
-                LightBackground.PURE_WHITE to stringResource(R.string.settings_light_background_pure_white),
-                LightBackground.WARM_PAPER to stringResource(R.string.settings_light_background_warm_paper),
-                LightBackground.PALE_GREEN to stringResource(R.string.settings_light_background_pale_green),
-            ),
-            settings.lightBackground, vm::setLightBackground,
-        )
-    }
-    item("theme_color") { ThemeSeedSelectorBlock(settings.themeSeed, isDynamicColorSupported, vm::setThemeSeed) }
-    item("font_size") { FontSizeSettingBlock(settings.fontStep, settings.lineSpacing, vm::setFontStep) }
-    item("line_spacing") {
-        SegmentedSettingBlock(
-            stringResource(R.string.settings_line_spacing_title),
-            listOf(LineSpacing.COMPACT to stringResource(R.string.settings_line_spacing_compact), LineSpacing.STANDARD to stringResource(R.string.settings_line_spacing_standard), LineSpacing.LOOSE to stringResource(R.string.settings_line_spacing_loose)),
-            settings.lineSpacing, vm::setLineSpacing,
-        )
+    item("appearance_content") {
+        val isEffectivePureBlack = settings.pureBlack && when (settings.themeMode) {
+            ThemeMode.DARK -> true
+            ThemeMode.LIGHT -> false
+            ThemeMode.SYSTEM -> isSystemInDarkTheme()
+        }
+        Column(Modifier.fillMaxWidth()) {
+            SegmentedSettingBlock(
+                stringResource(R.string.settings_theme_title),
+                listOf(ThemeMode.SYSTEM to stringResource(R.string.settings_theme_system), ThemeMode.LIGHT to stringResource(R.string.settings_theme_light), ThemeMode.DARK to stringResource(R.string.settings_theme_dark)),
+                settings.themeMode, vm::setThemeMode,
+            )
+            SwitchSettingRow(stringResource(R.string.settings_pure_black_title), stringResource(R.string.settings_pure_black_summary), settings.pureBlack, vm::setPureBlack)
+            SegmentedSettingBlock(
+                stringResource(R.string.settings_light_background_title),
+                listOf(
+                    LightBackground.STANDARD to stringResource(R.string.settings_light_background_standard),
+                    LightBackground.PURE_WHITE to stringResource(R.string.settings_light_background_pure_white),
+                    LightBackground.WARM_PAPER to stringResource(R.string.settings_light_background_warm_paper),
+                    LightBackground.PALE_GREEN to stringResource(R.string.settings_light_background_pale_green),
+                ),
+                settings.lightBackground, vm::setLightBackground,
+            )
+            ThemeSeedSelectorBlock(settings.themeSeed, isDynamicColorSupported, vm::setThemeSeed)
+            SegmentedSettingBlock(
+                stringResource(R.string.settings_thread_list_layout_title),
+                listOf(
+                    ThreadListLayout.STANDARD to stringResource(R.string.settings_thread_list_layout_standard),
+                    ThreadListLayout.AVATAR to stringResource(R.string.settings_thread_list_layout_avatar),
+                ),
+                settings.threadListLayout, vm::setThreadListLayout,
+            )
+            if (!isEffectivePureBlack) {
+                SwitchSettingRow(stringResource(R.string.settings_thread_list_zebra_title), null, settings.threadListZebra, vm::setThreadListZebra)
+            }
+            FontSizeSettingBlock(settings.fontStep, settings.lineSpacing, vm::setFontStep)
+            SegmentedSettingBlock(
+                stringResource(R.string.settings_line_spacing_title),
+                listOf(LineSpacing.COMPACT to stringResource(R.string.settings_line_spacing_compact), LineSpacing.STANDARD to stringResource(R.string.settings_line_spacing_standard), LineSpacing.LOOSE to stringResource(R.string.settings_line_spacing_loose)),
+                settings.lineSpacing, vm::setLineSpacing,
+            )
+        }
     }
 }
 

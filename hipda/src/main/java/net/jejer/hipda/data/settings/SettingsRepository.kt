@@ -18,6 +18,8 @@ interface SettingsRepository {
     suspend fun setPureBlack(enabled: Boolean)
     suspend fun setLightBackground(background: LightBackground)
     suspend fun setThemeSeed(themeSeed: String)
+    suspend fun setThreadListLayout(layout: ThreadListLayout)
+    suspend fun setThreadListZebra(enabled: Boolean)
     suspend fun setFontStep(step: Int)
     suspend fun setLineSpacing(lineSpacing: LineSpacing)
 

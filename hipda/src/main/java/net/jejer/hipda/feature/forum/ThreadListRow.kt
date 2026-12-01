@@ -38,23 +38,35 @@ import coil3.request.ImageRequest
 import java.time.LocalDate
 import net.jejer.hipda.R
 import net.jejer.hipda.data.threadlist.ThreadListItem
+import net.jejer.hipda.feature.common.SafeLinkPolicy
 import net.jejer.hipda.feature.common.currentHiImageLoader
 import net.jejer.hipda.feature.threaddetail.body.TextColorContrastAdjuster
 import net.jejer.hipda.ui.designsystem.HiShapeTokens
 import net.jejer.hipda.ui.designsystem.HiTheme
+import net.jejer.hipda.ui.designsystem.HiThreadListLayout
 import net.jejer.hipda.ui.designsystem.feedback.hiListItemPressIndication
 import net.jejer.hipda.ui.shell.ForumVectorIcons
 
 /** 窄中栏紧凑副行排版阈值（product-design.md §4.2：< 300dp 仅显示回复数，消息列表同步沿用）。 */
 val FORUM_COMPACT_ROW_WIDTH_THRESHOLD: Dp = 300.dp
 
+/** 头像布局自动退回标准行内 18dp 头像的宽度阈值（< 240dp 退回）。 */
+val THREAD_ROW_AVATAR_LAYOUT_MIN_WIDTH: Dp = 240.dp
+
+/** 极窄宽度隐藏全部头像、收窄内边距至 12dp 并精简底行的阈值（< 220dp 触发）。 */
+val THREAD_ROW_ULTRA_COMPACT_WIDTH_THRESHOLD: Dp = 220.dp
+
 /** 深色与 OLED 纯黑下已读标题弱化系数（校准 V-C1：全 20 套预设下兼顾视觉弱化与 WCAG ≥ 4.5:1）。 */
 const val THREAD_TITLE_READ_DARK_ALPHA: Float = 0.74f
 
 internal const val THREAD_ROW_SELECTED_ALPHA: Float = 0.36f
+private const val THREAD_ROW_SELECTED_LIGHT_ALPHA: Float = 0.14f
+private const val THREAD_ROW_SELECTED_DARK_ALPHA: Float = 0.14f
 private const val STICKY_PIN_INLINE_ID: String = "sticky_pin"
-private val THREAD_ROW_AVATAR_SIZE: Dp = 18.dp
+internal val THREAD_ROW_AVATAR_SIZE: Dp = 18.dp
+internal val THREAD_ROW_LARGE_AVATAR_SIZE: Dp = 36.dp
 private const val THREAD_AVATAR_INITIAL_FONT_RATIO: Float = 0.55f
+private const val THREAD_LARGE_AVATAR_INITIAL_FONT_RATIO: Float = 0.45f
 
 private val StickyPinVectorIcon: ImageVector by lazy {
     ImageVector.Builder("ThreadList.StickyPin", 24.dp, 24.dp, 24f, 24f).apply {
@@ -113,13 +125,37 @@ fun resolveThreadTitleFontWeight(isVisited: Boolean, isTitleBold: Boolean): Font
 fun resolveThreadRowBackground(colorScheme: ColorScheme, selected: Boolean): Color =
     if (selected) colorScheme.secondaryContainer.copy(alpha = THREAD_ROW_SELECTED_ALPHA) else colorScheme.surface
 
+/**
+ * 帖子列表选中行不透明底色（U26）：
+ * 以 `primary @ α`（浅色、深色与纯黑均为 0.14）合成于 `surfaceContainer`，不依赖 `secondaryContainer`。
+ */
+fun resolveThreadRowSelectedBackground(colorScheme: ColorScheme, isDark: Boolean): Color =
+    colorScheme.primary.copy(alpha = if (isDark) THREAD_ROW_SELECTED_DARK_ALPHA else THREAD_ROW_SELECTED_LIGHT_ALPHA)
+        .compositeOver(colorScheme.surfaceContainer)
+
 fun resolveThreadRowZebraBackground(
     colorScheme: ColorScheme,
     index: Int,
     pureBlack: Boolean,
-): Color = if (!pureBlack && (index and 1) == 1) colorScheme.surfaceContainer else colorScheme.background
+    zebraEnabled: Boolean = true,
+): Color = if (zebraEnabled && !pureBlack && (index and 1) == 1) colorScheme.surfaceContainer else colorScheme.background
 
-/** 论坛帖子列表项：满宽斑马交替、内联置顶图钉、作者全宽不截断、精简绝对时间与内缩圆角选中底。 */
+fun resolveThreadRowDividerStartIndent(
+    layout: HiThreadListLayout,
+    availableWidth: Dp,
+    allowAvatarLayout: Boolean,
+): Dp = when {
+    availableWidth < THREAD_ROW_ULTRA_COMPACT_WIDTH_THRESHOLD -> 12.dp
+    allowAvatarLayout &&
+        layout == HiThreadListLayout.AVATAR &&
+        availableWidth >= THREAD_ROW_AVATAR_LAYOUT_MIN_WIDTH -> 64.dp
+    else -> 16.dp
+}
+
+internal fun resolveLargeAvatarTopOffset(titleFirstLineHeight: Dp): Dp =
+    ((titleFirstLineHeight - THREAD_ROW_LARGE_AVATAR_SIZE) * 0.5f).coerceIn(2.dp, 8.dp)
+
+/** 论坛帖子列表项：支持标准/头像布局、斑马格开关、窄宽度退让与通栏方角选中底色。 */
 @Composable
 fun ThreadListRow(
     item: ThreadListItem,
@@ -130,11 +166,37 @@ fun ThreadListRow(
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
     referenceDate: LocalDate? = null,
+    availableWidth: Dp = Dp.Unspecified,
+) {
+    if (availableWidth != Dp.Unspecified) {
+        ThreadListRowContent(item, rowIndex, selected, compactLayout, availableWidth, onClick, modifier, onLongClick, referenceDate)
+    } else {
+        BoxWithConstraints(modifier.fillMaxWidth()) {
+            ThreadListRowContent(item, rowIndex, selected, compactLayout, maxWidth, onClick, Modifier, onLongClick, referenceDate)
+        }
+    }
+}
+
+@Composable
+private fun ThreadListRowContent(
+    item: ThreadListItem,
+    rowIndex: Int,
+    selected: Boolean,
+    compactLayout: Boolean,
+    availableWidth: Dp,
+    onClick: () -> Unit,
+    modifier: Modifier,
+    onLongClick: (() -> Unit)?,
+    referenceDate: LocalDate?,
 ) {
     val cs = MaterialTheme.colorScheme
     val themeState = HiTheme.state
     val darkTheme = themeState.darkTheme
-    val pureBlack = themeState.pureBlack
+    val isUltraNarrow = availableWidth < THREAD_ROW_ULTRA_COMPACT_WIDTH_THRESHOLD
+    val useAvatarLayout = themeState.threadListLayout == HiThreadListLayout.AVATAR && availableWidth >= THREAD_ROW_AVATAR_LAYOUT_MIN_WIDTH
+    val showInlineAvatar = !isUltraNarrow && !useAvatarLayout
+    val horizontalPadding = if (isUltraNarrow) 12.dp else 16.dp
+    val effectiveCompactCount = compactLayout || isUltraNarrow
     val interaction = remember { MutableInteractionSource() }
     val haptics = LocalHapticFeedback.current
     val longClickLabel = if (onLongClick != null) stringResource(R.string.common_action_open_last_page) else null
@@ -142,10 +204,13 @@ fun ThreadListRow(
     val pollLabel = stringResource(R.string.forum_badge_poll)
     val yesterdayLabel = stringResource(R.string.forum_time_yesterday)
     val summary = item.summary
-    val rowBg = if (selected) cs.background else resolveThreadRowZebraBackground(cs, rowIndex, pureBlack)
-    val effectiveRowBg = if (selected) resolveThreadRowBackground(cs, true).compositeOver(cs.background) else rowBg
-    val titleColor = remember(cs, summary.titleColor, effectiveRowBg, item.isVisited, darkTheme) {
-        resolveHighlightedThreadTitleColor(cs, summary.titleColor, effectiveRowBg, item.isVisited, darkTheme)
+    val rowBg = if (selected) {
+        resolveThreadRowSelectedBackground(cs, darkTheme)
+    } else {
+        resolveThreadRowZebraBackground(cs, rowIndex, pureBlack = false, zebraEnabled = themeState.threadListZebra)
+    }
+    val titleColor = remember(cs, summary.titleColor, rowBg, item.isVisited, darkTheme) {
+        resolveHighlightedThreadTitleColor(cs, summary.titleColor, rowBg, item.isVisited, darkTheme)
     }
     val baseTitleStyle = if (item.isVisited) HiTheme.typography.threadTitleRead else HiTheme.typography.threadTitle
     val titleWeight = resolveThreadTitleFontWeight(item.isVisited, summary.isTitleBold)
@@ -170,98 +235,125 @@ fun ThreadListRow(
         }
     }
     val trimmedAuthor = remember(summary.author) { summary.author.trim() }
-    val authorMetaText = remember(summary.isPoll, summary.typeName, trimmedAuthor, pollLabel) {
-        buildList(3) {
-            if (trimmedAuthor.isNotEmpty()) add(trimmedAuthor)
-            if (summary.isPoll) add(pollLabel)
-            summary.typeName?.trim()?.takeIf { it.isNotEmpty() && (!summary.isPoll || it != pollLabel) }?.let(::add)
-        }.joinToString(" · ")
+    val authorMetaText = remember(summary.isPoll, summary.typeName, trimmedAuthor, pollLabel, isUltraNarrow) {
+        if (isUltraNarrow) {
+            trimmedAuthor
+        } else {
+            buildList(3) {
+                if (trimmedAuthor.isNotEmpty()) add(trimmedAuthor)
+                if (summary.isPoll) add(pollLabel)
+                summary.typeName?.trim()?.takeIf { it.isNotEmpty() && (!summary.isPoll || it != pollLabel) }?.let(::add)
+            }.joinToString(" · ")
+        }
     }
-    val countText = remember(summary.replyCountText, summary.viewCountText, compactLayout) {
-        formatThreadCountText(summary.replyCountText, summary.viewCountText, compactLayout)
+    val countText = remember(summary.replyCountText, summary.viewCountText, effectiveCompactCount) {
+        formatThreadCountText(summary.replyCountText, summary.viewCountText, effectiveCompactCount)
     }
     val rawTimeText = summary.timeUpdate?.takeIf(String::isNotBlank) ?: summary.timeCreate
-    val timeText = remember(rawTimeText, referenceDate, yesterdayLabel) {
-        if (referenceDate != null) formatThreadTime(rawTimeText, referenceDate, yesterdayLabel) else rawTimeText.trim()
+    val timeText = remember(rawTimeText, referenceDate, yesterdayLabel, isUltraNarrow) {
+        when {
+            isUltraNarrow -> ""
+            referenceDate != null -> formatThreadTime(rawTimeText, referenceDate, yesterdayLabel)
+            else -> rawTimeText.trim()
+        }
     }
 
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(rowBg)
-            .then(if (selected) Modifier.padding(horizontal = 8.dp, vertical = 2.dp) else Modifier),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(if (selected) Modifier.clip(HiShapeTokens.Medium).background(resolveThreadRowBackground(cs, true)) else Modifier)
-                .combinedClickable(
-                    interactionSource = interaction,
-                    indication = hiListItemPressIndication(),
-                    onClick = onClick,
-                    onLongClickLabel = longClickLabel,
-                    onLongClick = onLongClick?.let { cb -> { haptics.performHapticFeedback(HapticFeedbackType.LongPress); cb() } },
-                )
-                .padding(horizontal = if (selected) 8.dp else 16.dp, vertical = if (selected) 10.dp else 12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+    val rowModifier = modifier
+        .fillMaxWidth()
+        .background(rowBg)
+        .combinedClickable(
+            interactionSource = interaction,
+            indication = hiListItemPressIndication(),
+            onClick = onClick,
+            onLongClickLabel = longClickLabel,
+            onLongClick = onLongClick?.let { cb -> { haptics.performHapticFeedback(HapticFeedbackType.LongPress); cb() } },
+        )
+        .padding(horizontal = horizontalPadding, vertical = 12.dp)
+
+    val textContent: @Composable ColumnScope.() -> Unit = {
+        Text(
+            text = titleAnnotated,
+            inlineContent = inlineContent,
+            style = titleStyle,
+            color = titleColor,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = titleAnnotated,
-                inlineContent = inlineContent,
-                style = titleStyle,
-                color = titleColor,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (showInlineAvatar && trimmedAuthor.isNotEmpty()) {
+                    ThreadAuthorAvatar(summary.avatarUrl, trimmedAuthor, THREAD_ROW_AVATAR_SIZE)
+                }
+                Text(authorMetaText, style = bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            }
+            if (countText.isNotEmpty() || timeText.isNotEmpty()) {
+                val reservedLeftPx = if (authorMetaText.isEmpty()) 0 else with(LocalDensity.current) {
+                    val avatarAndGap = if (showInlineAvatar && trimmedAuthor.isNotEmpty()) THREAD_ROW_AVATAR_SIZE + 6.dp else 0.dp
+                    (avatarAndGap + 8.dp + (bodySmall.fontSize * 3.5f).toDp().coerceAtLeast(48.dp)).roundToPx()
+                }
                 Row(
-                    modifier = Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.layout { measurable, constraints ->
+                        val maxW = if (constraints.hasBoundedWidth && reservedLeftPx > 0) (constraints.maxWidth - reservedLeftPx).coerceAtLeast(0) else constraints.maxWidth
+                        val placeable = measurable.measure(constraints.copy(maxWidth = maxW))
+                        layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
+                    },
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (trimmedAuthor.isNotEmpty()) ThreadAuthorAvatar(summary.avatarUrl, trimmedAuthor, THREAD_ROW_AVATAR_SIZE)
-                    Text(authorMetaText, style = bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                }
-                if (countText.isNotEmpty() || timeText.isNotEmpty()) {
-                    val reservedLeftPx = if (authorMetaText.isEmpty()) 0 else with(LocalDensity.current) {
-                        val avatarAndGap = if (trimmedAuthor.isNotEmpty()) THREAD_ROW_AVATAR_SIZE + 6.dp else 0.dp
-                        (avatarAndGap + 8.dp + (bodySmall.fontSize * 3.5f).toDp().coerceAtLeast(48.dp)).roundToPx()
-                    }
-                    Row(
-                        modifier = Modifier.layout { measurable, constraints ->
-                            val maxW = if (constraints.hasBoundedWidth && reservedLeftPx > 0) (constraints.maxWidth - reservedLeftPx).coerceAtLeast(0) else constraints.maxWidth
-                            val placeable = measurable.measure(constraints.copy(maxWidth = maxW))
-                            layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
-                        },
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (countText.isNotEmpty()) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(ForumVectorIcons.ChatBubble, contentDescription = null, modifier = Modifier.size(14.dp), tint = cs.onSurfaceVariant)
-                                Text(countText, style = metaNumericStyle, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
+                    if (countText.isNotEmpty()) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(ForumVectorIcons.ChatBubble, contentDescription = null, modifier = Modifier.size(14.dp), tint = cs.onSurfaceVariant)
+                            Text(countText, style = metaNumericStyle, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        if (timeText.isNotEmpty()) Text(timeText, style = metaNumericStyle, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                     }
+                    if (timeText.isNotEmpty()) Text(timeText, style = metaNumericStyle, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 }
             }
         }
     }
+
+    if (useAvatarLayout) {
+        Row(
+            modifier = rowModifier,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Box(Modifier.padding(top = resolveLargeAvatarTopOffset(with(LocalDensity.current) { titleStyle.lineHeight.toDp() }))) {
+                ThreadAuthorAvatar(summary.avatarUrl, trimmedAuthor, THREAD_ROW_LARGE_AVATAR_SIZE)
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                content = textContent,
+            )
+        }
+    } else {
+        Column(
+            modifier = rowModifier,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            content = textContent,
+        )
+    }
 }
 
 @Composable
-private fun ThreadAuthorAvatar(avatarUrl: String?, author: String, size: Dp) {
+internal fun ThreadAuthorAvatar(avatarUrl: String?, author: String, size: Dp) {
     val cs = MaterialTheme.colorScheme
     val initial = remember(author) { author.trim().firstOrNull()?.uppercase() ?: "?" }
     val density = LocalDensity.current
-    val sizePx = with(density) { size.roundToPx() }
-    val initialFontSize = with(density) { (size * THREAD_AVATAR_INITIAL_FONT_RATIO).toSp() }
+    val sizePx = with(density) { size.roundToPx() }.coerceAtLeast(1)
+    val initialRatio = if (size >= THREAD_ROW_LARGE_AVATAR_SIZE) THREAD_LARGE_AVATAR_INITIAL_FONT_RATIO else THREAD_AVATAR_INITIAL_FONT_RATIO
+    val initialFontSize = with(density) { (size * initialRatio).toSp() }
     val initialStyle = MaterialTheme.typography.labelMedium.copy(fontSize = initialFontSize, lineHeight = initialFontSize)
+    val safeAvatarUrl = remember(avatarUrl) { SafeLinkPolicy.sanitizeHttpUrl(avatarUrl) }
     val context = LocalContext.current
     val imageLoader = currentHiImageLoader()
 
@@ -270,8 +362,8 @@ private fun ThreadAuthorAvatar(avatarUrl: String?, author: String, size: Dp) {
         contentAlignment = Alignment.Center,
     ) {
         Text(initial, style = initialStyle, color = cs.onSecondaryContainer, maxLines = 1, softWrap = false)
-        if (!avatarUrl.isNullOrBlank()) {
-            val request = remember(context, avatarUrl, sizePx) { ImageRequest.Builder(context).data(avatarUrl).size(sizePx).build() }
+        if (safeAvatarUrl != null) {
+            val request = remember(context, safeAvatarUrl, sizePx) { ImageRequest.Builder(context).data(safeAvatarUrl).size(sizePx).build() }
             AsyncImage(model = request, contentDescription = null, imageLoader = imageLoader, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         }
     }
