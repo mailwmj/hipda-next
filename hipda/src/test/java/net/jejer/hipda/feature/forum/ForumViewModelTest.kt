@@ -712,10 +712,15 @@ class ForumViewModelTest {
         assertNull(vm.uiState.value.selectedTypeId)
         assertEquals(ThreadListQuery(fid = 6, sortByPostTime = false, typeId = null), threadRepo.refreshQueries.last())
 
+        val beforeSelectType1 = threadRepo.refreshQueries.size
         vm.selectTypeId("1")
         advanceUntilIdle()
         assertEquals("1", vm.uiState.value.selectedTypeId)
-        assertEquals(ThreadListQuery(fid = 6, sortByPostTime = false, typeId = "1"), threadRepo.refreshQueries.last())
+        assertEquals(
+            "选择分类 typeId=1 必须且只能发出 1 次刷新请求",
+            listOf(ThreadListQuery(fid = 6, sortByPostTime = false, typeId = "1")),
+            threadRepo.refreshQueries.drop(beforeSelectType1),
+        )
         assertEquals("fid=6 type=1", vm.uiState.value.items.single().summary.title)
 
         // loadMore 同样携带 typeId = "1"
@@ -734,11 +739,53 @@ class ForumViewModelTest {
         advanceUntilIdle()
         assertEquals("1", vm.uiState.value.selectedTypeId)
 
+        val beforeResetAll = threadRepo.refreshQueries.size
         vm.selectTypeId("")
         advanceUntilIdle()
         assertNull(vm.uiState.value.selectedTypeId)
-        assertEquals(ThreadListQuery(fid = 6, sortByPostTime = false, typeId = null), threadRepo.refreshQueries.last())
+        assertEquals(
+            "重置「全部」必须且只能发出 1 次刷新请求",
+            listOf(ThreadListQuery(fid = 6, sortByPostTime = false, typeId = null)),
+            threadRepo.refreshQueries.drop(beforeResetAll),
+        )
         assertEquals("fid=6 type=all", vm.uiState.value.items.single().summary.title)
+
+        collector.cancel()
+    }
+
+    /** U27 回归：快速连续切分类使前一次未完成请求被取消后，再次切回该分类仍能正常发起恰好 1 次请求。 */
+    @Test
+    fun selectTypeId_cancelledFirstLoadRollsBackInitializedAndLaterSelectionSendsSingleRequest() = runTest {
+        val gateType1 = CompletableDeferred<Unit>()
+        val type1Calls = AtomicInteger(0)
+        val threadRepo = TestThreadListRepository { query ->
+            if (query.typeId == "1" && type1Calls.incrementAndGet() == 1) {
+                gateType1.await()
+            }
+            val tag = query.typeId ?: "all"
+            successBatch(query, listOf(summary("${query.fid}0${if (tag == "all") "0" else tag}", "fid=${query.fid} type=$tag")))
+        }
+        val vm = ForumViewModel(threadRepo, TestSearchRepository(), TestSettingsRepository(), TestAuthRepository(), idleGateway())
+        val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.uiState.collect {} }
+        vm.bindSource(ForumListSource.Forum(6))
+        advanceUntilIdle()
+
+        val beforeType1 = threadRepo.refreshQueries.size
+        vm.selectTypeId("1")
+        assertEquals(1, threadRepo.refreshQueries.size - beforeType1)
+
+        // typeId=1 尚未完成时立刻切到 typeId=2（取消 typeId=1 刷新），再切回 typeId=1 仅发 1 次请求并成功完成
+        val beforeType2 = threadRepo.refreshQueries.size
+        vm.selectTypeId("2")
+        advanceUntilIdle()
+        assertEquals(1, threadRepo.refreshQueries.size - beforeType2)
+        assertEquals("2", vm.uiState.value.selectedTypeId)
+
+        val beforeRetryType1 = threadRepo.refreshQueries.size
+        vm.selectTypeId("1")
+        advanceUntilIdle()
+        assertEquals(1, threadRepo.refreshQueries.size - beforeRetryType1)
+        assertEquals("fid=6 type=1", vm.uiState.value.items.single().summary.title)
 
         collector.cancel()
     }

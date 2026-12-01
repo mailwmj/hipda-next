@@ -300,7 +300,7 @@ private fun ForumTopBarUpperRow(
             ) {
                 if (onOpenSidebar != null) {
                     val sidebarInteraction = remember { MutableInteractionSource() }
-                    IconButton(onClick = onOpenSidebar, interactionSource = sidebarInteraction, modifier = Modifier.defaultMinSize(48.dp, 48.dp).hiPressScale(sidebarInteraction)) {
+                    IconButton(onClick = onOpenSidebar, interactionSource = sidebarInteraction, modifier = Modifier.defaultMinSize(FORUM_TOP_BAR_ACTION_SIZE, FORUM_TOP_BAR_ACTION_SIZE).hiPressScale(sidebarInteraction)) {
                         Icon(Icons.Rounded.Menu, contentDescription = stringResource(R.string.shell_sidebar_expand), tint = cs.onSurface, modifier = Modifier.size(22.dp))
                     }
                 }
@@ -319,7 +319,7 @@ private fun ForumTopBarUpperRow(
                         IconButton(
                             onClick = { categoryMenuExpanded = true },
                             interactionSource = filterInteraction,
-                            modifier = Modifier.defaultMinSize(48.dp, 48.dp).hiPressScale(filterInteraction).semantics { stateDescription = activeCategoryLabel },
+                            modifier = Modifier.defaultMinSize(FORUM_TOP_BAR_ACTION_SIZE, FORUM_TOP_BAR_ACTION_SIZE).hiPressScale(filterInteraction).semantics { stateDescription = activeCategoryLabel },
                         ) {
                             Icon(FilterListVectorIcon, contentDescription = filterTypeLabel, tint = if (isFiltered) cs.primary else cs.onSurface, modifier = Modifier.size(22.dp))
                         }
@@ -327,13 +327,20 @@ private fun ForumTopBarUpperRow(
                     }
                 }
                 val newThreadInteraction = remember { MutableInteractionSource() }
-                IconButton(onClick = onNewThreadClick, interactionSource = newThreadInteraction, modifier = Modifier.defaultMinSize(48.dp, 48.dp).hiPressScale(newThreadInteraction)) {
+                IconButton(onClick = onNewThreadClick, interactionSource = newThreadInteraction, modifier = Modifier.defaultMinSize(FORUM_TOP_BAR_ACTION_SIZE, FORUM_TOP_BAR_ACTION_SIZE).hiPressScale(newThreadInteraction)) {
                     Icon(Icons.Rounded.Edit, contentDescription = stringResource(R.string.forum_action_new_thread), tint = cs.onSurface, modifier = Modifier.size(22.dp))
                 }
                 if (showSortMenu) {
                     Box {
                         val moreInteraction = remember { MutableInteractionSource() }
-                        IconButton(onClick = { menuExpanded = true }, interactionSource = moreInteraction, modifier = Modifier.defaultMinSize(48.dp, 48.dp).hiPressScale(moreInteraction)) {
+                        IconButton(
+                            onClick = { menuExpanded = true },
+                            interactionSource = moreInteraction,
+                            modifier = Modifier
+                                .defaultMinSize(FORUM_TOP_BAR_ACTION_SIZE, FORUM_TOP_BAR_ACTION_SIZE)
+                                .hiPressScale(moreInteraction)
+                                .then(if (collapseCategoryIntoMore && isFiltered) Modifier.semantics { stateDescription = activeCategoryLabel } else Modifier),
+                        ) {
                             Icon(Icons.Rounded.MoreVert, contentDescription = stringResource(R.string.forum_action_more), tint = cs.onSurface, modifier = Modifier.size(22.dp))
                         }
                         DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }, modifier = Modifier.background(cs.surfaceContainerHigh)) {
