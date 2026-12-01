@@ -205,13 +205,18 @@ class ForumViewModel internal constructor(
         if (src.fid != BUY_AND_SELL_FID) return
         val normalized = typeId?.trim()?.takeIf { it.isNotEmpty() }
         if (buyAndSellTypeId.value == normalized) return
-        buyAndSellTypeId.value = normalized
         val q = forumQuery(src.fid, bsTypeId = normalized)
-        initializedQueries.add(q)
+        val newlyInitialized = initializedQueries.add(q)
+        buyAndSellTypeId.value = normalized
         clearNewThreadsCount(src)
         activeRefreshJob?.cancel()
         activeRefreshJob = viewModelScope.launch {
-            executeForumRefresh(src, q, AccessPriority.UserBlocking, emptyList())
+            try {
+                executeForumRefresh(src, q, AccessPriority.UserBlocking, emptyList())
+            } catch (e: CancellationException) {
+                if (newlyInitialized) initializedQueries.remove(q)
+                throw e
+            }
         }
     }
 

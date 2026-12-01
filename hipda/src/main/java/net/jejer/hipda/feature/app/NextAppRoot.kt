@@ -98,6 +98,7 @@ import net.jejer.hipda.feature.routing.requiresLegacyDownloadPermission
 import net.jejer.hipda.feature.settings.AboutAssetDocument
 import net.jejer.hipda.feature.settings.AboutAssetDocumentDialog
 import net.jejer.hipda.feature.threaddetail.ThreadDetailPane
+import net.jejer.hipda.feature.update.UpdateDialogHost
 import net.jejer.hipda.feature.threaddetail.chrome.ThreadBottomToolbarBottomGap
 import net.jejer.hipda.feature.threaddetail.chrome.ThreadBottomToolbarHeight
 import net.jejer.hipda.ui.designsystem.HiTheme
@@ -383,7 +384,16 @@ fun NextAppRoot(
         persistedMiddleWidthDp = persistedMiddleWidthDp,
     )
 
-    HiTheme(themeConfig.themeMode, themeConfig.pureBlack, themeConfig.seed, themeConfig.fontSizeStep, themeConfig.lineHeightPreset, lightBackground = themeConfig.lightBackground) {
+    HiTheme(
+        themeConfig.themeMode,
+        themeConfig.pureBlack,
+        themeConfig.seed,
+        themeConfig.fontSizeStep,
+        themeConfig.lineHeightPreset,
+        lightBackground = themeConfig.lightBackground,
+        threadListLayout = themeConfig.threadListLayout,
+        threadListZebra = themeConfig.threadListZebra,
+    ) {
         SyncHiEdgeToEdge(darkTheme = HiTheme.state.darkTheme || isImageViewerOpen)
         val forumTopBarScrollState = rememberForumTopBarScrollState(collapsible = !currentPaneLayout.isSidebar)
         CompositionLocalProvider(
@@ -597,6 +607,13 @@ fun NextAppRoot(
                         document = AboutAssetDocument.ReleaseNotes,
                         onDismiss = hostViewModel::dismissReleaseNotesPrompt,
                     )
+                } else {
+                    hostViewModel.updateController?.let { updateController ->
+                        UpdateDialogHost(
+                            controller = updateController,
+                            externalLinkOpener = resolvedExternalLinkOpener,
+                        )
+                    }
                 }
 
                 val bottomPillVisible = !currentPaneLayout.isSidebar && !appState.isFullScreenReading && (!appState.isSinglePaneSecondary || currentPaneLayout.hasDetailPane)

@@ -47,6 +47,8 @@ import net.jejer.hipda.BuildConfig
 import net.jejer.hipda.R
 import net.jejer.hipda.data.account.SavedAccount
 import net.jejer.hipda.data.settings.*
+import net.jejer.hipda.data.update.UpdateFailure
+import net.jejer.hipda.data.update.UpdateState
 import net.jejer.hipda.feature.common.*
 import net.jejer.hipda.service.hasNotificationPermission
 import net.jejer.hipda.ui.designsystem.*
@@ -215,6 +217,8 @@ fun SettingsDetailPane(
     contentPadding: PaddingValues,
     isDynamicColorSupported: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
     appVersionName: String = BuildConfig.VERSION_NAME,
+    updateState: UpdateState = UpdateState.Idle,
+    onCheckForUpdates: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -359,6 +363,8 @@ fun SettingsDetailPane(
                     )
                     SettingsGroup.About -> aboutItems(
                         appVersionName = appVersionName,
+                        updateState = updateState,
+                        onCheckForUpdates = onCheckForUpdates,
                         onOpenReleaseThread = { onOpenThread(ThreadNavArgs(tid = CLIENT_RELEASE_TID, title = releaseTitle)) },
                         onOpenDocument = { activeAboutDocument = it },
                         onViewLogs = { activeDialog = SettingsDialogKind.ErrorLogs; viewModel.loadErrorLogs(null) },
@@ -376,34 +382,48 @@ fun SettingsDetailPane(
 }
 
 private fun LazyListScope.appearanceItems(settings: AppSettings, isDynamicColorSupported: Boolean, vm: SettingsViewModel) {
-    item("theme_mode") {
-        SegmentedSettingBlock(
-            stringResource(R.string.settings_theme_title),
-            listOf(ThemeMode.SYSTEM to stringResource(R.string.settings_theme_system), ThemeMode.LIGHT to stringResource(R.string.settings_theme_light), ThemeMode.DARK to stringResource(R.string.settings_theme_dark)),
-            settings.themeMode, vm::setThemeMode,
-        )
-    }
-    item("pure_black") { SwitchSettingRow(stringResource(R.string.settings_pure_black_title), stringResource(R.string.settings_pure_black_summary), settings.pureBlack, vm::setPureBlack) }
-    item("light_background") {
-        SegmentedSettingBlock(
-            stringResource(R.string.settings_light_background_title),
-            listOf(
-                LightBackground.STANDARD to stringResource(R.string.settings_light_background_standard),
-                LightBackground.PURE_WHITE to stringResource(R.string.settings_light_background_pure_white),
-                LightBackground.WARM_PAPER to stringResource(R.string.settings_light_background_warm_paper),
-                LightBackground.PALE_GREEN to stringResource(R.string.settings_light_background_pale_green),
-            ),
-            settings.lightBackground, vm::setLightBackground,
-        )
-    }
-    item("theme_color") { ThemeSeedSelectorBlock(settings.themeSeed, isDynamicColorSupported, vm::setThemeSeed) }
-    item("font_size") { FontSizeSettingBlock(settings.fontStep, settings.lineSpacing, vm::setFontStep) }
-    item("line_spacing") {
-        SegmentedSettingBlock(
-            stringResource(R.string.settings_line_spacing_title),
-            listOf(LineSpacing.COMPACT to stringResource(R.string.settings_line_spacing_compact), LineSpacing.STANDARD to stringResource(R.string.settings_line_spacing_standard), LineSpacing.LOOSE to stringResource(R.string.settings_line_spacing_loose)),
-            settings.lineSpacing, vm::setLineSpacing,
-        )
+    item("appearance_content") {
+        val isEffectivePureBlack = settings.pureBlack && when (settings.themeMode) {
+            ThemeMode.DARK -> true
+            ThemeMode.LIGHT -> false
+            ThemeMode.SYSTEM -> isSystemInDarkTheme()
+        }
+        Column(Modifier.fillMaxWidth()) {
+            SegmentedSettingBlock(
+                stringResource(R.string.settings_theme_title),
+                listOf(ThemeMode.SYSTEM to stringResource(R.string.settings_theme_system), ThemeMode.LIGHT to stringResource(R.string.settings_theme_light), ThemeMode.DARK to stringResource(R.string.settings_theme_dark)),
+                settings.themeMode, vm::setThemeMode,
+            )
+            SwitchSettingRow(stringResource(R.string.settings_pure_black_title), stringResource(R.string.settings_pure_black_summary), settings.pureBlack, vm::setPureBlack)
+            SegmentedSettingBlock(
+                stringResource(R.string.settings_light_background_title),
+                listOf(
+                    LightBackground.STANDARD to stringResource(R.string.settings_light_background_standard),
+                    LightBackground.PURE_WHITE to stringResource(R.string.settings_light_background_pure_white),
+                    LightBackground.WARM_PAPER to stringResource(R.string.settings_light_background_warm_paper),
+                    LightBackground.PALE_GREEN to stringResource(R.string.settings_light_background_pale_green),
+                ),
+                settings.lightBackground, vm::setLightBackground,
+            )
+            ThemeSeedSelectorBlock(settings.themeSeed, isDynamicColorSupported, vm::setThemeSeed)
+            SegmentedSettingBlock(
+                stringResource(R.string.settings_thread_list_layout_title),
+                listOf(
+                    ThreadListLayout.STANDARD to stringResource(R.string.settings_thread_list_layout_standard),
+                    ThreadListLayout.AVATAR to stringResource(R.string.settings_thread_list_layout_avatar),
+                ),
+                settings.threadListLayout, vm::setThreadListLayout,
+            )
+            if (!isEffectivePureBlack) {
+                SwitchSettingRow(stringResource(R.string.settings_thread_list_zebra_title), null, settings.threadListZebra, vm::setThreadListZebra)
+            }
+            FontSizeSettingBlock(settings.fontStep, settings.lineSpacing, vm::setFontStep)
+            SegmentedSettingBlock(
+                stringResource(R.string.settings_line_spacing_title),
+                listOf(LineSpacing.COMPACT to stringResource(R.string.settings_line_spacing_compact), LineSpacing.STANDARD to stringResource(R.string.settings_line_spacing_standard), LineSpacing.LOOSE to stringResource(R.string.settings_line_spacing_loose)),
+                settings.lineSpacing, vm::setLineSpacing,
+            )
+        }
     }
 }
 
@@ -535,6 +555,8 @@ private fun LazyListScope.cacheClearRow(key: String, titleRes: Int, clearing: Bo
 
 private fun LazyListScope.aboutItems(
     appVersionName: String,
+    updateState: UpdateState,
+    onCheckForUpdates: () -> Unit,
     onOpenReleaseThread: () -> Unit,
     onOpenDocument: (AboutAssetDocument) -> Unit,
     onViewLogs: () -> Unit,
@@ -542,6 +564,32 @@ private fun LazyListScope.aboutItems(
     onShareLogs: () -> Unit,
 ) {
     item("version") { ClickableSettingRow(stringResource(R.string.settings_version_title), appVersionName, enabled = false, onClick = {}) }
+    item("check_update") {
+        val checking = updateState is UpdateState.Checking
+        val availableVersion = when (updateState) {
+            is UpdateState.Available -> updateState.manifest.versionName
+            is UpdateState.Downloading -> updateState.manifest.versionName
+            is UpdateState.NeedsInstallPermission -> updateState.manifest.versionName
+            is UpdateState.ConfirmInstall -> updateState.manifest.versionName
+            is UpdateState.Installing -> updateState.manifest.versionName
+            else -> null
+        }
+        val summary = when {
+            checking -> stringResource(R.string.update_settings_checking)
+            updateState is UpdateState.UpToDate -> stringResource(R.string.update_settings_up_to_date)
+            availableVersion != null -> stringResource(R.string.update_settings_available, availableVersion)
+            updateState is UpdateState.Failed && updateState.failure == UpdateFailure.Check ->
+                stringResource(R.string.update_settings_check_failed)
+            else -> null
+        }
+        ClickableSettingRow(
+            title = stringResource(R.string.update_settings_check_title),
+            summary = summary,
+            enabled = !checking,
+            trailing = if (checking) ({ HiLoadingSpinner(Modifier.size(20.dp), strokeWidth = 2.dp) }) else null,
+            onClick = onCheckForUpdates,
+        )
+    }
     item("release_thread") { ClickableSettingRow(stringResource(R.string.settings_release_thread_title), null, showChevron = true, onClick = onOpenReleaseThread) }
     item("release_notes") { ClickableSettingRow(stringResource(R.string.settings_about_release_notes), null, showChevron = true) { onOpenDocument(AboutAssetDocument.ReleaseNotes) } }
     item("donors") { ClickableSettingRow(stringResource(R.string.settings_about_donors), null, showChevron = true) { onOpenDocument(AboutAssetDocument.Donors) } }

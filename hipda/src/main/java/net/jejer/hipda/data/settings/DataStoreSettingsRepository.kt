@@ -30,6 +30,8 @@ internal object SettingsPreferenceKeys {
     val PURE_BLACK = booleanPreferencesKey("pure_black")
     val LIGHT_BACKGROUND = stringPreferencesKey("light_background")
     val THEME_SEED = stringPreferencesKey("theme_seed")
+    val THREAD_LIST_LAYOUT = stringPreferencesKey("thread_list_layout")
+    val THREAD_LIST_ZEBRA = booleanPreferencesKey("thread_list_zebra")
     val FONT_STEP = intPreferencesKey("font_step")
     val LINE_SPACING = stringPreferencesKey("line_spacing")
 
@@ -87,6 +89,12 @@ class DataStoreSettingsRepository(
 
     override suspend fun setThemeSeed(themeSeed: String) =
         setPreference(SettingsPreferenceKeys.THEME_SEED, sanitizeThemeSeed(themeSeed))
+
+    override suspend fun setThreadListLayout(layout: ThreadListLayout) =
+        setPreference(SettingsPreferenceKeys.THREAD_LIST_LAYOUT, layout.name)
+
+    override suspend fun setThreadListZebra(enabled: Boolean) =
+        setPreference(SettingsPreferenceKeys.THREAD_LIST_ZEBRA, enabled)
 
     override suspend fun setFontStep(step: Int) =
         setPreference(SettingsPreferenceKeys.FONT_STEP, clampFontStep(step))
@@ -194,6 +202,12 @@ class DataStoreSettingsRepository(
             default = LightBackground.STANDARD,
         ),
         themeSeed = sanitizeThemeSeed(prefs.safeString(SettingsPreferenceKeys.THEME_SEED)),
+        threadListLayout = parseEnumOrDefault(
+            raw = prefs.safeString(SettingsPreferenceKeys.THREAD_LIST_LAYOUT),
+            entries = ThreadListLayout.entries,
+            default = ThreadListLayout.STANDARD,
+        ),
+        threadListZebra = prefs.safeBoolean(SettingsPreferenceKeys.THREAD_LIST_ZEBRA) ?: true,
         fontStep = clampFontStep(
             prefs.safeInt(SettingsPreferenceKeys.FONT_STEP) ?: AppSettings.DEFAULT_FONT_STEP,
         ),

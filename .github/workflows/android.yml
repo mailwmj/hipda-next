@@ -115,6 +115,36 @@ jobs:
           grep -E "^package:|^sdkVersion:|^targetSdkVersion:" <<< "$DEBUG_BADGING"
           grep -q "^package: name='net.jejer.hipda.next'" <<< "$DEBUG_BADGING"
 
+      - name: Verify update.json generator script
+        run: |
+          set -euo pipefail
+          apk="hipda/build/outputs/apk/debug/hipda-debug.apk"
+          tag="v0.6.0"
+          repo="mailwmj/hipda-next"
+          notes_file="$RUNNER_TEMP/sample-update-notes.txt"
+          printf '\n+ 示例更新说明一\n+ 示例更新说明二\n\n' > "$notes_file"
+          out_json="$RUNNER_TEMP/update.json"
+          bash scripts/release/make-update-json.sh "$apk" "$tag" "$notes_file" "$repo" > "$out_json"
+          cat "$out_json"
+          expected_url="https://github.com/${repo}/releases/download/${tag}/$(basename "$apk")"
+          expected_sha=$(sha256sum "$apk" | awk '{print tolower($1)}')
+          expected_size=$(stat -c %s "$apk")
+          jq -e \
+            --arg expectedUrl "$expected_url" \
+            --arg expectedSha "$expected_sha" \
+            --argjson expectedSize "$expected_size" \
+            '
+              (keys | sort) == ["apkUrl", "minSdk", "notes", "sha256", "size", "versionCode", "versionName"]
+              and (.versionCode | type == "number" and . > 0 and . == floor)
+              and (.versionName | type == "string" and length > 0)
+              and (.apkUrl == $expectedUrl)
+              and (.sha256 == $expectedSha)
+              and (.sha256 | test("^[0-9a-f]{64}$"))
+              and (.size == $expectedSize)
+              and (.minSdk | type == "number" and . >= 26 and . == floor)
+              and (.notes == "+ 示例更新说明一\n+ 示例更新说明二")
+            ' "$out_json" > /dev/null
+
       - name: Upload debug APK
         uses: actions/upload-artifact@v7
         with:

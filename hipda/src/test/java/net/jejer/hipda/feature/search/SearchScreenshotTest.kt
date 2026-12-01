@@ -8,6 +8,7 @@ import net.jejer.hipda.feature.mine.PagedTabState
 import net.jejer.hipda.parser.search.SearchItem
 import net.jejer.hipda.testing.withAnimatorDurationScale
 import net.jejer.hipda.ui.designsystem.HiColorPresets
+import net.jejer.hipda.ui.designsystem.HiFontSizeStep
 import net.jejer.hipda.ui.designsystem.HiTheme
 import net.jejer.hipda.ui.designsystem.HiThemeMode
 import net.jejer.hipda.ui.designsystem.captureHiSnapshot
@@ -19,9 +20,10 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * E10 搜索页 Roborazzi 截图基线（前缀 `search_`，共 8 张）：
- * - 搜索初始态 `411` / `749` / `1280dp` × 浅/深（6 张，覆盖最近搜索、筛选胶囊、展开筛选面板与站内链接首行）
+ * E10/U28 搜索页 Roborazzi 截图基线（前缀 `search_`，共 10 张）：
+ * - 搜索初始态 `411` / `749` / `1280dp` × 浅/深（6 张，覆盖最近搜索、顶部筛选芯片、展开筛选面板与站内链接首行）
  * - 搜索结果态 `411dp` × 浅/深（2 张）
+ * - 窄窗大字号 `340dp + 30sp + fontScale 1.3` × 浅/深（2 张，验证顶部搜索框与三枚筛选芯片不撑高、单行零溢出）
  */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -113,10 +115,38 @@ class SearchScreenshotTest {
         uiState = sampleResultsState(),
     )
 
-    private fun captureSearch(name: String, themeMode: HiThemeMode, uiState: SearchUiState) =
+    @Test
+    @Config(qualifiers = FeatureScreenshotQualifiers.NARROW_340_800, fontScale = 1.3f)
+    fun search_initial_w340_step10_font130_light() = captureSearch(
+        name = "search_initial_w340_step10_font130_light",
+        themeMode = HiThemeMode.LIGHT,
+        fontSizeStep = HiFontSizeStep.STEP_10,
+        uiState = SearchUiState(
+            recentHistory = listOf("Galaxy Z Fold8 三栏", "富士直出配色", "机械键盘消音棉"),
+        ),
+    )
+
+    @Test
+    @Config(qualifiers = FeatureScreenshotQualifiers.NARROW_340_800, fontScale = 1.3f)
+    fun search_initial_w340_step10_font130_dark() = captureSearch(
+        name = "search_initial_w340_step10_font130_dark",
+        themeMode = HiThemeMode.DARK,
+        fontSizeStep = HiFontSizeStep.STEP_10,
+        uiState = SearchUiState(
+            fullText = true,
+            recentHistory = listOf("Galaxy Z Fold8 三栏", "富士直出配色", "机械键盘消音棉"),
+        ),
+    )
+
+    private fun captureSearch(
+        name: String,
+        themeMode: HiThemeMode,
+        uiState: SearchUiState,
+        fontSizeStep: HiFontSizeStep = HiFontSizeStep.DEFAULT,
+    ) =
         withAnimatorDurationScale(0f) {
             setContent {
-                HiTheme(themeMode = themeMode, seed = HiColorPresets.Brand.toSeed()) {
+                HiTheme(themeMode = themeMode, seed = HiColorPresets.Brand.toSeed(), fontSizeStep = fontSizeStep) {
                     SearchScreenContent(uiState = uiState)
                 }
             }

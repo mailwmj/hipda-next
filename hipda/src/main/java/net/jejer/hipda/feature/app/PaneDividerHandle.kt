@@ -157,7 +157,7 @@ internal class PaneDividerController(
 
 /**
  * 挂在三栏父容器 `Box` 上的横向分隔线连续拖拽门控（闭合 R-E3 B1）：仅当落点位于交界 `48dp` 热区且横向滑动占优时消费事件，
- * 轻点（「更多」/「返回」）与竖滑（列表滚动）100% 透传给底层组件；`[220dp, maxDp]` 松手原地停留，死区 `[0, 220dp)` 按 `HiMotion.spatialSnap()` 收起或弹回。
+ * 轻点（「更多」/「返回」）与竖滑（列表滚动）100% 透传给底层组件；`[160dp, maxDp]` 松手原地停留，死区 `[0, 160dp)` 按 `HiMotion.spatialSnap()` 收起或弹回。
  */
 internal fun Modifier.paneDividerDrag(
     controller: PaneDividerController,

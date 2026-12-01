@@ -46,3 +46,6 @@
 - 实现方自报「已目视核验截图」不可信：E6 有 7/12 张新增 `editor_*.png` 正文空白的错误基线被 R-E6 逐张目视发现。规则：所有新增或变更的 Roborazzi 截图基线必须由独立审查员（R）逐张目视核验。（2026-11-26） 2026-11-30 起空白/纯色图由比对脚本检测，`R` 按 DISPATCH 第 5 节的抽样范围目视。
 - 依赖链提速：基于在审分支提前开工（如 `E7`/`E6b` 基于 `E6`、`M7-2`/`M7-3` 基于 `M7-1`）可行，前提是在审卡改动面已稳定、且派卡时写清合并冲突责任方（通常由后合入方负责解冲突并复跑 CI）。（2026-11-26）
 - 审查（R-M7-P1 S1）发现关键回归测试在实现被改坏时仍然绿（重复 URL 后写覆盖让常量键也能过）。规则：卡片验收里“改坏会红”的关键测试，修复轮要求实现方做一次变异验证（临时改坏 → 贴红输出 → 改回 → 贴绿输出，变异不提交），负责人以这份输出核对。（2026-11-27）
+- 合入前必须读出 CI 结论本身：2026-12-01 U26 同步 main 后的 CI 46567886213 失败，但后台命令写成 `gh run watch … --exit-status; echo exit=$?`，整条命令退出码为 0，负责人只看了「已完成」通知就合入并推送了 main，随即用 revert（`5b16d27`）撤回。规则：合入命令里先执行 `test "$(gh run view <id> --json conclusion --jq .conclusion)" = success` 再 `git merge`，失败则整条命令中止；被 revert 的合并重新落地时先在 main 上 revert 那个 revert，再合入卡片分支的新提交，卡片分支不得把含 revert 的 main 合回去。（2026-12-01）
+- Robolectric 下弹窗截图的字体缩放：`AlertDialog`/`Dialog` 是独立窗口，按 `Configuration` 取 fontScale，只在根组合覆盖 `LocalDensity` 不生效（R-UPD-2 B1，4 张「1.3 倍」截图实际是 1.0）。规则：大字体截图一律用 `@Config(fontScale = …)`，并在弹窗内断言 `LocalDensity.current.fontScale`。（2026-12-01）
+- 测试里「重建」DataStore 必须先取消旧作用域：同一文件同时存在两个活动 DataStore 会抛 `IllegalStateException`，时好时坏（U26 合并 main 后 CI 才暴露）。规则：每个测试 DataStore 用独立 `CoroutineScope`，重建前 `cancel()` + `join()`。（2026-12-01）
