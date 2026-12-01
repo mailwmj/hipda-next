@@ -47,6 +47,8 @@ import net.jejer.hipda.data.network.access.AccessPriority
 import net.jejer.hipda.data.network.access.ChallengeSolver
 import net.jejer.hipda.data.network.access.SiteAccessGateway
 import net.jejer.hipda.data.network.access.SolveResult
+import net.jejer.hipda.data.update.UpdateController
+import net.jejer.hipda.data.update.UpdateState
 import net.jejer.hipda.data.user.BlacklistMutationResult
 import net.jejer.hipda.data.user.BlacklistRepository
 import net.jejer.hipda.data.user.UserProfileResult
@@ -557,6 +559,18 @@ class MessagesEntryAndAvatarNavigationTest {
             override suspend fun addToBlacklist(username: String, formhash: String?, priority: AccessPriority): BlacklistMutationResult = error("unused")
             override suspend fun removeFromBlacklist(username: String, formhash: String?, priority: AccessPriority): BlacklistMutationResult = error("unused")
         }
+        val noOpUpdateController = object : UpdateController {
+            override val state: StateFlow<UpdateState> = MutableStateFlow(UpdateState.Idle)
+            override fun autoCheckOnLaunch() = Unit
+            override fun checkNow() = Unit
+            override fun startUpdate() = Unit
+            override fun onInstallPermissionResult() = Unit
+            override fun onConfirmIntentLaunched() = Unit
+            override fun onConfirmIntentLaunchFailed() = Unit
+            override fun cancel() = Unit
+            override fun ignoreCurrent() = Unit
+            override fun dismiss() = Unit
+        }
         return SettingsProfilePaneRendererImpl(
             appContext = appContext,
             settingsRepository = harness.settingsRepo,
@@ -565,6 +579,7 @@ class MessagesEntryAndAvatarNavigationTest {
             authRepository = authRepo,
             blacklistRepository = emptyBlacklist,
             userRepository = userRepo,
+            updateController = noOpUpdateController,
         )
     }
 

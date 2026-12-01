@@ -44,6 +44,7 @@ import kotlinx.coroutines.test.setMain
 import net.jejer.hipda.data.settings.AppSettings
 import net.jejer.hipda.data.settings.SettingsRepository
 import net.jejer.hipda.data.threaddetail.ThreadDetailRepository
+import net.jejer.hipda.data.update.UpdateController
 import net.jejer.hipda.feature.common.FeatureScreenshotQualifiers
 import net.jejer.hipda.feature.forum.ForumViewModel
 import net.jejer.hipda.feature.threaddetail.ThreadDetailViewModel
@@ -182,6 +183,7 @@ class StartupNotificationAndReleaseNotesTest {
                 ThreadDetailRepository::class.java,
                 NotificationScheduler::class.java,
                 ReleaseNotesPromptStore::class.java,
+                UpdateController::class.java,
             ),
             injectCtor!!.parameterTypes.toList(),
         )
