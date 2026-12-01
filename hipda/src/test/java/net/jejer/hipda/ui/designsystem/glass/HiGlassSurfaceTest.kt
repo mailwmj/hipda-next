@@ -1006,6 +1006,101 @@ class HiGlassSurfaceTest {
     }
 
     @Test
+    fun resolveStyleSpec_degradedNonFloating_producesNoVisibleBorder() {
+        val lightScheme = hiColorSchemeFromSeed(HiColorPresets.Brand.color, darkTheme = false)
+        val darkScheme = hiColorSchemeFromSeed(HiColorPresets.Brand.color, darkTheme = true)
+        val pureBlackScheme = hiColorSchemeFromSeed(HiColorPresets.Brand.color, darkTheme = true, pureBlack = true)
+
+        listOf(
+            "Navigation" to HiGlassStyle.Navigation,
+            "TopBar" to HiGlassStyle.TopBar,
+            "Toolbar" to HiGlassStyle.Toolbar,
+            "Sheet" to HiGlassStyle.Sheet,
+        ).forEach { (presetName, presetStyle) ->
+            listOf(
+                Triple("light", lightScheme, false),
+                Triple("dark", darkScheme, true),
+                Triple("pureBlack", pureBlackScheme, true),
+            ).forEach { (mode, scheme, isDark) ->
+                val degradedNonFloating = resolveHiGlassStyleSpec(
+                    colorScheme = scheme,
+                    darkTheme = isDark,
+                    renderTier = GlassRenderTier.SOLID_DEGRADED,
+                    floating = false,
+                    style = presetStyle,
+                )
+                assertFalse("$presetName/$mode degraded non-floating blurEnabled", degradedNonFloating.blurEnabled)
+                assertFalse("$presetName/$mode degraded non-floating refractionEnabled", degradedNonFloating.refractionEnabled)
+                assertEquals("$presetName/$mode degraded non-floating degradedSurfaceColor", scheme.surface.copy(alpha = 0.94f), degradedNonFloating.degradedSurfaceColor)
+                assertEquals("$presetName/$mode degraded non-floating borderWidth", 0.dp, degradedNonFloating.borderWidth)
+                assertEquals("$presetName/$mode degraded non-floating borderColor", Color.Transparent, degradedNonFloating.borderColor)
+                assertEquals("$presetName/$mode degraded non-floating borderColor alpha", 0f, degradedNonFloating.borderColor.alpha, 0f)
+                assertTrue("$presetName/$mode degraded non-floating borderHighlightColors empty", degradedNonFloating.borderHighlightColors.isEmpty())
+                assertEquals("$presetName/$mode degraded non-floating borderOutlineColor", Color.Transparent, degradedNonFloating.borderOutlineColor)
+                assertEquals("$presetName/$mode degraded non-floating shadowElevation", 0.dp, degradedNonFloating.shadowElevation)
+            }
+        }
+    }
+
+    @Test
+    fun degradedNonFloatingRectangleSurface_attachesNoBorderModifier_andRestoresWhenFloating() {
+        var floating by mutableStateOf(false)
+        var themeMode by mutableStateOf(HiThemeMode.DARK)
+
+        composeRule.setContent {
+            HiTheme(themeMode = themeMode, seed = HiColorPresets.Brand.toSeed()) {
+                ProvideGlassEnvironment(state = GlassEnvironmentState(setOf(GlassDegradationReason.POWER_SAVE_MODE))) {
+                    val glassState = rememberHiGlassState()
+                    Box(modifier = Modifier.size(220.dp, 120.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .hiGlassSource(glassState)
+                                .background(Color.Cyan),
+                        )
+                        HiGlassSurface(
+                            state = glassState,
+                            modifier = Modifier.size(220.dp, 48.dp),
+                            shape = RectangleShape,
+                            floating = floating,
+                            style = HiGlassStyle.TopBar,
+                        ) {
+                            Text("贴边顶栏")
+                        }
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        fun countBorderModifiers(): Int {
+            val node = composeRule.onAllNodes(
+                matcher = SemanticsMatcher.keyIsDefined(HiGlassBlurActive),
+                useUnmergedTree = true,
+            ).fetchSemanticsNodes().single()
+            return node.layoutInfo.getModifierInfo()
+                .count { it.modifier.javaClass.name.contains("Border") }
+        }
+
+        // 深色省电降级 + floating = false：不挂任何描边修饰符
+        assertEquals("深色省电降级态下贴边顶栏不得挂载描边修饰符", 0, countBorderModifiers())
+
+        // 浅色省电降级 + floating = false：同样不挂描边修饰符
+        themeMode = HiThemeMode.LIGHT
+        composeRule.waitForIdle()
+        assertEquals("浅色省电降级态下贴边顶栏不得挂载描边修饰符", 0, countBorderModifiers())
+
+        // 切回 floating = true：恢复 1 个描边修饰符（浅色与深色均如此）
+        floating = true
+        composeRule.waitForIdle()
+        assertEquals("浅色省电降级态切回 floating = true 后应挂载 1 个描边修饰符", 1, countBorderModifiers())
+
+        themeMode = HiThemeMode.DARK
+        composeRule.waitForIdle()
+        assertEquals("深色省电降级态切回 floating = true 后应挂载 1 个描边修饰符", 1, countBorderModifiers())
+    }
+
+    @Test
     fun existingFourPresets_match2026_11_27FinalizedValues_andBottomPillPresetMatchesSpec() {
         val expectedNavigation = HiGlassStyle(
             blurRadius = 11.9.dp,
