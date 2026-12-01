@@ -135,7 +135,7 @@ class ThreadHighlightContrastAndRenderTest {
                 val rowBackgrounds = listOf(
                     "evenBg" to scheme.background,
                     "oddSurfaceContainer" to scheme.surfaceContainer,
-                    "selectedComposite" to resolveThreadRowBackground(scheme, selected = true).compositeOver(scheme.background),
+                    "selectedComposite" to resolveThreadRowSelectedBackground(scheme, isDark = darkTheme),
                 )
 
                 rowBackgrounds.forEach { (bgLabel, bg) ->
@@ -333,7 +333,7 @@ class ThreadHighlightContrastAndRenderTest {
         waitForIdle()
 
         val cs = requireNotNull(observedScheme)
-        val selectedBg = resolveThreadRowBackground(cs, selected = true).compositeOver(cs.background)
+        val selectedBg = resolveThreadRowSelectedBackground(cs, isDark = false)
         val unreadStyle = textLayoutOf(onNodeWithText("选中未读绿字加粗行", useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode()).layoutInput.style
         val visitedStyle = textLayoutOf(onNodeWithText("选中已读绿字加粗行", useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode()).layoutInput.style
 

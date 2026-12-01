@@ -603,13 +603,14 @@ class ForumListBehaviorTest {
         val surfaceBg = bmpWide.getPixel((2 * densityPx).roundToInt(), row1.center.y.roundToInt())
         val selectedOuterMarginPixel = bmpWide.getPixel((2 * densityPx).roundToInt(), row2.center.y.roundToInt())
         val selectedPillInteriorPixel = bmpWide.getPixel((14 * densityPx).roundToInt(), (row2.top + 8 * densityPx).roundToInt())
-        assertEquals("选中行外侧 8dp 缩进区应保持纯 surface 底色", 0, pixelDelta(selectedOuterMarginPixel, surfaceBg))
-        assertTrue("选中行内缩胶囊内部应呈 secondaryContainer 着色底", pixelDelta(selectedPillInteriorPixel, surfaceBg) >= 6)
+        assertTrue("选中行满宽左缘应呈选中高亮底色", pixelDelta(selectedOuterMarginPixel, surfaceBg) >= 6)
+        assertTrue("选中行内部应呈选中高亮底色", pixelDelta(selectedPillInteriorPixel, surfaceBg) >= 6)
+        assertTrue("选中行左缘不得有独立竖条色差", pixelDelta(selectedOuterMarginPixel, selectedPillInteriorPixel) <= 2)
 
         // 选中行上方（row1-row2 交界）与下方（row2-row3 交界）分隔线必须隐藏
         val xDividerZone = (200 * densityPx).roundToInt()
-        val aboveSelectedDelta = maxDeltaAcrossBand(bmpWide, xDividerZone, (row1.bottom - 1).roundToInt(), (row2.top - 1).roundToInt(), surfaceBg)
-        val belowSelectedDelta = maxDeltaAcrossBand(bmpWide, xDividerZone, (row2.bottom + 1).roundToInt(), (row3.top - 1).roundToInt(), surfaceBg)
+        val aboveSelectedDelta = maxDeltaAcrossBand(bmpWide, xDividerZone, row1.bottom.roundToInt(), (row2.top - 1).roundToInt(), surfaceBg)
+        val belowSelectedDelta = maxDeltaAcrossBand(bmpWide, xDividerZone, row2.bottom.roundToInt(), (row3.top - 1).roundToInt(), surfaceBg)
         assertEquals("选中行上一行下方分隔线应隐藏", 0, aboveSelectedDelta)
         assertEquals("选中行自身下方分隔线应隐藏", 0, belowSelectedDelta)
 
@@ -636,7 +637,7 @@ class ForumListBehaviorTest {
         assertTrue("紧凑宽普通分隔线在 16dp 缩进右侧(24dp)必须可见", maxDeltaAcrossBand(bmpCompact, (24 * densityPx).roundToInt(), cSeamStart, cSeamEnd, cSurfaceBg) >= 8)
         assertTrue("紧凑宽普通分隔线在 16dp 缩进右侧(100dp)必须可见", maxDeltaAcrossBand(bmpCompact, (100 * densityPx).roundToInt(), cSeamStart, cSeamEnd, cSurfaceBg) >= 8)
 
-        // 切回浅色 411dp：选中行仍保持 8dp 内缩圆角高亮且外缘保持纯 background 底色
+        // 切回浅色 411dp：选中行保持满宽方角高亮（无内缩、无左缘竖条）
         paneWidthDp = 411.dp
         themeMode = HiThemeMode.LIGHT
         pureBlack = false
@@ -647,8 +648,9 @@ class ForumListBehaviorTest {
         val lightBg = bmpLight.getPixel((2 * densityPx).roundToInt(), lRow1.center.y.roundToInt())
         val lightSelectedOuter = bmpLight.getPixel((2 * densityPx).roundToInt(), lRow2.center.y.roundToInt())
         val lightSelectedInner = bmpLight.getPixel((14 * densityPx).roundToInt(), (lRow2.top + 8 * densityPx).roundToInt())
-        assertEquals("浅色选中行外侧 8dp 缩进区应抑制斑马保持纯 background 底色", 0, pixelDelta(lightSelectedOuter, lightBg))
-        assertTrue("浅色选中行内缩胶囊内部应呈 secondaryContainer 着色底", pixelDelta(lightSelectedInner, lightBg) >= 6)
+        assertTrue("浅色选中行满宽左缘应呈选中高亮底色", pixelDelta(lightSelectedOuter, lightBg) >= 6)
+        assertTrue("浅色选中行内部应呈选中高亮底色", pixelDelta(lightSelectedInner, lightBg) >= 6)
+        assertTrue("浅色选中行左缘不得有独立竖条色差", pixelDelta(lightSelectedOuter, lightSelectedInner) <= 2)
     }
 
     /** 验收 4：更多排序菜单读写 SettingsRepository，今日新帖下不展示排序菜单；发新帖/管理版块回调正常触发。 */

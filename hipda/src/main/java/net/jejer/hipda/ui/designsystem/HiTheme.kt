@@ -44,6 +44,12 @@ val HiShapes: Shapes = Shapes(
     extraLarge = HiShapeTokens.Large,
 )
 
+/** 帖子列表行布局模式（product-design.md §7.10）。 */
+enum class HiThreadListLayout {
+    STANDARD,
+    AVATAR,
+}
+
 /** 当前生效的主题解析状态，供组件与降级分支读取。 */
 @Immutable
 data class HiThemeState(
@@ -51,6 +57,8 @@ data class HiThemeState(
     val darkTheme: Boolean,
     val pureBlack: Boolean,
     val seed: HiThemeSeed,
+    val threadListLayout: HiThreadListLayout = HiThreadListLayout.STANDARD,
+    val threadListZebra: Boolean = true,
 )
 
 val LocalHiTypographyTokens = staticCompositionLocalOf { hiTypographyTokens() }
@@ -114,6 +122,8 @@ fun HiTheme(
     glassStyle: HiGlassStyle = HiGlassStyle.Navigation,
     motionDurationScale: MotionDurationScale? = null,
     lightBackground: HiLightBackground = HiLightBackground.STANDARD,
+    threadListLayout: HiThreadListLayout = HiThreadListLayout.STANDARD,
+    threadListZebra: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val darkTheme = when (themeMode) {
@@ -149,12 +159,15 @@ fun HiTheme(
     val typographyTokens = remember(fontSizeStep, lineHeightPreset) {
         hiTypographyTokens(fontSizeStep = fontSizeStep, lineHeightPreset = lineHeightPreset)
     }
-    val themeState = remember(themeMode, darkTheme, pureBlack, seed) {
+    val themeState = remember(themeMode, darkTheme, pureBlack, seed, threadListLayout, threadListZebra) {
+        val effectivePureBlack = darkTheme && pureBlack
         HiThemeState(
             themeMode = themeMode,
             darkTheme = darkTheme,
-            pureBlack = darkTheme && pureBlack,
+            pureBlack = effectivePureBlack,
             seed = seed,
+            threadListLayout = threadListLayout,
+            threadListZebra = !effectivePureBlack && threadListZebra,
         )
     }
 
