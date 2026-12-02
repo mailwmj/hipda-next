@@ -52,6 +52,7 @@ class SettingsViewModel(
     fun setThreadListZebra(enabled: Boolean) = persist { settingsRepository.setThreadListZebra(enabled) }
     fun setFontStep(step: Int) = persist { settingsRepository.setFontStep(step) }
     fun setLineSpacing(spacing: LineSpacing) = persist { settingsRepository.setLineSpacing(spacing) }
+    fun setSwipeBackEnabled(enabled: Boolean) = persist { settingsRepository.setSwipeBackEnabled(enabled) }
     fun setForumSwitchStyle(style: ForumSwitchStyle) = persist { settingsRepository.setForumSwitchStyle(style) }
     fun setShowStickyThreads(show: Boolean) = persist { settingsRepository.setShowStickyThreads(show) }
     fun setTailEnabled(enabled: Boolean) = persist { settingsRepository.setTailEnabled(enabled) }

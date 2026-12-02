@@ -35,6 +35,7 @@
     <string name="settings_line_spacing_compact">紧凑</string>
     <string name="settings_line_spacing_standard">标准</string>
     <string name="settings_line_spacing_loose">宽松</string>
+    <string name="settings_swipe_back_title">整屏右滑返回</string>
 
     <!-- 论坛与发帖 -->
     <string name="settings_manage_forums_title">管理版块</string>

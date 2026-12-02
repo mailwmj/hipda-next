@@ -29,6 +29,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -344,6 +345,17 @@ fun NextAppRoot(
     val navBarsBottomDp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val imageViewerArgs = activeImageViewerArgs
     val isImageViewerOpen = imageViewerArgs != null && imageViewerRenderer != null
+    val detailOverlaysByTid = remember { mutableStateMapOf<String, Triple<Boolean, Boolean, Boolean>>() }
+    val activeDetailOverlays = appState.selectedThread?.tid?.let { detailOverlaysByTid[it] }
+    val onDetailInlineOverlayChanged: (String, Boolean, Boolean, Boolean) -> Unit = remember {
+        { tid, quickReplyOpen, jumpBarExpanded, detailModalOpen ->
+            if (!quickReplyOpen && !jumpBarExpanded && !detailModalOpen) {
+                detailOverlaysByTid.remove(tid)
+            } else {
+                detailOverlaysByTid[tid] = Triple(quickReplyOpen, jumpBarExpanded, detailModalOpen)
+            }
+        }
+    }
     val openManageForums: () -> Unit = {
         hostViewModel.openSettingsGroup(
             group = SettingsGroup.ForumAndPost,
@@ -448,6 +460,16 @@ fun NextAppRoot(
                         shellGlassState = shellGlassState,
                         onMiddlePaneWidthChanged = { latestMiddleWidthDp = it },
                         suppressDetailBottomGlass = editorHost.isInRightPane,
+                        swipeBackEnabled = settings.swipeBackEnabled,
+                        swipeBackOverlays = SinglePaneSwipeBackOverlays(
+                            isImageViewerOpen = isImageViewerOpen,
+                            isFullEditorOpen = editorHost.isVisible,
+                            isQuickReplyOpen = activeDetailOverlays?.first == true,
+                            isModalSidebarOpen = isModalSidebarOpen,
+                            isLoginOverlayOpen = appState.loginOverlayMode != null,
+                            isInlineJumpBarExpanded = activeDetailOverlays?.second == true,
+                            isDetailModalOverlayOpen = activeDetailOverlays?.third == true,
+                        ),
                         rightPaneOverlay = if (editorHost.isInRightPane) {
                             { editorHost.renderInPlacement(FullEditorPlacement.RightPane, windowDpSize.width.value) }
                         } else null,
@@ -492,6 +514,7 @@ fun NextAppRoot(
                                 emojiPanelSlot = emojiPanelSlot,
                                 quickReplyMaxWidthDp = currentQuickReplyMaxWidthDp.value,
                                 quickReplyAlignment = currentQuickReplyAlignment.value,
+                                onInlineOverlayStateChanged = onDetailInlineOverlayChanged,
                             )
                         },
                         secondaryListContent = { entry, showBack, onBack, padding, listState ->
