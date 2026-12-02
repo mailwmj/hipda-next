@@ -22,6 +22,7 @@ interface SettingsRepository {
     suspend fun setThreadListZebra(enabled: Boolean)
     suspend fun setFontStep(step: Int)
     suspend fun setLineSpacing(lineSpacing: LineSpacing)
+    suspend fun setSwipeBackEnabled(enabled: Boolean)
 
     // 论坛与发帖
     suspend fun setFollowedForums(forumIds: List<Int>)

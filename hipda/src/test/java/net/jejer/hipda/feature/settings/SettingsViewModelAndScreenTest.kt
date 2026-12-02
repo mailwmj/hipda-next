@@ -139,6 +139,13 @@ class SettingsViewModelAndScreenTest {
         waitForIdle()
         assertEquals(LineSpacing.LOOSE, repo.state.value.lineSpacing)
 
+        onNodeWithText("整屏右滑返回").performScrollTo().assertIsDisplayed().performClick()
+        waitForIdle()
+        assertFalse(repo.state.value.swipeBackEnabled)
+        onNodeWithText("整屏右滑返回").performClick()
+        waitForIdle()
+        assertTrue(repo.state.value.swipeBackEnabled)
+
         onNodeWithText("浅色").performScrollTo().performClick()
         waitForIdle()
         assertEquals(ThemeMode.LIGHT, repo.state.value.themeMode)

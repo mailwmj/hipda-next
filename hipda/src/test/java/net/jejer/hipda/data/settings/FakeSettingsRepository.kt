@@ -42,6 +42,9 @@ open class FakeSettingsRepository(
     override suspend fun setLineSpacing(lineSpacing: LineSpacing) =
         state.update { it.copy(lineSpacing = lineSpacing) }
 
+    override suspend fun setSwipeBackEnabled(enabled: Boolean) =
+        state.update { it.copy(swipeBackEnabled = enabled) }
+
     override suspend fun setFollowedForums(forumIds: List<Int>) =
         state.update { it.copy(followedForums = forumIds) }
 

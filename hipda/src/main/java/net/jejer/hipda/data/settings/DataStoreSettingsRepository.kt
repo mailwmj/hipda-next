@@ -34,6 +34,7 @@ internal object SettingsPreferenceKeys {
     val THREAD_LIST_ZEBRA = booleanPreferencesKey("thread_list_zebra")
     val FONT_STEP = intPreferencesKey("font_step")
     val LINE_SPACING = stringPreferencesKey("line_spacing")
+    val SWIPE_BACK_ENABLED = booleanPreferencesKey("swipe_back_enabled")
 
     // 论坛与发帖
     val FOLLOWED_FORUMS = stringPreferencesKey("followed_forums")
@@ -101,6 +102,9 @@ class DataStoreSettingsRepository(
 
     override suspend fun setLineSpacing(lineSpacing: LineSpacing) =
         setPreference(SettingsPreferenceKeys.LINE_SPACING, lineSpacing.name)
+
+    override suspend fun setSwipeBackEnabled(enabled: Boolean) =
+        setPreference(SettingsPreferenceKeys.SWIPE_BACK_ENABLED, enabled)
 
     override suspend fun setFollowedForums(forumIds: List<Int>) =
         setPreference(SettingsPreferenceKeys.FOLLOWED_FORUMS, encodeFollowedForums(forumIds))
@@ -216,6 +220,7 @@ class DataStoreSettingsRepository(
             entries = LineSpacing.entries,
             default = LineSpacing.STANDARD,
         ),
+        swipeBackEnabled = prefs.safeBoolean(SettingsPreferenceKeys.SWIPE_BACK_ENABLED) ?: true,
         followedForums = decodeFollowedForums(
             prefs.safeString(SettingsPreferenceKeys.FOLLOWED_FORUMS),
         ),

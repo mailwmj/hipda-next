@@ -29,6 +29,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -344,6 +345,10 @@ fun NextAppRoot(
     val navBarsBottomDp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val imageViewerArgs = activeImageViewerArgs
     val isImageViewerOpen = imageViewerArgs != null && imageViewerRenderer != null
+    val detailInlineOverlayTids = remember { mutableStateMapOf<String, Boolean>() }
+    val onDetailInlineOverlayChanged: (String, Boolean) -> Unit = remember {
+        { tid, hasOverlay -> if (hasOverlay) detailInlineOverlayTids[tid] = true else detailInlineOverlayTids.remove(tid) }
+    }
     val openManageForums: () -> Unit = {
         hostViewModel.openSettingsGroup(
             group = SettingsGroup.ForumAndPost,
@@ -448,6 +453,9 @@ fun NextAppRoot(
                         shellGlassState = shellGlassState,
                         onMiddlePaneWidthChanged = { latestMiddleWidthDp = it },
                         suppressDetailBottomGlass = editorHost.isInRightPane,
+                        swipeBackEnabled = settings.swipeBackEnabled,
+                        hasSwipeBackOverlay = isImageViewerOpen || editorHost.isVisible || isModalSidebarOpen ||
+                            (appState.detailDrilldownStack.isEmpty() && appState.selectedThread?.tid?.let { detailInlineOverlayTids[it] } == true),
                         rightPaneOverlay = if (editorHost.isInRightPane) {
                             { editorHost.renderInPlacement(FullEditorPlacement.RightPane, windowDpSize.width.value) }
                         } else null,
@@ -492,6 +500,7 @@ fun NextAppRoot(
                                 emojiPanelSlot = emojiPanelSlot,
                                 quickReplyMaxWidthDp = currentQuickReplyMaxWidthDp.value,
                                 quickReplyAlignment = currentQuickReplyAlignment.value,
+                                onInlineOverlayStateChanged = onDetailInlineOverlayChanged,
                             )
                         },
                         secondaryListContent = { entry, showBack, onBack, padding, listState ->

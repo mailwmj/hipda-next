@@ -423,6 +423,7 @@ private fun LazyListScope.appearanceItems(settings: AppSettings, isDynamicColorS
                 listOf(LineSpacing.COMPACT to stringResource(R.string.settings_line_spacing_compact), LineSpacing.STANDARD to stringResource(R.string.settings_line_spacing_standard), LineSpacing.LOOSE to stringResource(R.string.settings_line_spacing_loose)),
                 settings.lineSpacing, vm::setLineSpacing,
             )
+            SwitchSettingRow(stringResource(R.string.settings_swipe_back_title), null, settings.swipeBackEnabled, vm::setSwipeBackEnabled)
         }
     }
 }

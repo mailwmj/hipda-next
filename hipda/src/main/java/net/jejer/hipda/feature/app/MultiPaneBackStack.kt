@@ -195,3 +195,21 @@ fun resolveEffectiveMiddlePaneWidthDp(
     val anchors = resolvePaneSplitAnchors(paneLayout, hasDetailContent)
     return anchors[resolveEffectivePaneSplit(persistedSplit, anchors)] ?: paneLayout.middlePaneWidthDp
 }
+
+/** 判定布局形态是否属于四种单栏模式之一。 */
+fun ShellPaneLayoutMode.isSinglePaneMode(): Boolean =
+    this == ShellPaneLayoutMode.SidebarSinglePane || this == ShellPaneLayoutMode.SinglePane ||
+        this == ShellPaneLayoutMode.CompactSinglePane || this == ShellPaneLayoutMode.HingeFallbackSinglePane
+
+/** 判定返回动作是否属于单栏二级页退回（支持整屏右滑与预测性返回跟手动画）。 */
+fun MultiPaneBackAction.supportsSinglePanePredictiveBack(): Boolean =
+    this == MultiPaneBackAction.PopDetailDrilldown || this == MultiPaneBackAction.CloseDetailThread ||
+        this == MultiPaneBackAction.CloseSinglePaneSettingsDetail || this == MultiPaneBackAction.CloseMineSubPageToMenu
+
+/** 纯函数判定当前是否启用单栏整屏右滑返回（U29）：单栏模式、二级页返回动作、无应用内浮层且设置开启。 */
+fun isSinglePaneSwipeBackEnabled(
+    layoutMode: ShellPaneLayoutMode,
+    backAction: MultiPaneBackAction,
+    swipeBackEnabled: Boolean,
+    hasOverlay: Boolean = false,
+): Boolean = swipeBackEnabled && layoutMode.isSinglePaneMode() && !hasOverlay && backAction.supportsSinglePanePredictiveBack()

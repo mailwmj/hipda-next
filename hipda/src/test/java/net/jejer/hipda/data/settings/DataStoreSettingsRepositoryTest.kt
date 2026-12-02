@@ -69,6 +69,7 @@ class DataStoreSettingsRepositoryTest {
             assertEquals(AppSettings.THEME_SEED_WALLPAPER, settings.themeSeed)
             assertEquals(2, settings.fontStep)
             assertEquals(LineSpacing.STANDARD, settings.lineSpacing)
+            assertTrue(settings.swipeBackEnabled)
 
             // 论坛与发帖
             assertEquals(listOf(2, 6, 7), settings.followedForums)
@@ -245,6 +246,7 @@ class DataStoreSettingsRepositoryTest {
             repo1.setThemeSeed("emerald")
             repo1.setFontStep(3)
             repo1.setLineSpacing(LineSpacing.LOOSE)
+            repo1.setSwipeBackEnabled(false)
             repo1.setFollowedForums(listOf(60, 7, 59, 2))
             repo1.setShowStickyThreads(false)
             repo1.setSortByPostTime(2, true)
@@ -275,6 +277,7 @@ class DataStoreSettingsRepositoryTest {
             val repo2: SettingsRepository = DataStoreSettingsRepository(createDataStore(file, scope2))
             val restored = repo2.settings.first()
             assertEquals(expected, restored)
+            assertFalse(restored.swipeBackEnabled)
             assertEquals(LightBackground.WARM_PAPER, restored.lightBackground)
             assertEquals(listOf(60, 7, 59, 2), restored.followedForums)
             assertEquals(mapOf(2 to true, 7 to false), restored.sortByPostTime)

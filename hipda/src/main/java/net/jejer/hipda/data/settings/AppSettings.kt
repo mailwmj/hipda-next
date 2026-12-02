@@ -67,6 +67,7 @@ data class AppSettings(
     val threadListZebra: Boolean = true,
     val fontStep: Int = DEFAULT_FONT_STEP,
     val lineSpacing: LineSpacing = LineSpacing.STANDARD,
+    val swipeBackEnabled: Boolean = true,
     // 论坛与发帖
     val followedForums: List<Int> = DEFAULT_FOLLOWED_FORUMS,
     val forumSwitchStyle: ForumSwitchStyle = ForumSwitchStyle.TABS,

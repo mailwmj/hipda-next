@@ -82,6 +82,8 @@ interface ShellContentScope {
     val shellGlassState: HiGlassState?
         get() = null
 
+    val isModalSidebarOpen: Boolean get() = false
+
     @Composable
     fun Modifier.shellGlassSource(): Modifier =
         shellGlassState?.let { hiGlassSource(it) } ?: this
@@ -108,6 +110,7 @@ private data class ShellContentScopeImpl(
     override val paneLayout: ShellPaneLayout,
     override val onOpenSidebarDrawer: (() -> Unit)?,
     override val shellGlassState: HiGlassState?,
+    override val isModalSidebarOpen: Boolean,
     private val sourceClaim: ShellGlassSourceClaim,
     private val explicitlyManaged: Boolean,
 ) : ShellContentScope {
@@ -368,7 +371,7 @@ fun HiAdaptiveShell(
                     val gatedGlassState = if (!isSidebar && !bottomPillSuppressed && isActiveDestination) glassState else null
                     val sourceClaim = remember(destination) { ShellGlassSourceClaim() }
                     val explicitlyManaged = managesGlassSource(destination)
-                    val destinationScope = remember(paneLayout, gatedGlassState, sourceClaim, explicitlyManaged, isSidebar, canShowModalSidebar, isActiveDestination, destination) {
+                    val destinationScope = remember(paneLayout, gatedGlassState, modalDrawerVisible, sourceClaim, explicitlyManaged, isSidebar, canShowModalSidebar, isActiveDestination, destination) {
                         val openDrawer: (() -> Unit)? = if (!isSidebar && canShowModalSidebar && isActiveDestination && destination == ShellDestination.Forum) {
                             { isModalDrawerOpen = true }
                         } else null
@@ -376,6 +379,7 @@ fun HiAdaptiveShell(
                             paneLayout = paneLayout,
                             onOpenSidebarDrawer = openDrawer,
                             shellGlassState = gatedGlassState,
+                            isModalSidebarOpen = modalDrawerVisible,
                             sourceClaim = sourceClaim,
                             explicitlyManaged = explicitlyManaged,
                         )

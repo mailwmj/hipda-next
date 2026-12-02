@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.ContextWrapper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -35,6 +38,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.movableContentOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -44,8 +48,12 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.paneTitle
@@ -58,8 +66,10 @@ import androidx.lifecycle.HasDefaultViewModelProviderFactory
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import dagger.hilt.internal.GeneratedComponentManagerHolder
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
 import net.jejer.hipda.R
 import net.jejer.hipda.data.settings.ForumSwitchStyle
 import net.jejer.hipda.data.settings.PaneSplit
@@ -69,6 +79,7 @@ import net.jejer.hipda.feature.common.ForumListSource
 import net.jejer.hipda.feature.common.FullScreenToggle
 import net.jejer.hipda.feature.common.SmsConversationArgs
 import net.jejer.hipda.feature.common.ThreadNavArgs
+import net.jejer.hipda.ui.designsystem.HiShapeTokens
 import net.jejer.hipda.ui.designsystem.HiTheme
 import net.jejer.hipda.ui.designsystem.glass.HiGlassState
 import net.jejer.hipda.ui.designsystem.glass.LocalHiGlassSuspended
@@ -79,6 +90,7 @@ import net.jejer.hipda.ui.designsystem.motion.hiFadeIn
 import net.jejer.hipda.ui.designsystem.motion.hiFadeOut
 import net.jejer.hipda.ui.designsystem.motion.hiSlideInHorizontally
 import net.jejer.hipda.ui.designsystem.motion.hiSlideOutHorizontally
+import net.jejer.hipda.ui.designsystem.motion.rememberHiMotionCoroutineScope
 import net.jejer.hipda.ui.designsystem.state.HiEmptyState
 import net.jejer.hipda.ui.shell.ShellDestination
 import net.jejer.hipda.ui.shell.ShellPaneLayout
@@ -102,6 +114,29 @@ private sealed interface RightPaneSlot {
             is DetailDrilldownEntry.SmsConversation -> "drill:$depth:s:${entry.args.uid}"
         }
     }
+}
+
+private data class SinglePaneLayer(val slotKey: String, val state: NextAppState, val isInteractive: Boolean, val isTopCard: Boolean)
+
+private fun singlePaneSlotKey(
+    state: NextAppState,
+    destination: ShellDestination,
+    sidebarEntry: ShellSidebarEntry,
+    isSidebar: Boolean,
+): String = when {
+    state.detailDrilldownStack.isNotEmpty() -> when (val e = state.detailDrilldownStack.last()) {
+        is DetailDrilldownEntry.UserProfile -> "single:drill:${state.detailDrilldownStack.size}:u:${e.uid}:${e.navId}"
+        is DetailDrilldownEntry.SmsConversation -> "single:drill:${state.detailDrilldownStack.size}:s:${e.args.uid}"
+    }
+    state.selectedThread != null -> "single:thread:${state.selectedThread.tid}"
+    state.selectedSmsConversation != null -> "single:sms:${state.selectedSmsConversation.uid}"
+    sidebarEntry == ShellSidebarEntry.Settings && state.isSettingsDetailOpen -> "single:settings_detail"
+    destination == ShellDestination.Forum -> "single:forum"
+    destination == ShellDestination.Messages -> "single:messages"
+    destination == ShellDestination.Search -> "single:search"
+    isSidebar -> "single:sidebar_secondary"
+    state.activeMineSubPage != null -> "single:mine_sub:${sidebarSaveableKey(state.activeMineSubPage)}"
+    else -> "single:mine_menu"
 }
 
 internal const val MAX_SAVED_DETAIL_STATES: Int = 20
@@ -214,6 +249,8 @@ fun MultiPaneReadingContainer(
     shellGlassState: HiGlassState? = null,
     onMiddlePaneWidthChanged: (Dp) -> Unit = {},
     suppressDetailBottomGlass: Boolean = false,
+    swipeBackEnabled: Boolean = true,
+    hasSwipeBackOverlay: Boolean = false,
     rightPaneOverlay: (@Composable () -> Unit)? = null,
     forumContent: @Composable (ForumChromeSpec, PaddingValues, LazyListState) -> Unit,
     detailContent: @Composable (ThreadNavArgs, DetailChromeSpec, PaddingValues, LazyListState, () -> Unit) -> Unit,
@@ -270,11 +307,6 @@ fun MultiPaneReadingContainer(
 
     fun detailMovableFor(tid: String) = slotHolder.detailMovableFor(tid)
 
-    val backAction = resolveMultiPaneBackAction(appState, paneLayout.layoutMode)
-    BackHandler(enabled = isActiveDestination && backAction != MultiPaneBackAction.PassToSystem) {
-        hostViewModel.handleBack(paneLayout.layoutMode)
-    }
-
     // 退场分支按自身 destination 快照解析条目，避免跨目的地过渡期间双份渲染目标页（R-E3 B2）
     val branchSidebarEntry = if (appState.selectedSidebarEntry.toShellDestination() == destination) {
         appState.selectedSidebarEntry
@@ -299,6 +331,49 @@ fun MultiPaneReadingContainer(
             detailDrilldownStack = emptyList(),
             isFullScreenReading = false,
         )
+    }
+
+    val isSinglePane = paneLayout.layoutMode.isSinglePaneMode()
+    val singlePaneMotionScope = rememberHiMotionCoroutineScope()
+    val singlePaneBackController = remember(singlePaneMotionScope) { SinglePanePredictiveBackController(singlePaneMotionScope) }
+    LaunchedEffect(isSinglePane, isActiveDestination) { if (!isSinglePane || !isActiveDestination) singlePaneBackController.resetImmediate() }
+    DisposableEffect(singlePaneBackController) { onDispose { singlePaneBackController.resetImmediate() } }
+
+    val backAction = resolveMultiPaneBackAction(appState, paneLayout.layoutMode)
+    if (!isSinglePane) {
+        BackHandler(enabled = isActiveDestination && backAction != MultiPaneBackAction.PassToSystem) { hostViewModel.handleBack(paneLayout.layoutMode) }
+    } else {
+        val latestBackContext by rememberUpdatedState(Triple(branchAppState to branchSidebarEntry, paneLayout to backAction, reducedMotion))
+        PredictiveBackHandler(enabled = isActiveDestination && backAction != MultiPaneBackAction.PassToSystem) { progressFlow ->
+            var startedTop: Pair<String, NextAppState>? = null
+            var startedUnderlayKey: String? = null
+            try {
+                progressFlow.collect { event ->
+                    val (statePair, layoutPair, isReduced) = latestBackContext
+                    if (isReduced) return@collect
+                    if (startedTop == null) {
+                        val (layout, action) = layoutPair
+                        if (!action.supportsSinglePanePredictiveBack()) return@collect
+                        val (topState, topSidebar) = statePair
+                        val underlayState = applyMultiPaneBackAction(topState, action)
+                        val topKey = singlePaneSlotKey(topState, destination, topSidebar, layout.isSidebar)
+                        val underlaySidebar = underlayState.selectedSidebarEntry.takeIf { it.toShellDestination() == destination } ?: topSidebar
+                        val underlayKey = singlePaneSlotKey(underlayState, destination, underlaySidebar, layout.isSidebar)
+                        if (topKey == underlayKey) return@collect
+                        startedTop = topKey to topState; startedUnderlayKey = underlayKey
+                        singlePaneBackController.onScrubStart(topKey, underlayKey, underlayState, event.progress)
+                    } else singlePaneBackController.onScrubProgress(event.progress)
+                }
+                val (_, layoutPair, isReduced) = latestBackContext
+                val top = startedTop; val underlayKey = startedUnderlayKey
+                if (top != null && underlayKey != null && !isReduced) singlePaneBackController.commitExit(top.first, top.second, underlayKey)
+                else singlePaneBackController.resetImmediate()
+                hostViewModel.handleBack(layoutPair.first.layoutMode)
+            } catch (e: CancellationException) {
+                if (startedTop != null) singlePaneBackController.cancelScrub(reducedMotion = latestBackContext.third)
+                throw e
+            }
+        }
     }
 
     val navBarsBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -573,35 +648,91 @@ fun MultiPaneReadingContainer(
 
     // 单栏（< 600dp、矮屏、铰链退单栏）与 2 栏图标轨单栏（600–679dp）
     if (isActiveDestination) SideEffect { onMiddlePaneWidthChanged(paneLayout.middlePaneWidthDp.dp) }
-    val isSingleSettingsDetail = branchSidebarEntry == ShellSidebarEntry.Settings && branchAppState.isSettingsDetailOpen
-    val showDetail = branchAppState.detailDrilldownStack.isNotEmpty() ||
-        branchAppState.selectedThread != null ||
-        branchAppState.selectedSmsConversation != null ||
-        isSingleSettingsDetail
-    val nonForumSingleGlass = if (!showDetail && destination != ShellDestination.Forum) listGlassModifier else Modifier
-    Box(modifier = modifier.fillMaxSize().then(nonForumSingleGlass)) {
-        when {
-            branchAppState.detailDrilldownStack.isNotEmpty() -> when (val e = branchAppState.detailDrilldownStack.last()) {
-                is DetailDrilldownEntry.UserProfile -> currentUserProfile(e, true, hostViewModel::popDetailDrilldown, detailPanePadding)
-                is DetailDrilldownEntry.SmsConversation -> currentSmsConversation(e.args, true, hostViewModel::popDetailDrilldown, detailPanePadding)
+    val currentSlotKey = singlePaneSlotKey(branchAppState, destination, branchSidebarEntry, paneLayout.isSidebar)
+    val showDetail = branchAppState.detailDrilldownStack.isNotEmpty() || branchAppState.selectedThread != null ||
+        branchAppState.selectedSmsConversation != null || (branchSidebarEntry == ShellSidebarEntry.Settings && branchAppState.isSettingsDetailOpen)
+    val backPhase = singlePaneBackController.phase
+    val backSnap = singlePaneBackController.snapshot
+    val validSnap = backSnap != null && backSnap.anchorSlotKey == currentSlotKey && backSnap.companionSlotKey != currentSlotKey
+    val showScrubPreview = (backPhase == SinglePaneBackPhase.Scrubbing || backPhase == SinglePaneBackPhase.Cancelling) && validSnap
+    val showCommitExit = backPhase == SinglePaneBackPhase.Committing && validSnap
+    if (backPhase != SinglePaneBackPhase.Idle && !showScrubPreview && !showCommitExit) SideEffect { singlePaneBackController.resetImmediate() }
+
+    var singlePaneWidthPx by remember { mutableFloatStateOf(0f) }
+    var singlePaneRootLeftPx by remember { mutableFloatStateOf(0f) }
+    val backDispatcher by rememberUpdatedState(LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher)
+    val systemGestureLeftPx by rememberUpdatedState(WindowInsets.systemGestures.getLeft(density, LocalLayoutDirection.current).toFloat())
+    val singleSwipeEnabled = isActiveDestination && isSinglePaneSwipeBackEnabled(paneLayout.layoutMode, backAction, swipeBackEnabled, hasSwipeBackOverlay)
+    val realBackOwner = LocalOnBackPressedDispatcherOwner.current
+    val realNavOwner = LocalNavigationEventDispatcherOwner.current
+    val inertBackOwner = rememberInertBackDispatcherOwner()
+    val bgColor = MaterialTheme.colorScheme.background; val scrimColor = MaterialTheme.colorScheme.scrim
+    val shadowElevationPxBase = with(density) { SINGLE_PANE_PREDICTIVE_SHADOW_ELEVATION.toPx() }
+
+    @Composable
+    fun RenderSingleSlotContent(slotState: NextAppState, applyRootGlass: Boolean) {
+        val slotSidebar = slotState.selectedSidebarEntry.takeIf { it.toShellDestination() == destination } ?: branchSidebarEntry
+        val rootGlass = if (applyRootGlass && destination != ShellDestination.Forum) listGlassModifier else Modifier
+        Box(Modifier.fillMaxSize().then(rootGlass)) {
+            when {
+                slotState.detailDrilldownStack.isNotEmpty() -> when (val e = slotState.detailDrilldownStack.last()) {
+                    is DetailDrilldownEntry.UserProfile -> currentUserProfile(e, true, hostViewModel::popDetailDrilldown, detailPanePadding)
+                    is DetailDrilldownEntry.SmsConversation -> currentSmsConversation(e.args, true, hostViewModel::popDetailDrilldown, detailPanePadding)
+                }
+                slotState.selectedThread != null -> detailMovableFor(slotState.selectedThread.tid)(slotState.selectedThread, rootDetailChrome, detailPanePadding) { hostViewModel.handleBack(paneLayout.layoutMode) }
+                slotState.selectedSmsConversation != null -> currentSmsConversation(slotState.selectedSmsConversation, true, { hostViewModel.handleBack(paneLayout.layoutMode) }, detailPanePadding)
+                slotSidebar == ShellSidebarEntry.Settings && slotState.isSettingsDetailOpen -> currentSettingsDetail(detailPanePadding)
+                destination == ShellDestination.Forum -> forumMovable(slotState.activeForumSource, forumChromeSpec, contentPadding)
+                destination == ShellDestination.Messages -> secondaryMovableFor(slotState.activeMessageEntry)(slotState.activeMessageEntry, false, null, contentPadding)
+                destination == ShellDestination.Search -> secondaryMovableFor(ShellSidebarEntry.Search)(ShellSidebarEntry.Search, false, null, contentPadding)
+                paneLayout.isSidebar -> secondaryMovableFor(slotSidebar)(slotSidebar, false, null, contentPadding)
+                slotState.activeMineSubPage != null -> secondaryMovableFor(slotState.activeMineSubPage)(slotState.activeMineSubPage, true, { hostViewModel.returnToMineMenu(false) }, contentPadding)
+                else -> currentMineMenu(contentPadding)
             }
-            branchAppState.selectedThread != null -> detailMovableFor(branchAppState.selectedThread.tid)(branchAppState.selectedThread, rootDetailChrome, detailPanePadding) {
-                hostViewModel.handleBack(paneLayout.layoutMode)
-            }
-            branchAppState.selectedSmsConversation != null -> currentSmsConversation(
-                branchAppState.selectedSmsConversation, true, { hostViewModel.handleBack(paneLayout.layoutMode) }, detailPanePadding,
-            )
-            isSingleSettingsDetail -> currentSettingsDetail(detailPanePadding)
-            destination == ShellDestination.Forum -> forumMovable(branchAppState.activeForumSource, forumChromeSpec, contentPadding)
-            destination == ShellDestination.Messages -> secondaryMovableFor(branchAppState.activeMessageEntry)(branchAppState.activeMessageEntry, false, null, contentPadding)
-            destination == ShellDestination.Search -> secondaryMovableFor(ShellSidebarEntry.Search)(ShellSidebarEntry.Search, false, null, contentPadding)
-            destination == ShellDestination.Mine -> {
-                val sub = if (paneLayout.isSidebar) branchSidebarEntry else branchAppState.activeMineSubPage
-                if (sub != null) {
-                    val onBack = if (!paneLayout.isSidebar) ({ hostViewModel.returnToMineMenu(false) }) else null
-                    secondaryMovableFor(sub)(sub, !paneLayout.isSidebar, onBack, contentPadding)
-                } else {
-                    currentMineMenu(contentPadding)
+        }
+    }
+
+    val activeLayers = when {
+        showScrubPreview -> listOf(
+            SinglePaneLayer(backSnap.companionSlotKey, backSnap.companionState, isInteractive = false, isTopCard = false),
+            SinglePaneLayer(currentSlotKey, branchAppState, isInteractive = true, isTopCard = true),
+        )
+        showCommitExit -> listOf(
+            SinglePaneLayer(currentSlotKey, branchAppState, isInteractive = true, isTopCard = false),
+            SinglePaneLayer(backSnap.companionSlotKey, backSnap.companionState, isInteractive = false, isTopCard = true),
+        )
+        else -> listOf(SinglePaneLayer(currentSlotKey, branchAppState, isInteractive = true, isTopCard = false))
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .onGloballyPositioned { singlePaneWidthPx = it.size.width.toFloat(); singlePaneRootLeftPx = it.positionInRoot().x }
+            .singlePaneSwipeBack(singleSwipeEnabled, { backDispatcher }, { singlePaneRootLeftPx }, { systemGestureLeftPx }),
+    ) {
+        val activeTransform = if (showScrubPreview || showCommitExit) {
+            computeSinglePaneBackTransform(singlePaneBackController.scrubProgress, singlePaneBackController.exitProgress, singlePaneWidthPx)
+        } else null
+        for (layer in activeLayers) {
+            key(layer.slotKey) {
+                val layerModifier = if (layer.isTopCard && activeTransform != null) {
+                    Modifier.fillMaxSize().graphicsLayer {
+                        scaleX = activeTransform.topScale; scaleY = activeTransform.topScale
+                        translationX = activeTransform.topTranslationX; alpha = activeTransform.topAlpha
+                        shape = HiShapeTokens.Large; clip = activeTransform.topShadowFraction > 0f
+                        shadowElevation = shadowElevationPxBase * activeTransform.topShadowFraction
+                    }.background(bgColor)
+                } else Modifier.fillMaxSize()
+                Box(modifier = layerModifier) {
+                    CompositionLocalProvider(
+                        // B3：跟手与退场期间底层（Underlay/ActiveUnderlay）与退场顶层统一挂起液态玻璃，守住全屏 3 块上限
+                        LocalHiGlassSuspended provides (LocalHiGlassSuspended.current || (activeTransform != null && !(layer.isInteractive && layer.isTopCard))),
+                        LocalOnBackPressedDispatcherOwner provides (if (layer.isInteractive && realBackOwner != null) realBackOwner else inertBackOwner),
+                        LocalNavigationEventDispatcherOwner provides (if (layer.isInteractive && realNavOwner != null) realNavOwner else inertBackOwner),
+                    ) { RenderSingleSlotContent(layer.state, applyRootGlass = activeTransform == null && !showDetail) }
+                    if (!layer.isTopCard && activeTransform != null && activeTransform.underlayScrimAlpha > 0f) {
+                        Box(Modifier.fillMaxSize().background(scrimColor.copy(alpha = activeTransform.underlayScrimAlpha)))
+                    }
                 }
             }
         }
