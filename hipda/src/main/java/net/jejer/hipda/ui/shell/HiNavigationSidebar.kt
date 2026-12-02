@@ -4,7 +4,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.LocalIndication
@@ -86,12 +85,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -122,11 +122,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.launch
 import net.jejer.hipda.R
 import net.jejer.hipda.feature.common.AccountAvatarImage
 import net.jejer.hipda.ui.designsystem.HiCappedFontScale
 import net.jejer.hipda.ui.designsystem.HiShapeTokens
+import net.jejer.hipda.ui.designsystem.HiTheme
 import net.jejer.hipda.ui.designsystem.feedback.HiCountBadge
 import net.jejer.hipda.ui.designsystem.feedback.hiPressScale
 import net.jejer.hipda.ui.designsystem.motion.HiMotion
@@ -134,8 +134,6 @@ import net.jejer.hipda.ui.designsystem.motion.hiExpandVertically
 import net.jejer.hipda.ui.designsystem.motion.hiFadeIn
 import net.jejer.hipda.ui.designsystem.motion.hiFadeOut
 import net.jejer.hipda.ui.designsystem.motion.hiShrinkVertically
-import net.jejer.hipda.ui.designsystem.motion.hiSlideInHorizontally
-import net.jejer.hipda.ui.designsystem.motion.hiSlideOutHorizontally
 import net.jejer.hipda.ui.designsystem.topbar.hiTopBarScrolledDivider
 
 private val SidebarFixedBarHeight: Dp = 48.dp
@@ -146,7 +144,7 @@ private val SidebarDividerSectionHeight: Dp = 9.dp
 private val SidebarAccountAvatarSize: Dp = 24.dp
 private const val SidebarAccountAvatarFontRatio: Float = 0.55f
 private val SidebarModalShape = RoundedCornerShape(topEnd = 20.dp, bottomEnd = 20.dp)
-private const val SidebarModalScrimAlpha: Float = 0.32f
+internal const val SidebarModalScrimAlpha: Float = 0.32f
 private const val SidebarModalDismissDragFraction: Float = 0.35f
 private const val SidebarModalDismissVelocityPxPerSec: Float = -600f
 
@@ -279,9 +277,9 @@ fun HiNavigationSidebar(
 }
 
 /**
- * 600–839dp 宽度下的 240dp 模态浮层侧栏（product-design.md §4.1、§5、§6.3）。
+ * 240dp 模态浮层侧栏（product-design.md §4.1、§5、§6.3）。
  *
- * 仅由顶部 `展开侧栏` 按钮或 `我的` 图标触发，不设左缘右滑手势；展开后支持内区左滑/点罩/返回/`Escape` 关闭。
+ * 支持按钮、根页面屏幕内部右滑跟手拉出；展开后支持内区左滑/点罩/返回/`Escape` 关闭。
  */
 @Composable
 internal fun HiNavigationSidebarModalOverlay(
@@ -294,6 +292,7 @@ internal fun HiNavigationSidebarModalOverlay(
     onAccountClick: () -> Unit = {},
     onManageForumsClick: () -> Unit,
     modifier: Modifier = Modifier,
+    controller: SidebarModalDragController = rememberSidebarModalDragController(initialOpen = visible),
 ) {
     // 仅在抽屉打开时挂载并以 visible 为 key 重新注册，确保每次展开均位于 OnBackPressedDispatcher LIFO 栈顶（浮层 > 位置栈 > 宿主返回）
     if (visible) {
@@ -302,110 +301,84 @@ internal fun HiNavigationSidebarModalOverlay(
         }
     }
 
+    val isMounted = visible || controller.isMounted
     val cs = MaterialTheme.colorScheme
     val density = LocalDensity.current
-    val scope = rememberCoroutineScope()
     val sheetWidthPx = with(density) { SHELL_SIDEBAR_MODAL_WIDTH_DP.dp.toPx() }
-    val dragOffsetPx = remember { Animatable(0f) }
+    val latestSheetWidthPx by rememberUpdatedState(sheetWidthPx)
+    val latestReducedMotion by rememberUpdatedState(HiTheme.isReducedMotion)
+    val latestOnDismiss by rememberUpdatedState(onDismiss)
     val drawerFocusRequester = remember { FocusRequester() }
     val sidebarPaneTitle = stringResource(R.string.shell_pane_sidebar_title)
 
     LaunchedEffect(visible) {
+        controller.syncTargetOpen(visible, latestReducedMotion)
         if (visible) {
-            dragOffsetPx.snapTo(0f)
             runCatching { drawerFocusRequester.requestFocus() }
         }
     }
 
-    val dragState = rememberDraggableState { delta ->
-        val target = (dragOffsetPx.value + delta).coerceIn(-sheetWidthPx, 0f)
-        scope.launch { dragOffsetPx.snapTo(target) }
-    }
+    if (!isMounted) return
+
+    val dragState = rememberDraggableState { delta -> controller.dragDismissBy(delta, latestSheetWidthPx) }
+    val onDragStarted: suspend kotlinx.coroutines.CoroutineScope.(androidx.compose.ui.geometry.Offset) -> Unit = { controller.beginDismissDrag() }
     val onDragStopped: suspend kotlinx.coroutines.CoroutineScope.(Float) -> Unit = { velocity ->
-        if (
-            dragOffsetPx.value < -sheetWidthPx * SidebarModalDismissDragFraction ||
-            velocity < SidebarModalDismissVelocityPxPerSec
-        ) {
-            onDismiss()
-        } else {
-            scope.launch { dragOffsetPx.animateTo(0f, animationSpec = HiMotion.spatialSnap()) }
-        }
+        controller.endDismissDrag(velocity, latestSheetWidthPx, latestReducedMotion, SidebarModalDismissDragFraction, SidebarModalDismissVelocityPxPerSec, latestOnDismiss)
     }
 
     Box(
-        modifier = modifier
-            .fillMaxSize()
-            .onPreviewKeyEvent { event ->
-                if (visible && event.type == KeyEventType.KeyDown && event.key == Key.Escape) {
-                    onDismiss()
-                    true
-                } else {
-                    false
-                }
-            },
+        modifier = modifier.fillMaxSize().onPreviewKeyEvent { event ->
+            if (visible && event.type == KeyEventType.KeyDown && event.key == Key.Escape) { onDismiss(); true } else false
+        },
     ) {
-        AnimatedVisibility(
-            visible = visible,
-            enter = hiFadeIn(HiMotion.effectsDefault()),
-            exit = hiFadeOut(HiMotion.exit(HiMotion.effectsDefault())),
-            label = "HiSidebarModalScrim",
-        ) {
-            Box(
-                modifier = Modifier
-                    .testTag(HiShellTestTags.SidebarModalScrim)
-                    .fillMaxSize()
-                    .background(cs.scrim.copy(alpha = SidebarModalScrimAlpha))
-                    .modalDismissDrag(dragState, onDragStopped)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = onDismiss,
-                    ),
-            )
-        }
-
-        AnimatedVisibility(
-            visible = visible,
-            enter = hiSlideInHorizontally(HiMotion.spatialDefault()) { -it } + hiFadeIn(HiMotion.effectsDefault()),
-            exit = hiSlideOutHorizontally(HiMotion.exit(HiMotion.spatialDefault())) { -it } +
-                hiFadeOut(HiMotion.exit(HiMotion.effectsDefault())),
-            modifier = Modifier.align(Alignment.CenterStart),
-            label = "HiSidebarModalSheet",
-        ) {
-            HiCappedFontScale {
-                Surface(
-                    modifier = Modifier
-                        .graphicsLayer { translationX = dragOffsetPx.value }
-                        .testTag(HiShellTestTags.SidebarModalDrawer)
-                        .width(SHELL_SIDEBAR_MODAL_WIDTH_DP.dp)
-                        .fillMaxHeight()
-                        .focusRequester(drawerFocusRequester)
-                        .focusProperties { onExit = { cancelFocusChange() } }
-                        .focusGroup()
-                        .focusable()
-                        .modalDismissDrag(dragState, onDragStopped)
-                        .semantics {
-                            isTraversalGroup = true
-                            paneTitle = sidebarPaneTitle
-                        },
-                    shape = SidebarModalShape,
-                    color = cs.surfaceContainerLow,
-                    shadowElevation = 4.dp,
-                ) {
-                    SidebarColumnBody(
-                        state = state,
-                        expanded = true,
-                        mineGroupExpanded = mineGroupExpanded,
-                        listState = rememberLazyListState(),
-                        onToggleSidebar = onDismiss,
-                        onToggleMineGroup = onToggleMineGroup,
-                        onCollapsedMineClick = {},
-                        onSelectEntry = { entry -> onDismiss(); onSelectEntry(entry) },
-                        onAccountClick = { onDismiss(); onAccountClick() },
-                        onManageForumsClick = { onDismiss(); onManageForumsClick() },
-                        modifier = Modifier.windowInsetsPadding(WindowInsets.hiHorizontalSafeInsets.only(WindowInsetsSides.Start)),
-                    )
+        val scrimColor = cs.scrim
+        Box(
+            modifier = Modifier
+                .testTag(HiShellTestTags.SidebarModalScrim)
+                .fillMaxSize()
+                .drawBehind {
+                    val alpha = computeSidebarModalScrimAlpha(controller.progress)
+                    if (alpha > 0f) drawRect(scrimColor.copy(alpha = alpha))
                 }
+                .then(
+                    if (visible) {
+                        Modifier.modalDismissDrag(dragState, onDragStarted, onDragStopped)
+                            .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onDismiss)
+                    } else Modifier,
+                ),
+        )
+
+        HiCappedFontScale {
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .graphicsLayer { translationX = computeSidebarModalTranslationXPx(controller.progress, latestSheetWidthPx) }
+                    .testTag(HiShellTestTags.SidebarModalDrawer)
+                    .width(SHELL_SIDEBAR_MODAL_WIDTH_DP.dp)
+                    .fillMaxHeight()
+                    .focusRequester(drawerFocusRequester)
+                    .focusProperties { onExit = { cancelFocusChange() } }
+                    .focusGroup()
+                    .focusable()
+                    .then(if (visible) Modifier.modalDismissDrag(dragState, onDragStarted, onDragStopped) else Modifier)
+                    .semantics { isTraversalGroup = true; paneTitle = sidebarPaneTitle },
+                shape = SidebarModalShape,
+                color = cs.surfaceContainerLow,
+                shadowElevation = 4.dp,
+            ) {
+                SidebarColumnBody(
+                    state = state,
+                    expanded = true,
+                    mineGroupExpanded = mineGroupExpanded,
+                    listState = rememberLazyListState(),
+                    onToggleSidebar = onDismiss,
+                    onToggleMineGroup = onToggleMineGroup,
+                    onCollapsedMineClick = {},
+                    onSelectEntry = { entry -> onDismiss(); onSelectEntry(entry) },
+                    onAccountClick = { onDismiss(); onAccountClick() },
+                    onManageForumsClick = { onDismiss(); onManageForumsClick() },
+                    modifier = Modifier.windowInsetsPadding(WindowInsets.hiHorizontalSafeInsets.only(WindowInsetsSides.Start)),
+                )
             }
         }
     }
@@ -413,12 +386,9 @@ internal fun HiNavigationSidebarModalOverlay(
 
 private fun Modifier.modalDismissDrag(
     dragState: DraggableState,
+    onDragStarted: suspend kotlinx.coroutines.CoroutineScope.(androidx.compose.ui.geometry.Offset) -> Unit,
     onDragStopped: suspend kotlinx.coroutines.CoroutineScope.(Float) -> Unit,
-): Modifier = draggable(
-    orientation = Orientation.Horizontal,
-    state = dragState,
-    onDragStopped = onDragStopped,
-)
+): Modifier = draggable(dragState, Orientation.Horizontal, onDragStarted = onDragStarted, onDragStopped = onDragStopped)
 
 @Composable
 private fun SidebarColumnBody(
