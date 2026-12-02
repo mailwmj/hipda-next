@@ -230,19 +230,16 @@ fun HiAdaptiveShell(
     val mineGroupExpanded = mineGroupOverride ?: (heightDp >= SHELL_MINE_GROUP_AUTO_EXPAND_HEIGHT_DP)
     val canShowModalSidebar = canShowModalSidebar(paneLayout, selected, allowNarrowModalSidebar, isFullScreen, hideBottomNavigation)
     val modalDrawerVisible = isModalDrawerOpen && canShowModalSidebar
-    val swipeOpenEnabled = canShowModalSidebar && isSidebarModalSwipeOpenEnabled(
-        paneLayout, selected, allowNarrowModalSidebar, isFullScreen, isSecondaryPage, isModalDrawerOpen, hasOtherOverlay,
-    )
+    val swipeOpenEnabled = isSidebarModalSwipeOpenEnabled(canShowModalSidebar, isModalDrawerOpen, isSecondaryPage, hasOtherOverlay)
     val latestReducedMotion by rememberUpdatedState(HiTheme.isReducedMotion)
     val modalDragController = rememberSidebarModalDragController(initialOpen = modalDrawerVisible)
 
     LaunchedEffect(canShowModalSidebar) {
         if (!canShowModalSidebar) {
             isModalDrawerOpen = false
-            modalDragController.resetImmediate()
+            modalDragController.settleTo(open = false, reducedMotion = true, velocityProgress = 0f)
         }
     }
-    DisposableEffect(modalDragController) { onDispose { modalDragController.resetImmediate() } }
     var previousSelected by remember { mutableStateOf(selected) }
     LaunchedEffect(selected) {
         if (selected != previousSelected) {
@@ -360,9 +357,7 @@ fun HiAdaptiveShell(
 
     var shellRootOffsetXPx by remember { mutableFloatStateOf(0f) }
     val modalSheetWidthPx by rememberUpdatedState(with(density) { SHELL_SIDEBAR_MODAL_WIDTH_DP.dp.toPx() })
-    val systemGestureLeftPx by rememberUpdatedState(
-        WindowInsets.systemGestures.getLeft(density, LocalLayoutDirection.current).toFloat(),
-    )
+    val systemGestureLeftPx by rememberUpdatedState(WindowInsets.systemGestures.getLeft(density, LocalLayoutDirection.current).toFloat())
 
     Box(
         modifier = modifier
@@ -374,14 +369,22 @@ fun HiAdaptiveShell(
                 .fillMaxSize()
                 .then(horizontalSafeInsets)
                 .onGloballyPositioned { shellRootOffsetXPx = it.positionInRoot().x }
-                .sidebarModalSwipeOpen(
+                .interiorRightSwipe(
                     enabled = swipeOpenEnabled,
-                    controller = modalDragController,
-                    getSheetWidthPx = { modalSheetWidthPx },
+                    getTravelDistancePx = { modalSheetWidthPx },
                     getRootOffsetXPx = { shellRootOffsetXPx },
                     getSystemGestureLeftPx = { systemGestureLeftPx },
-                    getReducedMotion = { latestReducedMotion },
-                    onCommitOpen = { isModalDrawerOpen = true },
+                    onStart = { _, _, p -> if (!latestReducedMotion) modalDragController.scrubOpen(p) },
+                    onProgress = { _, _, _, p -> if (!latestReducedMotion) modalDragController.scrubOpen(p) },
+                    onRelease = { _, commit, vx ->
+                        if (commit) {
+                            modalDragController.settleTo(true, latestReducedMotion, vx / modalSheetWidthPx)
+                            isModalDrawerOpen = true
+                        } else {
+                            modalDragController.cancelOpenScrub(latestReducedMotion, vx / modalSheetWidthPx)
+                        }
+                    },
+                    onCancel = { modalDragController.cancelOpenScrub(latestReducedMotion, 0f) },
                 )
                 .then(underlyingInteractionGuard),
         ) {

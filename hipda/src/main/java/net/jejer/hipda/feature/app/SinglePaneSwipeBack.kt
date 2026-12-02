@@ -6,31 +6,18 @@ import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.OnBackPressedDispatcherOwner
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.util.VelocityTracker
-import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.navigationevent.NavigationEventDispatcher
 import androidx.navigationevent.NavigationEventDispatcherOwner
-import kotlin.math.abs
 import kotlinx.coroutines.*
 import net.jejer.hipda.ui.designsystem.motion.HiMotion
+import net.jejer.hipda.ui.shell.interiorRightSwipe
 
-/** 方向门控：水平向右位移须严格大于竖向位移的 2 倍（`|dx| > 2|dy|`，防竖向与斜向误触发）。 */
-const val SINGLE_PANE_SWIPE_BACK_DIRECTION_RATIO: Float = 2f
-/** 松手提交返回的位移进度阈值（以容器宽度计 ≥ 50%）。 */
-const val SINGLE_PANE_SWIPE_BACK_COMMIT_PROGRESS: Float = 0.5f
-/** 松手提交返回的向右甩动速度阈值（600 dp/s：低于慢速 30% 拖拽，高于轻甩快速松手）。 */
-val SINGLE_PANE_SWIPE_BACK_FLING_VELOCITY_THRESHOLD: Dp = 600.dp
 /** 预测性返回最大缩放下限（进度 1.0 时缩至 0.9，进度 0.5 时恰好为 0.95）。 */
 const val SINGLE_PANE_PREDICTIVE_MIN_SCALE: Float = 0.9f
 /** 跟手阶段当前页随进度向右平移的容器宽度比例（提交退场时平滑衔接滑出至全宽）。 */
@@ -51,10 +38,6 @@ internal data class SinglePaneBackTransform(
     val topShadowFraction: Float,
     val underlayScrimAlpha: Float,
 )
-
-/** 纯函数判定松手时是否应提交返回：进度 ≥ 0.5，或存在正向右位移且向右速度达到阈值。 */
-internal fun shouldCommitSinglePaneSwipeBack(progress: Float, velocityXPxPerSec: Float, flingVelocityThresholdPxPerSec: Float): Boolean =
-    progress >= SINGLE_PANE_SWIPE_BACK_COMMIT_PROGRESS || (progress > 0f && velocityXPxPerSec >= flingVelocityThresholdPxPerSec)
 
 /** 纯函数按跟手进度与退场进度计算单栏返回几何变换（确保 `scrubProgress = 0.5` 时缩放为 `0.95` 且提交零跳变）。 */
 internal fun computeSinglePaneBackTransform(scrubProgress: Float, exitProgress: Float, containerWidthPx: Float): SinglePaneBackTransform {
@@ -150,54 +133,29 @@ internal class InertBackDispatcherOwner(override val lifecycle: Lifecycle) : OnB
     override val navigationEventDispatcher = NavigationEventDispatcher()
 }
 
-/** 单栏二级页整屏右滑返回手势修饰符（U29）：`Main` 让子横向控件优先、避让系统边缘区、锁定后缓存当次调度器成对收尾。 */
+/** 单栏二级页整屏右滑返回手势修饰符（U29）：复用 [interiorRightSwipe] 共享门控并缓存当次调度器成对收尾。 */
 @SuppressLint("VisibleForTests")
 internal fun Modifier.singlePaneSwipeBack(
     enabled: Boolean,
     getDispatcher: () -> OnBackPressedDispatcher?,
     getRootOffsetXPx: () -> Float,
     getSystemGestureLeftPx: () -> Float,
-): Modifier = if (!enabled) this else pointerInput(Unit) {
-    val touchSlop = viewConfiguration.touchSlop
-    val flingThresholdPx = SINGLE_PANE_SWIPE_BACK_FLING_VELOCITY_THRESHOLD.toPx()
-    val maxVel = Velocity(viewConfiguration.maximumFlingVelocity, viewConfiguration.maximumFlingVelocity)
-    awaitEachGesture {
-        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Main)
-        val systemLeftPx = getSystemGestureLeftPx()
-        if (systemLeftPx > 0f && getRootOffsetXPx() + down.position.x < systemLeftPx) return@awaitEachGesture
-        val tracker = VelocityTracker().apply { addPointerInputChange(down) }
-        var activeDispatcher: OnBackPressedDispatcher? = null; var settled = false; var lastProgress = 0f
-        try {
-            while (true) {
-                val event = awaitPointerEvent(if (activeDispatcher != null) PointerEventPass.Initial else PointerEventPass.Main)
-                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                val dispatcher = activeDispatcher
-                if (dispatcher == null) {
-                    if (change.isConsumed || !change.pressed || event.changes.count { it.pressed } > 1) break
-                    tracker.addPointerInputChange(change)
-                    val dx = change.position.x - down.position.x; val absDx = abs(dx); val absDy = abs(change.position.y - down.position.y)
-                    if (dx < -touchSlop || ((absDy > touchSlop || absDx > touchSlop) && absDx <= SINGLE_PANE_SWIPE_BACK_DIRECTION_RATIO * absDy)) break
-                    if (dx <= touchSlop || dx <= SINGLE_PANE_SWIPE_BACK_DIRECTION_RATIO * absDy) continue
-                    val widthPx = size.width.toFloat(); if (widthPx <= 0f) break
-                    val resolved = getDispatcher() ?: break
-                    activeDispatcher = resolved; change.consume()
-                    lastProgress = (dx / widthPx).coerceIn(0f, 1f)
-                    resolved.dispatchOnBackStarted(BackEventCompat(change.position.x, change.position.y, 0f, BackEventCompat.EDGE_LEFT))
-                    resolved.dispatchOnBackProgressed(BackEventCompat(change.position.x, change.position.y, lastProgress, BackEventCompat.EDGE_LEFT))
-                } else {
-                    if (change.isConsumed) break
-                    tracker.addPointerInputChange(change); change.consume()
-                    val widthPx = size.width.toFloat()
-                    if (widthPx > 0f) lastProgress = ((change.position.x - down.position.x) / widthPx).coerceIn(0f, 1f)
-                    if (!change.pressed) {
-                        settled = true
-                        if (shouldCommitSinglePaneSwipeBack(lastProgress, tracker.calculateVelocity(maxVel).x, flingThresholdPx)) dispatcher.onBackPressed()
-                        else dispatcher.dispatchOnBackCancelled()
-                        break
-                    }
-                    dispatcher.dispatchOnBackProgressed(BackEventCompat(change.position.x, change.position.y, lastProgress, BackEventCompat.EDGE_LEFT))
-                }
-            }
-        } finally { if (!settled) activeDispatcher?.dispatchOnBackCancelled() }
-    }
-}
+): Modifier = interiorRightSwipe(
+    enabled = enabled,
+    getTravelDistancePx = { it },
+    getRootOffsetXPx = getRootOffsetXPx,
+    getSystemGestureLeftPx = getSystemGestureLeftPx,
+    onStart = { x, y, initialProgress ->
+        getDispatcher()?.also { dispatcher ->
+            dispatcher.dispatchOnBackStarted(BackEventCompat(x, y, 0f, BackEventCompat.EDGE_LEFT))
+            dispatcher.dispatchOnBackProgressed(BackEventCompat(x, y, initialProgress, BackEventCompat.EDGE_LEFT))
+        }
+    },
+    onProgress = { dispatcher, x, y, progress ->
+        dispatcher.dispatchOnBackProgressed(BackEventCompat(x, y, progress, BackEventCompat.EDGE_LEFT))
+    },
+    onRelease = { dispatcher, shouldCommit, _ ->
+        if (shouldCommit) dispatcher.onBackPressed() else dispatcher.dispatchOnBackCancelled()
+    },
+    onCancel = { dispatcher -> dispatcher.dispatchOnBackCancelled() },
+)
