@@ -918,6 +918,9 @@ class SinglePaneSwipeBackTest {
                         getDispatcher = { dispatcher },
                         getRootOffsetXPx = { 0f },
                         getSystemGestureLeftPx = { 60f },
+                        onSwipeStart = {},
+                        onSwipeRelease = {},
+                        onSwipeEnd = {},
                     ),
             )
         }
@@ -1259,6 +1262,9 @@ class SinglePaneSwipeBackTest {
                         getDispatcher = { currentDispatcher },
                         getRootOffsetXPx = { 0f },
                         getSystemGestureLeftPx = { 0f },
+                        onSwipeStart = {},
+                        onSwipeRelease = {},
+                        onSwipeEnd = {},
                     ),
             )
         }

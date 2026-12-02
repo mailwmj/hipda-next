@@ -1,9 +1,8 @@
 package net.jejer.hipda.feature.app
 
 import android.annotation.SuppressLint
-import androidx.activity.BackEventCompat
-import androidx.activity.OnBackPressedDispatcher
-import androidx.activity.OnBackPressedDispatcherOwner
+import androidx.activity.*
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.foundation.background
@@ -13,20 +12,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.navigationevent.NavigationEventDispatcher
-import androidx.navigationevent.NavigationEventDispatcherOwner
+import androidx.navigationevent.*
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import kotlinx.coroutines.*
 import net.jejer.hipda.ui.designsystem.motion.HiMotion
+import net.jejer.hipda.ui.shell.ShellPaneLayoutMode
 import net.jejer.hipda.ui.shell.interiorRightSwipe
 
 /** 单栏微信式转场下层视差比例（progress 0 时左偏 1/3 容器宽，progress 1 时归零）。 */
@@ -64,19 +63,20 @@ internal fun computeSinglePaneBackTransform(progress: Float, containerWidthPx: F
 internal enum class SinglePaneBackPhase { Idle, Scrubbing, Cancelling, Committing, Entering }
 
 @Immutable
-internal data class SinglePaneBackSnapshot(val anchorSlotKey: String, val companionSlotKey: String, val companionState: NextAppState)
+internal data class SinglePaneBackSnapshot(val anchorSlotKey: String, val companionSlotKey: String, val companionState: NextAppState, val layoutMode: ShellPaneLayoutMode)
 
 internal class SinglePaneSlotTracker {
-    var active: Boolean = false; private set
-    var slotKey: String = ""; private set
-    var depth: Int = 0; private set
+    var active = false; private set
+    var layoutMode: ShellPaneLayoutMode? = null; private set
+    var slotKey = ""; private set
+    var depth = 0; private set
     var state: NextAppState? = null; private set
 
-    fun update(slotKey: String, depth: Int, state: NextAppState) {
-        this.active = true; this.slotKey = slotKey; this.depth = depth; this.state = state
+    fun update(layoutMode: ShellPaneLayoutMode, slotKey: String, depth: Int, state: NextAppState) {
+        this.active = true; this.layoutMode = layoutMode; this.slotKey = slotKey; this.depth = depth; this.state = state
     }
 
-    fun clear() { active = false; slotKey = ""; depth = 0; state = null }
+    fun clear() { active = false; layoutMode = null; slotKey = ""; depth = 0; state = null }
 }
 
 /** 单栏微信式层级转场控制器（跟手、取消弹回、手势/非手势退场与进入二级页共用，遵守 `lesson.md` L45）。 */
@@ -97,42 +97,41 @@ internal class SinglePanePredictiveBackController(private val scope: CoroutineSc
         if (settleAnim.isRunning && scope.isActive) scope.launch(start = CoroutineStart.UNDISPATCHED) { settleAnim.stop() }
     }
 
-    fun onInteriorSwipeStarted() { pendingSwipeVelocity = null }
+    fun clearSwipeVelocity() { pendingSwipeVelocity = null }
     fun onInteriorSwipeReleased(velocityProgressPerSec: Float) { pendingSwipeVelocity = velocityProgressPerSec }
     fun consumeSwipeVelocity(): Float = (pendingSwipeVelocity ?: 0f).also { pendingSwipeVelocity = null }
-    fun scheduleSwipeVelocityCleanup() { if (pendingSwipeVelocity != null && scope.isActive) scope.launch { pendingSwipeVelocity = null } }
 
-    fun interruptibleProgressFor(anchorKey: String, companionKey: String, phases: Set<SinglePaneBackPhase>, fallback: Float): Float {
+    fun interruptibleProgressFor(anchorKey: String, companionKey: String, layoutMode: ShellPaneLayoutMode, phases: Set<SinglePaneBackPhase>, fallback: Float): Float {
         val snap = snapshot
-        return if (phase in phases && snap != null && snap.anchorSlotKey == anchorKey && snap.companionSlotKey == companionKey) progress.coerceIn(0f, 1f) else fallback
+        return if (phase in phases && snap != null && snap.layoutMode == layoutMode && snap.anchorSlotKey == anchorKey && snap.companionSlotKey == companionKey) progress.coerceIn(0f, 1f) else fallback
     }
 
-    fun onScrubStart(topKey: String, underlayKey: String, underlayState: NextAppState, initialProgress: Float) {
+    fun onScrubStart(topKey: String, underlayKey: String, underlayState: NextAppState, layoutMode: ShellPaneLayoutMode, initialProgress: Float) {
         stopAnimation()
-        snapshot = SinglePaneBackSnapshot(topKey, underlayKey, underlayState)
+        snapshot = SinglePaneBackSnapshot(topKey, underlayKey, underlayState, layoutMode)
         progress = initialProgress.coerceIn(0f, 1f); phase = SinglePaneBackPhase.Scrubbing
     }
 
     fun onScrubProgress(newProgress: Float) { if (phase == SinglePaneBackPhase.Scrubbing) progress = newProgress.coerceIn(0f, 1f) }
 
-    fun cancelScrub(reducedMotion: Boolean, initialVelocity: Float = 0f) {
+    fun cancelScrub(reducedMotion: Boolean, initialVelocity: Float) {
         if (phase != SinglePaneBackPhase.Scrubbing) return
         val start = progress.coerceIn(0f, 1f); stopAnimation()
         if (reducedMotion || !scope.isActive || start <= ANIM_VISIBILITY_THRESHOLD) { clearToIdle(); return }
         launchSettle(SinglePaneBackPhase.Cancelling, start, 0f, HiMotion.spatialSnap(visibilityThreshold = ANIM_VISIBILITY_THRESHOLD), initialVelocity.coerceAtMost(0f))
     }
 
-    fun commitExit(exitingKey: String, exitingState: NextAppState, targetKey: String, startProgress: Float = progress, initialVelocity: Float = 0f) {
+    fun commitExit(exitingKey: String, exitingState: NextAppState, targetKey: String, layoutMode: ShellPaneLayoutMode, startProgress: Float, initialVelocity: Float) {
         val start = startProgress.coerceIn(0f, 1f); stopAnimation()
         if (!scope.isActive || 1f - start <= ANIM_VISIBILITY_THRESHOLD) { clearToIdle(); return }
-        snapshot = SinglePaneBackSnapshot(targetKey, exitingKey, exitingState); progress = start
+        snapshot = SinglePaneBackSnapshot(targetKey, exitingKey, exitingState, layoutMode); progress = start
         launchSettle(SinglePaneBackPhase.Committing, start, 1f, HiMotion.exit(HiMotion.spatialDefault(visibilityThreshold = ANIM_VISIBILITY_THRESHOLD)), initialVelocity.coerceAtLeast(0f))
     }
 
-    fun startEnter(enteringKey: String, underlayKey: String, underlayState: NextAppState, startProgress: Float = 1f) {
+    fun startEnter(enteringKey: String, underlayKey: String, underlayState: NextAppState, layoutMode: ShellPaneLayoutMode, startProgress: Float) {
         val start = startProgress.coerceIn(0f, 1f); stopAnimation()
         if (!scope.isActive || start <= ANIM_VISIBILITY_THRESHOLD) { clearToIdle(); return }
-        snapshot = SinglePaneBackSnapshot(enteringKey, underlayKey, underlayState); progress = start
+        snapshot = SinglePaneBackSnapshot(enteringKey, underlayKey, underlayState, layoutMode); progress = start
         launchSettle(SinglePaneBackPhase.Entering, start, 0f, HiMotion.spatialDefault(visibilityThreshold = ANIM_VISIBILITY_THRESHOLD), 0f)
     }
 
@@ -156,6 +155,40 @@ internal class SinglePanePredictiveBackController(private val scope: CoroutineSc
     private fun clearToIdle() { phase = SinglePaneBackPhase.Idle; progress = 0f; snapshot = null }
 }
 
+/** 同步预测性返回处理器：对齐 `BackHandler` 双调度器与 LIFO 顺序，避免 `PredictiveBackHandler` 异步通道在同批次连按返回时吞键（B3）。 */
+@Composable
+internal fun SinglePaneBackHandler(enabled: Boolean, onProgress: (Float) -> Unit, onCancel: () -> Unit, onComplete: () -> Unit) {
+    val curProgress by rememberUpdatedState(onProgress); val curCancel by rememberUpdatedState(onCancel); val curComplete by rememberUpdatedState(onComplete)
+    val navDispatcher = LocalNavigationEventDispatcherOwner.current?.navigationEventDispatcher
+    val backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+    val lifecycleOwner = LocalLifecycleOwner.current
+    if (navDispatcher != null) {
+        val handler = remember {
+            object : NavigationEventHandler<NavigationEventInfo>(NavigationEventInfo.None, false) {
+                override fun onBackStarted(event: NavigationEvent) = curProgress(event.progress)
+                override fun onBackProgressed(event: NavigationEvent) = curProgress(event.progress)
+                override fun onBackCancelled() = curCancel()
+                override fun onBackCompleted() = curComplete()
+            }
+        }
+        LifecycleStartEffect(handler, enabled, lifecycleOwner = lifecycleOwner) {
+            handler.isBackEnabled = enabled; onStopOrDispose { handler.isBackEnabled = false }
+        }
+        DisposableEffect(navDispatcher) { navDispatcher.addHandler(handler); onDispose { handler.remove() } }
+    } else if (backDispatcher != null) {
+        val callback = remember {
+            object : OnBackPressedCallback(false) {
+                override fun handleOnBackStarted(backEvent: BackEventCompat) = curProgress(backEvent.progress)
+                override fun handleOnBackProgressed(backEvent: BackEventCompat) = curProgress(backEvent.progress)
+                override fun handleOnBackCancelled() = curCancel()
+                override fun handleOnBackPressed() = curComplete()
+            }
+        }
+        SideEffect { callback.isEnabled = enabled }
+        DisposableEffect(backDispatcher, lifecycleOwner) { backDispatcher.addCallback(lifecycleOwner, callback); onDispose { callback.remove() } }
+    }
+}
+
 /** 单栏微信式转场层修饰符：仅在图层/绘制阶段读取 [progressProvider]，动画期间零逐帧重组。 */
 internal fun Modifier.singlePaneTransitionLayer(
     isTransitioning: Boolean,
@@ -172,20 +205,17 @@ internal fun Modifier.singlePaneTransitionLayer(
     return if (isTopCard) {
         fillMaxSize()
             .drawWithCache {
-                val shadowWidthPx = SINGLE_PANE_EDGE_SHADOW_WIDTH.toPx()
-                val shadowBrush = Brush.horizontalGradient(listOf(Color.Transparent, scrimColor), startX = 0f, endX = shadowWidthPx)
+                val shadowW = SINGLE_PANE_EDGE_SHADOW_WIDTH.toPx()
+                val brush = Brush.horizontalGradient(listOf(Color.Transparent, scrimColor), startX = 0f, endX = shadowW)
                 onDrawBehind {
                     val t = computeSinglePaneBackTransform(progressProvider(), size.width)
                     if (t.topTranslationX > 0f && t.topEdgeShadowAlpha > 0f) {
-                        translate(left = t.topTranslationX - shadowWidthPx) {
-                            drawRect(brush = shadowBrush, size = Size(shadowWidthPx, size.height), alpha = t.topEdgeShadowAlpha)
-                        }
+                        translate(left = t.topTranslationX - shadowW) { drawRect(brush, size = Size(shadowW, size.height), alpha = t.topEdgeShadowAlpha) }
                     }
                 }
             }
             .graphicsLayer { translationX = computeSinglePaneBackTransform(progressProvider(), size.width).topTranslationX }
-            .background(bgColor)
-            .then(touchGuard)
+            .background(bgColor).then(touchGuard)
     } else {
         fillMaxSize()
             .graphicsLayer { translationX = computeSinglePaneBackTransform(progressProvider(), size.width).underlayTranslationX }
@@ -217,9 +247,9 @@ internal fun Modifier.singlePaneSwipeBack(
     getDispatcher: () -> OnBackPressedDispatcher?,
     getRootOffsetXPx: () -> Float,
     getSystemGestureLeftPx: () -> Float,
-    onSwipeStart: () -> Unit = {},
-    onSwipeRelease: (velocityProgressPerSec: Float) -> Unit = {},
-    onSwipeEnd: () -> Unit = {},
+    onSwipeStart: () -> Unit,
+    onSwipeRelease: (velocityProgressPerSec: Float) -> Unit,
+    onSwipeEnd: () -> Unit,
 ): Modifier {
     var lastTravelWidthPx = 0f
     return interiorRightSwipe(
@@ -229,19 +259,17 @@ internal fun Modifier.singlePaneSwipeBack(
         getSystemGestureLeftPx = getSystemGestureLeftPx,
         onStart = { x, y, initialProgress ->
             onSwipeStart()
-            getDispatcher()?.also { dispatcher ->
-                dispatcher.dispatchOnBackStarted(BackEventCompat(x, y, 0f, BackEventCompat.EDGE_LEFT))
-                dispatcher.dispatchOnBackProgressed(BackEventCompat(x, y, initialProgress, BackEventCompat.EDGE_LEFT))
+            getDispatcher()?.also { d ->
+                d.dispatchOnBackStarted(BackEventCompat(x, y, 0f, BackEventCompat.EDGE_LEFT))
+                d.dispatchOnBackProgressed(BackEventCompat(x, y, initialProgress, BackEventCompat.EDGE_LEFT))
             }
         },
-        onProgress = { dispatcher, x, y, progress ->
-            dispatcher.dispatchOnBackProgressed(BackEventCompat(x, y, progress, BackEventCompat.EDGE_LEFT))
-        },
-        onRelease = { dispatcher, shouldCommit, velocityXPxPerSec ->
-            onSwipeRelease(if (lastTravelWidthPx > 0f) velocityXPxPerSec / lastTravelWidthPx else 0f)
-            if (shouldCommit) dispatcher.onBackPressed() else dispatcher.dispatchOnBackCancelled()
+        onProgress = { d, x, y, p -> d.dispatchOnBackProgressed(BackEventCompat(x, y, p, BackEventCompat.EDGE_LEFT)) },
+        onRelease = { d, commit, vx ->
+            onSwipeRelease(if (lastTravelWidthPx > 0f) vx / lastTravelWidthPx else 0f)
+            if (commit) d.onBackPressed() else d.dispatchOnBackCancelled()
             onSwipeEnd()
         },
-        onCancel = { dispatcher -> dispatcher.dispatchOnBackCancelled(); onSwipeEnd() },
+        onCancel = { d -> d.dispatchOnBackCancelled(); onSwipeEnd() },
     )
 }

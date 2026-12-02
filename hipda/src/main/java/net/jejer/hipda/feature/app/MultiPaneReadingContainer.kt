@@ -5,7 +5,6 @@ import android.content.ContextWrapper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
-import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
@@ -69,7 +68,6 @@ import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import dagger.hilt.internal.GeneratedComponentManagerHolder
 import kotlin.math.roundToInt
-import kotlinx.coroutines.CancellationException
 import net.jejer.hipda.R
 import net.jejer.hipda.data.settings.ForumSwitchStyle
 import net.jejer.hipda.data.settings.PaneSplit
@@ -349,8 +347,10 @@ fun MultiPaneReadingContainer(
     val singlePaneMotionScope = rememberHiMotionCoroutineScope()
     val singlePaneBackController = remember(singlePaneMotionScope) { SinglePanePredictiveBackController(singlePaneMotionScope) }
     val singlePaneSlotTracker = remember { SinglePaneSlotTracker() }
-    LaunchedEffect(isSinglePane, isActiveDestination, reducedMotion) {
-        if (!isSinglePane || !isActiveDestination || reducedMotion) singlePaneBackController.resetImmediate()
+    LaunchedEffect(isSinglePane, paneLayout.layoutMode, isActiveDestination, reducedMotion) {
+        if (!isSinglePane || !isActiveDestination || reducedMotion ||
+            singlePaneBackController.snapshot?.let { it.layoutMode != paneLayout.layoutMode } == true
+        ) singlePaneBackController.resetImmediate()
     }
     if (!isSinglePane || !isActiveDestination) SideEffect { singlePaneSlotTracker.clear() }
     DisposableEffect(singlePaneBackController) { onDispose { singlePaneBackController.resetImmediate() } }
@@ -359,58 +359,50 @@ fun MultiPaneReadingContainer(
     if (!isSinglePane) {
         BackHandler(enabled = isActiveDestination && backAction != MultiPaneBackAction.PassToSystem) { hostViewModel.handleBack(paneLayout.layoutMode) }
     } else {
-        val latestBackContext by rememberUpdatedState(Triple(branchAppState to branchSidebarEntry, paneLayout to backAction, reducedMotion))
-        PredictiveBackHandler(enabled = isActiveDestination && backAction != MultiPaneBackAction.PassToSystem) { progressFlow ->
-            var startedTop: Pair<String, NextAppState>? = null
-            var startedUnderlayKey: String? = null
-            try {
-                progressFlow.collect { event ->
-                    val (statePair, layoutPair, isReduced) = latestBackContext
-                    if (isReduced) return@collect
-                    if (startedTop == null) {
-                        val (layout, action) = layoutPair
-                        if (!action.supportsSinglePanePredictiveBack()) return@collect
-                        val (topState, topSidebar) = statePair
-                        val underlayState = applyMultiPaneBackAction(topState, action)
-                        val topKey = singlePaneSlotKey(topState, destination, topSidebar, layout.isSidebar)
-                        val underlaySidebar = underlayState.selectedSidebarEntry.takeIf { it.toShellDestination() == destination } ?: topSidebar
-                        val underlayKey = singlePaneSlotKey(underlayState, destination, underlaySidebar, layout.isSidebar)
-                        if (topKey == underlayKey) return@collect
-                        startedTop = topKey to topState; startedUnderlayKey = underlayKey
-                        singlePaneBackController.onScrubStart(topKey, underlayKey, underlayState, event.progress)
-                    } else singlePaneBackController.onScrubProgress(event.progress)
-                }
-                val (statePair, layoutPair, isReduced) = latestBackContext
-                val layout = layoutPair.first
-                val releaseVelocity = singlePaneBackController.consumeSwipeVelocity()
-                val liveState = hostViewModel.state.value
-                val liveAction = resolveMultiPaneBackAction(liveState, layout.layoutMode)
-                val liveSidebar = liveState.selectedSidebarEntry.takeIf { it.toShellDestination() == destination } ?: statePair.second
-                val liveTopKey = singlePaneSlotKey(liveState, destination, liveSidebar, layout.isSidebar)
-                val top = startedTop; val underlayKey = startedUnderlayKey
-                val scrubStart = singlePaneBackController.progress
-                val nonGestureTargetKey = if (!isReduced && top == null && liveState.selectedDestination == destination && liveAction.supportsSinglePanePredictiveBack()) {
-                    val nextState = applyMultiPaneBackAction(liveState, liveAction)
-                    val nextSidebar = nextState.selectedSidebarEntry.takeIf { it.toShellDestination() == destination } ?: liveSidebar
-                    singlePaneSlotKey(nextState, destination, nextSidebar, layout.isSidebar).takeIf { it != liveTopKey }
-                } else null
-                val nonGestureStart = if (nonGestureTargetKey != null) {
-                    singlePaneBackController.interruptibleProgressFor(liveTopKey, nonGestureTargetKey, setOf(SinglePaneBackPhase.Entering, SinglePaneBackPhase.Scrubbing, SinglePaneBackPhase.Cancelling), 0f)
-                } else 0f
-                val handled = hostViewModel.handleBack(layout.layoutMode)
-                when {
-                    handled && !isReduced && liveState.selectedDestination == destination && top != null && underlayKey != null && liveTopKey == top.first ->
-                        singlePaneBackController.commitExit(top.first, top.second, underlayKey, scrubStart, releaseVelocity)
-                    handled && nonGestureTargetKey != null ->
-                        singlePaneBackController.commitExit(liveTopKey, liveState, nonGestureTargetKey, nonGestureStart, 0f)
-                    handled && isReduced -> singlePaneBackController.resetImmediate()
-                }
-            } catch (e: CancellationException) {
-                val releaseVelocity = singlePaneBackController.consumeSwipeVelocity()
-                if (startedTop != null) singlePaneBackController.cancelScrub(reducedMotion = latestBackContext.third, initialVelocity = releaseVelocity)
-                throw e
-            }
+        fun resolveBackTarget(state: NextAppState): Triple<String, String, NextAppState>? {
+            val action = resolveMultiPaneBackAction(state, paneLayout.layoutMode)
+            if (state.selectedDestination != destination || !action.supportsSinglePanePredictiveBack()) return null
+            val sidebar = state.selectedSidebarEntry.takeIf { it.toShellDestination() == destination } ?: branchSidebarEntry
+            val nextState = applyMultiPaneBackAction(state, action)
+            val topKey = singlePaneSlotKey(state, destination, sidebar, paneLayout.isSidebar)
+            val nextSidebar = nextState.selectedSidebarEntry.takeIf { it.toShellDestination() == destination } ?: sidebar
+            val nextKey = singlePaneSlotKey(nextState, destination, nextSidebar, paneLayout.isSidebar)
+            return if (topKey != nextKey) Triple(topKey, nextKey, nextState) else null
         }
+        SinglePaneBackHandler(
+            enabled = isActiveDestination && backAction != MultiPaneBackAction.PassToSystem,
+            onProgress = { p ->
+                if (reducedMotion) return@SinglePaneBackHandler
+                if (singlePaneBackController.phase == SinglePaneBackPhase.Scrubbing) singlePaneBackController.onScrubProgress(p)
+                else resolveBackTarget(hostViewModel.state.value)?.let { (topKey, underlayKey, underlayState) ->
+                    singlePaneBackController.onScrubStart(topKey, underlayKey, underlayState, paneLayout.layoutMode, p)
+                }
+            },
+            onCancel = { singlePaneBackController.cancelScrub(reducedMotion, singlePaneBackController.consumeSwipeVelocity()) },
+            onComplete = {
+                val releaseVelocity = singlePaneBackController.consumeSwipeVelocity()
+                val wasScrubbing = singlePaneBackController.phase == SinglePaneBackPhase.Scrubbing
+                val scrubSnap = singlePaneBackController.snapshot; val scrubStart = singlePaneBackController.progress
+                val liveState = hostViewModel.state.value
+                val target = if (!reducedMotion) resolveBackTarget(liveState) else null
+                val matchingScrub = wasScrubbing && target != null && scrubSnap != null &&
+                    scrubSnap.layoutMode == paneLayout.layoutMode && scrubSnap.anchorSlotKey == target.first && scrubSnap.companionSlotKey == target.second
+                val startProgress = when {
+                    matchingScrub -> scrubStart
+                    target != null -> singlePaneBackController.interruptibleProgressFor(
+                        target.first, target.second, paneLayout.layoutMode,
+                        setOf(SinglePaneBackPhase.Entering, SinglePaneBackPhase.Scrubbing, SinglePaneBackPhase.Cancelling), 0f,
+                    )
+                    else -> 0f
+                }
+                val handled = hostViewModel.handleBack(paneLayout.layoutMode)
+                if (handled && target != null) {
+                    singlePaneBackController.commitExit(target.first, liveState, target.second, paneLayout.layoutMode, startProgress, if (matchingScrub) releaseVelocity else 0f)
+                } else if (handled) {
+                    singlePaneBackController.resetImmediate()
+                }
+            },
+        )
     }
 
     val navBarsBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -695,9 +687,11 @@ fun MultiPaneReadingContainer(
     val backPhase = singlePaneBackController.phase
     val backSnap = singlePaneBackController.snapshot
     val controllerHasValidSnap = backPhase != SinglePaneBackPhase.Idle &&
-        backSnap != null && backSnap.anchorSlotKey == currentSlotKey && backSnap.companionSlotKey != currentSlotKey
+        backSnap != null && backSnap.layoutMode == paneLayout.layoutMode &&
+        backSnap.anchorSlotKey == currentSlotKey && backSnap.companionSlotKey != currentSlotKey
     val prevTrackedState = singlePaneSlotTracker.state
     val pendingTransition = if (isActiveDestination && !reducedMotion && singlePaneSlotTracker.active &&
+        singlePaneSlotTracker.layoutMode == paneLayout.layoutMode &&
         singlePaneSlotTracker.slotKey != currentSlotKey && prevTrackedState != null &&
         !(backPhase == SinglePaneBackPhase.Committing && controllerHasValidSnap)
     ) {
@@ -706,12 +700,12 @@ fun MultiPaneReadingContainer(
             branchAppState.selectedThread != null && branchAppState.selectedThread.tid != prevTrackedState.selectedThread?.tid
         when {
             currentSlotDepth > prevDepth || forwardFromDrilldown -> PendingSinglePaneTransition(
-                SinglePaneBackPhase.Entering, SinglePaneBackSnapshot(currentSlotKey, prevKey, prevTrackedState),
-                singlePaneBackController.interruptibleProgressFor(prevKey, currentSlotKey, setOf(SinglePaneBackPhase.Committing), 1f),
+                SinglePaneBackPhase.Entering, SinglePaneBackSnapshot(currentSlotKey, prevKey, prevTrackedState, paneLayout.layoutMode),
+                singlePaneBackController.interruptibleProgressFor(prevKey, currentSlotKey, paneLayout.layoutMode, setOf(SinglePaneBackPhase.Committing), 1f),
             )
             currentSlotDepth < prevDepth -> PendingSinglePaneTransition(
-                SinglePaneBackPhase.Committing, SinglePaneBackSnapshot(currentSlotKey, prevKey, prevTrackedState),
-                singlePaneBackController.interruptibleProgressFor(prevKey, currentSlotKey, setOf(SinglePaneBackPhase.Entering, SinglePaneBackPhase.Scrubbing, SinglePaneBackPhase.Cancelling), 0f),
+                SinglePaneBackPhase.Committing, SinglePaneBackSnapshot(currentSlotKey, prevKey, prevTrackedState, paneLayout.layoutMode),
+                singlePaneBackController.interruptibleProgressFor(prevKey, currentSlotKey, paneLayout.layoutMode, setOf(SinglePaneBackPhase.Entering, SinglePaneBackPhase.Scrubbing, SinglePaneBackPhase.Cancelling), 0f),
             )
             else -> null
         }
@@ -722,11 +716,11 @@ fun MultiPaneReadingContainer(
     val isTransitioning = effectivePhase != SinglePaneBackPhase.Idle && effectiveSnap != null
     SideEffect {
         when (pendingTransition?.phase) {
-            SinglePaneBackPhase.Entering -> singlePaneBackController.startEnter(pendingTransition.snapshot.anchorSlotKey, pendingTransition.snapshot.companionSlotKey, pendingTransition.snapshot.companionState, pendingTransition.startProgress)
-            SinglePaneBackPhase.Committing -> singlePaneBackController.commitExit(pendingTransition.snapshot.companionSlotKey, pendingTransition.snapshot.companionState, pendingTransition.snapshot.anchorSlotKey, pendingTransition.startProgress)
+            SinglePaneBackPhase.Entering -> singlePaneBackController.startEnter(pendingTransition.snapshot.anchorSlotKey, pendingTransition.snapshot.companionSlotKey, pendingTransition.snapshot.companionState, paneLayout.layoutMode, pendingTransition.startProgress)
+            SinglePaneBackPhase.Committing -> singlePaneBackController.commitExit(pendingTransition.snapshot.companionSlotKey, pendingTransition.snapshot.companionState, pendingTransition.snapshot.anchorSlotKey, paneLayout.layoutMode, pendingTransition.startProgress, 0f)
             else -> if (backPhase != SinglePaneBackPhase.Idle && !controllerHasValidSnap) singlePaneBackController.resetImmediate()
         }
-        if (isActiveDestination) singlePaneSlotTracker.update(currentSlotKey, currentSlotDepth, branchAppState) else singlePaneSlotTracker.clear()
+        if (isActiveDestination) singlePaneSlotTracker.update(paneLayout.layoutMode, currentSlotKey, currentSlotDepth, branchAppState) else singlePaneSlotTracker.clear()
     }
 
     var singlePaneRootLeftPx by remember { mutableFloatStateOf(0f) }
@@ -798,9 +792,9 @@ fun MultiPaneReadingContainer(
                 getDispatcher = { backDispatcher },
                 getRootOffsetXPx = { singlePaneRootLeftPx },
                 getSystemGestureLeftPx = { systemGestureLeftPx },
-                onSwipeStart = { latestBackController.onInteriorSwipeStarted() },
+                onSwipeStart = { latestBackController.clearSwipeVelocity() },
                 onSwipeRelease = { latestBackController.onInteriorSwipeReleased(it) },
-                onSwipeEnd = { latestBackController.scheduleSwipeVelocityCleanup() },
+                onSwipeEnd = { latestBackController.clearSwipeVelocity() },
             ),
     ) {
         for (layer in activeLayers) {

@@ -7,11 +7,14 @@ import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
@@ -31,6 +34,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import kotlinx.coroutines.flow.asStateFlow
 import net.jejer.hipda.feature.common.SettingsGroup
@@ -148,8 +153,8 @@ class SinglePaneWeChatTransitionTest {
         composeRule.mainClock.autoAdvance = false
         try {
             composeRule.runOnIdle {
-                slow.commitExit("exiting", dummyState, "target", startProgress = 0.25f, initialVelocity = 0f)
-                fast.commitExit("exiting", dummyState, "target", startProgress = 0.25f, initialVelocity = 6f)
+                slow.commitExit("exiting", dummyState, "target", ShellPaneLayoutMode.SinglePane, startProgress = 0.25f, initialVelocity = 0f)
+                fast.commitExit("exiting", dummyState, "target", ShellPaneLayoutMode.SinglePane, startProgress = 0.25f, initialVelocity = 6f)
             }
             repeat(3) { composeRule.mainClock.advanceTimeByFrame() }
             assertTrue(
@@ -738,6 +743,184 @@ class SinglePaneWeChatTransitionTest {
             countAfterScrubStart,
             forumComposeCount,
         )
+    }
+
+    // ============================================================================================
+    // 修改轮回归：B1（SinglePane ↔ SidebarSinglePane 我的子页切窗不崩）与 B3（同批次连按 3 次返回）
+    // ============================================================================================
+
+    @Test
+    @Config(qualifiers = "w640dp-h1024dp-xhdpi")
+    fun b1_mineSubPage_singlePaneAndSidebarSinglePaneRoundTrip_doesNotCrashOrAnimateAndPreservesScroll() {
+        val harness = MultiPaneTestHarness()
+        val windowSize = mutableStateOf(DpSize(559.dp, 749.dp))
+        val mineRenderer = object : net.jejer.hipda.feature.common.SearchMinePaneRenderer {
+            @Composable
+            override fun SearchContent(
+                showBack: Boolean, onBack: (() -> Unit)?, onOpenThread: (ThreadNavArgs) -> Unit,
+                onOpenForum: (Int) -> Unit, onOpenUserProfile: (String, String) -> Unit,
+                onOpenLogin: () -> Unit, contentPadding: PaddingValues, listState: LazyListState,
+            ) = Box(Modifier.fillMaxSize())
+
+            @Composable
+            override fun MineMenuContent(
+                account: net.jejer.hipda.data.account.SavedAccount?, onAccountClick: () -> Unit,
+                onSelectSubEntry: (ShellSidebarEntry) -> Unit, contentPadding: PaddingValues,
+            ) {
+                Box(Modifier.fillMaxSize()) { androidx.compose.material3.Text("我的菜单") }
+            }
+
+            @Composable
+            override fun MineSubPageContent(
+                entry: ShellSidebarEntry, isSidebar: Boolean, showBack: Boolean, onBack: (() -> Unit)?,
+                onSelectMineEntry: (ShellSidebarEntry) -> Unit, onOpenThread: (ThreadNavArgs) -> Unit,
+                onOpenLogin: () -> Unit, contentPadding: PaddingValues, listState: LazyListState,
+            ) {
+                androidx.compose.foundation.lazy.LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+                    items(30) { idx ->
+                        androidx.compose.material3.Text(
+                            text = "浏览历史条目 $idx",
+                            modifier = Modifier.fillMaxWidth().height(64.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        composeRule.setContent {
+            MultiPaneResizableWindowHost(windowSize.value) {
+                ProvideGlassEnvironment(state = GlassEnvironmentState.RefractionAndBlur) {
+                    CompositionLocalProvider(LocalViewModelStoreOwner provides harness.parentOwner) {
+                        NextAppRoot(
+                            settingsFlow = harness.settingsRepo.settings,
+                            currentAccountFlow = harness.authRepo.currentAccount,
+                            smsUnreadCountFlow = harness.smsUnread.asStateFlow(),
+                            notifyUnreadCountFlow = harness.notifyUnread.asStateFlow(),
+                            imageLoader = OfflineTestImageLoader,
+                            searchMinePaneRenderer = mineRenderer,
+                            hostViewModel = harness.hostViewModel,
+                            forumViewModel = harness.forumViewModel,
+                        )
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        // 1. 559×749dp (SinglePane) 进入「我的」->「浏览历史」子页并滚动至中段
+        composeRule.runOnIdle {
+            harness.hostViewModel.selectDestination(ShellDestination.Mine, ShellPaneLayoutMode.SinglePane)
+            harness.hostViewModel.selectSidebarEntry(ShellSidebarEntry.History, ShellPaneLayoutMode.SinglePane)
+        }
+        composeRule.waitForIdle()
+        scrollFirstListBy(400f)
+        val scrollBefore = readFirstListScroll()
+        assertTrue("浏览历史应先滚离顶部，scrollBefore=$scrollBefore", scrollBefore > 0f)
+
+        // 2. 正向切窗 559×749dp (SinglePane) -> 640×1024dp (SidebarSinglePane)：不崩、不播单栏平移动画、保留滚动位
+        val visibleItemText = (0 until 30).map { "浏览历史条目 $it" }.first {
+            composeRule.onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty()
+        }
+        val sidebarWidthPx = with(composeRule.density) { 64.dp.toPx() }
+        composeRule.mainClock.autoAdvance = false
+        try {
+            windowSize.value = DpSize(640.dp, 1024.dp)
+            repeat(4) { frame ->
+                composeRule.mainClock.advanceTimeByFrame()
+                val nodes = composeRule.onAllNodesWithText(visibleItemText).fetchSemanticsNodes()
+                assertEquals("切至 SidebarSinglePane 第 $frame 帧不得双份挂载子页", 1, nodes.size)
+                val x = nodes.single().positionInRoot.x
+                assertTrue(
+                    "切至 SidebarSinglePane 第 $frame 帧仅允许壳层侧栏伸缩 [0, 64dp]，不得触发单栏进退平移（x=$x）",
+                    x in -1f..(sidebarWidthPx + 1f),
+                )
+            }
+        } finally {
+            composeRule.mainClock.autoAdvance = true
+        }
+        composeRule.waitForIdle()
+        assertEquals("切至 SidebarSinglePane 后必须保留子页滚动位", scrollBefore, readFirstListScroll(), 2f)
+
+        // 3. 反向切窗 640×1024dp (SidebarSinglePane) -> 559×749dp (SinglePane)：不崩、不播单栏平移动画、保留滚动位
+        composeRule.mainClock.autoAdvance = false
+        try {
+            windowSize.value = DpSize(559.dp, 749.dp)
+            repeat(4) { frame ->
+                composeRule.mainClock.advanceTimeByFrame()
+                val nodes = composeRule.onAllNodesWithText(visibleItemText).fetchSemanticsNodes()
+                assertEquals("切回 SinglePane 第 $frame 帧不得双份挂载子页", 1, nodes.size)
+                val x = nodes.single().positionInRoot.x
+                assertTrue(
+                    "切回 SinglePane 第 $frame 帧仅允许壳层侧栏伸缩 [0, 64dp]，不得触发单栏进退平移（x=$x）",
+                    x in -1f..(sidebarWidthPx + 1f),
+                )
+            }
+        } finally {
+            composeRule.mainClock.autoAdvance = true
+        }
+        composeRule.waitForIdle()
+        assertEquals("切回 SinglePane 后必须保留子页滚动位", scrollBefore, readFirstListScroll(), 2f)
+
+        // 4. 转场动画中途跨断点切窗（MineMenu -> History 进入动画中途从 559dp 切到 640dp）：不崩、立即清掉过渡态
+        composeRule.runOnIdle { harness.hostViewModel.returnToMineMenu(false) }
+        composeRule.waitForIdle()
+        composeRule.mainClock.autoAdvance = false
+        try {
+            composeRule.runOnIdle { harness.hostViewModel.selectSidebarEntry(ShellSidebarEntry.History, ShellPaneLayoutMode.SinglePane) }
+            composeRule.mainClock.advanceTimeByFrame()
+            composeRule.mainClock.advanceTimeByFrame()
+            windowSize.value = DpSize(640.dp, 1024.dp)
+            composeRule.mainClock.advanceTimeByFrame()
+            composeRule.mainClock.advanceTimeByFrame()
+            composeRule.onNodeWithText("我的菜单").assertDoesNotExist()
+        } finally {
+            composeRule.mainClock.autoAdvance = true
+        }
+        composeRule.waitForIdle()
+        assertEquals(ShellSidebarEntry.History, harness.hostViewModel.state.value.selectedSidebarEntry)
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun b3_rapidThreeSystemBacksInSameBatch_popsAllThreeLayersWithoutSwallowing() {
+        val harness = MultiPaneTestHarness()
+        var dispatcher: OnBackPressedDispatcher? = null
+        composeRule.setContent {
+            dispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+            harness.RenderRoot()
+        }
+        composeRule.waitForIdle()
+
+        // 压入 3 层二级页：Forum (0) -> Thread 1001 (1) -> UserProfile 42 (2) -> SmsConversation 42 (3)
+        composeRule.onNodeWithText("测试帖子标题 1001").performClick()
+        composeRule.waitForIdle()
+        composeRule.runOnIdle {
+            harness.hostViewModel.pushUserProfile("42", "资料用户")
+            harness.hostViewModel.pushSmsConversation(SmsConversationArgs("42", "资料用户"))
+        }
+        composeRule.waitForIdle()
+        assertEquals("1001", harness.hostViewModel.state.value.selectedThread?.tid)
+        assertEquals(2, harness.hostViewModel.state.value.detailDrilldownStack.size)
+
+        // 同批次连续触发 3 次系统返回（未排干主线程异步协程队列）：必须出栈全部 3 层，不吞键
+        composeRule.mainClock.autoAdvance = false
+        try {
+            val d = requireNotNull(dispatcher)
+            composeRule.runOnUiThread {
+                d.onBackPressed()
+                d.onBackPressed()
+                d.onBackPressed()
+            }
+        } finally {
+            composeRule.mainClock.autoAdvance = true
+        }
+        composeRule.waitForIdle()
+
+        val finalState = harness.hostViewModel.state.value
+        assertTrue("同批次 3 次返回应清空下钻栈，实际=${finalState.detailDrilldownStack}", finalState.detailDrilldownStack.isEmpty())
+        assertNull("同批次 3 次返回应关闭帖子回到列表，实际=${finalState.selectedThread}", finalState.selectedThread)
+        assertEquals(ShellDestination.Forum, finalState.selectedDestination)
+        composeRule.onNodeWithText("测试帖子标题 1001").assertIsDisplayed()
     }
 
     @Test
