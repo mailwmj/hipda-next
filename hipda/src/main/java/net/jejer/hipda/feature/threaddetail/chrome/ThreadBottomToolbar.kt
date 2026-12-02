@@ -13,6 +13,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -24,17 +25,22 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
@@ -53,6 +59,7 @@ import net.jejer.hipda.ui.designsystem.glass.HiGlassState
 import net.jejer.hipda.ui.designsystem.glass.HiGlassStyle
 import net.jejer.hipda.ui.designsystem.glass.HiGlassSurface
 import net.jejer.hipda.ui.designsystem.motion.*
+import net.jejer.hipda.ui.shell.ScrollHideBarController
 
 /** 帖子详情底部一整条液态玻璃工具条基础高度（与触控区最小高对齐）。 */
 val ThreadBottomToolbarHeight: Dp = 48.dp
@@ -164,6 +171,8 @@ fun ThreadBottomToolbar(
     onJumpToFirstFloor: () -> Unit = { onJumpToPage(1) },
     onJumpToLatestReply: () -> Unit = { onJumpToPage(lastPage.coerceAtLeast(1)) },
     onJumpToFloorNumber: (Int) -> Unit = {},
+    scrollController: ScrollHideBarController? = null,
+    onMoreMenuExpandedChange: (Boolean) -> Unit = {},
 ) {
     // 闭合 R-BATCH5 B4-E4 ②：suppressBottomGlass=true 时必须整块卸载外层 HiGlassRegion，禁止留在树上仅隐藏子内容
     if (suppressBottomGlass) return
@@ -174,7 +183,16 @@ fun ThreadBottomToolbar(
     val safeTotalFloors = totalFloors.coerceAtLeast(1)
     val hasJumpSlider = safeLastPage > 1 || safeTotalFloors > 1
     var moreMenuExpanded by remember { mutableStateOf(false) }
+    var toolbarHasFocus by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+    val isFullyHidden by remember(scrollController) { derivedStateOf { scrollController?.isFullyHidden == true } }
+    val latestOnMoreMenuExpandedChange by rememberUpdatedState(onMoreMenuExpandedChange)
     LaunchedEffect(isJumpBarExpanded) { if (isJumpBarExpanded) moreMenuExpanded = false }
+    LaunchedEffect(isFullyHidden) { if (isFullyHidden && toolbarHasFocus) focusManager.clearFocus() }
+    DisposableEffect(moreMenuExpanded) {
+        latestOnMoreMenuExpandedChange(moreMenuExpanded)
+        onDispose { latestOnMoreMenuExpandedChange(false) }
+    }
     BackHandler(enabled = isJumpBarExpanded) { onExpandedChange(false) }
 
     val cs = MaterialTheme.colorScheme
@@ -244,7 +262,10 @@ fun ThreadBottomToolbar(
                     val effectiveHeight = if (reducedMotion) targetHeight else animatedHeight
 
                     // 整块底部工具条（收起态与展开态内联楼层/跳页条）共用单个 HiGlassRegion + 单个 HiGlassSurface（1 Marker，1 drawBackdrop pass）
-                    HiGlassRegion(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
+                    HiGlassRegion(
+                        modifier = Modifier.fillMaxWidth().graphicsLayer { translationY = scrollController?.hiddenOffsetPx ?: 0f },
+                        contentAlignment = Alignment.BottomCenter,
+                    ) {
                         HiGlassSurface(
                             state = glassState,
                             style = HiGlassStyle.Toolbar,
@@ -254,6 +275,16 @@ fun ThreadBottomToolbar(
                         ) {
                             AnimatedContent(
                                 targetState = isJumpBarExpanded,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .onFocusChanged { toolbarHasFocus = it.hasFocus }
+                                    .focusProperties {
+                                        val hidden = scrollController?.isFullyHidden == true
+                                        canFocus = false
+                                        onEnter = { if (hidden) cancelFocusChange() }
+                                    }
+                                    .focusGroup()
+                                    .then(if (isFullyHidden) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier),
                                 transitionSpec = {
                                     (
                                         hiFadeIn(HiMotion.effectsFast()) togetherWith
@@ -295,7 +326,7 @@ fun ThreadBottomToolbar(
                                                 .fillMaxHeight()
                                                 .hiPressScale(replyInteraction)
                                                 .clip(HiShapeTokens.Full)
-                                                .clickable(replyInteraction, LocalIndication.current, role = Role.Button, onClick = onReplyClick),
+                                                .clickable(replyInteraction, LocalIndication.current, enabled = !isFullyHidden, role = Role.Button, onClick = onReplyClick),
                                             contentAlignment = Alignment.CenterStart,
                                         ) {
                                             Row(
@@ -329,7 +360,7 @@ fun ThreadBottomToolbar(
                                                 .fillMaxHeight()
                                                 .hiPressScale(floorInteraction)
                                                 .clip(HiShapeTokens.Full)
-                                                .clickable(floorInteraction, LocalIndication.current, role = Role.Button) { onExpandedChange(true) }
+                                                .clickable(floorInteraction, LocalIndication.current, enabled = !isFullyHidden, role = Role.Button) { onExpandedChange(true) }
                                                 .semantics(mergeDescendants = true) { contentDescription = capsuleDesc }
                                                 .padding(horizontal = 10.dp),
                                             contentAlignment = Alignment.Center,
@@ -351,7 +382,7 @@ fun ThreadBottomToolbar(
                                                 .size(ThreadBottomToolbarHeight)
                                                 .hiPressScale(favInteraction)
                                                 .clip(HiShapeTokens.Full)
-                                                .clickable(favInteraction, LocalIndication.current, role = Role.Button, onClick = onToggleFavorite),
+                                                .clickable(favInteraction, LocalIndication.current, enabled = !isFullyHidden, role = Role.Button, onClick = onToggleFavorite),
                                             contentAlignment = Alignment.Center,
                                         ) {
                                             HiIconSwitch(
@@ -370,7 +401,7 @@ fun ThreadBottomToolbar(
                                                     .fillMaxSize()
                                                     .hiPressScale(moreInteraction)
                                                     .clip(HiShapeTokens.Full)
-                                                    .clickable(moreInteraction, LocalIndication.current, role = Role.Button) { moreMenuExpanded = true },
+                                                    .clickable(moreInteraction, LocalIndication.current, enabled = !isFullyHidden, role = Role.Button) { moreMenuExpanded = true },
                                                 contentAlignment = Alignment.Center,
                                             ) {
                                                 Icon(Icons.Rounded.MoreVert, contentDescription = moreDesc, tint = cs.onSurface, modifier = Modifier.size(22.dp))

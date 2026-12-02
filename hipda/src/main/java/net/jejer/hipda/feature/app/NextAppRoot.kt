@@ -349,6 +349,10 @@ fun NextAppRoot(
     val onDetailInlineOverlayChanged: (String, Boolean) -> Unit = remember {
         { tid, hasOverlay -> if (hasOverlay) detailInlineOverlayTids[tid] = true else detailInlineOverlayTids.remove(tid) }
     }
+    val detailToolbarClearanceProviders = remember { mutableStateMapOf<String, () -> Dp>() }
+    val onDetailToolbarClearanceProviderChanged: (String, (() -> Dp)?) -> Unit = remember {
+        { tid, provider -> if (provider != null) detailToolbarClearanceProviders[tid] = provider else detailToolbarClearanceProviders.remove(tid) }
+    }
     val openManageForums: () -> Unit = {
         hostViewModel.openSettingsGroup(
             group = SettingsGroup.ForumAndPost,
@@ -508,6 +512,7 @@ fun NextAppRoot(
                                 quickReplyMaxWidthDp = currentQuickReplyMaxWidthDp.value,
                                 quickReplyAlignment = currentQuickReplyAlignment.value,
                                 onInlineOverlayStateChanged = onDetailInlineOverlayChanged,
+                                onToolbarClearanceProviderChanged = onDetailToolbarClearanceProviderChanged,
                             )
                         },
                         secondaryListContent = { entry, showBack, onBack, padding, listState ->
@@ -647,6 +652,10 @@ fun NextAppRoot(
                         navBarsBottomDp + ThreadBottomToolbarHeight + ThreadBottomToolbarBottomGap
                     else -> 0.dp
                 }
+                val activeThreadClearanceTid = appState.selectedThread?.tid?.takeIf {
+                    appState.detailDrilldownStack.isEmpty() && !isImageViewerOpen &&
+                        !(editorHost.isVisible && (editorHost.isInRightPane || editorHost.isFullScreen))
+                }
                 MultiPaneSnackbarHost(
                     hostState = snackbarHostState,
                     paneLayout = currentPaneLayout,
@@ -656,6 +665,9 @@ fun NextAppRoot(
                     bottomPillClearanceDp = latestBottomPaddingDp,
                     navBarsBottomDp = navBarsBottomDp,
                     detailBottomClearanceDp = detailToolbarClearanceDp,
+                    detailDynamicClearanceProvider = remember(activeThreadClearanceTid) {
+                        activeThreadClearanceTid?.let { tid -> { detailToolbarClearanceProviders[tid]?.invoke() } }
+                    },
                 )
             }
         }

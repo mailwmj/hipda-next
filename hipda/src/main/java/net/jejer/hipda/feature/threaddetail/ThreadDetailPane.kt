@@ -43,13 +43,7 @@ import net.jejer.hipda.data.threaddetail.ThreadDetailFloorItem
 import net.jejer.hipda.feature.common.*
 import net.jejer.hipda.feature.compose.*
 import net.jejer.hipda.feature.routing.DefaultPostLinkDispatcher
-import net.jejer.hipda.feature.threaddetail.chrome.ReadingPositionAnchor
-import net.jejer.hipda.feature.threaddetail.chrome.ThreadBottomToolbar
-import net.jejer.hipda.feature.threaddetail.chrome.ThreadBottomToolbarClearance
-import net.jejer.hipda.feature.threaddetail.chrome.buildSafeThreadUrl
-import net.jejer.hipda.feature.threaddetail.chrome.copyThreadLinkPlainText
-import net.jejer.hipda.feature.threaddetail.chrome.openExternalHttpUrl
-import net.jejer.hipda.feature.threaddetail.chrome.shareExternalHttpUrl
+import net.jejer.hipda.feature.threaddetail.chrome.*
 import net.jejer.hipda.feature.threaddetail.interact.FloorContextMenuOverlay
 import net.jejer.hipda.feature.threaddetail.interact.FloorDeleteConfirmDialog
 import net.jejer.hipda.feature.threaddetail.interact.FloorTextSelectionDialog
@@ -73,6 +67,7 @@ import net.jejer.hipda.ui.designsystem.motion.hiFadeIn
 import net.jejer.hipda.ui.designsystem.motion.hiFadeOut
 import net.jejer.hipda.ui.designsystem.state.*
 import net.jejer.hipda.ui.designsystem.topbar.rememberHiScrollToTopAction
+import net.jejer.hipda.ui.shell.rememberScrollHideBarController
 
 private enum class DetailBodySlot { CHALLENGE, SKELETON, ERROR, EMPTY, CONTENT }
 
@@ -476,6 +471,7 @@ fun ThreadDetailPane(
     quickReplyMaxWidthDp: Dp = Dp.Unspecified,
     quickReplyAlignment: Alignment = Alignment.BottomCenter,
     onInlineOverlayStateChanged: ((tid: String, hasInlineOverlay: Boolean) -> Unit)? = null,
+    onToolbarClearanceProviderChanged: ((tid: String, provider: (() -> Dp)?) -> Unit)? = null,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val latestUiState by rememberUpdatedState(uiState)
@@ -494,7 +490,18 @@ fun ThreadDetailPane(
     var activeSelectionFloor by activeSelectionFloorState
     val activeWarningFloorState = remember(args.tid, uiState.tid) { mutableStateOf<PostFloor?>(null) }
     var activeWarningFloor by activeWarningFloorState
-    var isJumpBarExpanded by remember(args.tid) { mutableStateOf(false) }
+    val isJumpBarExpandedState = remember(args.tid) { mutableStateOf(false) }
+    var isJumpBarExpanded by isJumpBarExpandedState
+    val isMoreMenuExpandedState = remember(args.tid) { mutableStateOf(false) }
+    val touchExplorationState = rememberTouchExplorationEnabledState()
+    val toolbarForceVisibleState = remember(args.tid, listState, isJumpBarExpandedState, isMoreMenuExpandedState, touchExplorationState) {
+        derivedStateOf {
+            val s = latestUiState
+            isJumpBarExpandedState.value || isMoreMenuExpandedState.value || touchExplorationState.value ||
+                s.isLoading || s.pendingScroll != null || isThreadListAtEndOrShort(listState)
+        }
+    }
+    val toolbarScrollController = rememberScrollHideBarController(args.tid, snapByDirectionOnReducedMotion = true) { !toolbarForceVisibleState.value }
     var activeReplyTarget by rememberSaveable(args.tid, stateSaver = QuickReplyTargetSaver) { mutableStateOf<QuickReplyTarget?>(null) }
     var boundQuickReplyVm by remember(args.tid, quickReplyViewModel) { mutableStateOf(quickReplyViewModel) }
     var quickReplyOccupiedBottomDp by remember(args.tid) { mutableStateOf(0.dp) }
@@ -548,7 +555,10 @@ fun ThreadDetailPane(
     }
     val onOpenFloorMenu = remember(activeMenuFloorState) { { floor: PostFloor -> activeMenuFloorState.value = floor } }
     val onOpenFloorWarning = remember(activeWarningFloorState) { { floor: PostFloor -> activeWarningFloorState.value = floor } }
-    val onTopBarScrollToTop = rememberHiScrollToTopAction(listState) { anchorController.clearLandingAnchor() }
+    val onTopBarScrollToTop = rememberHiScrollToTopAction(listState) {
+        anchorController.clearLandingAnchor()
+        toolbarScrollController.show()
+    }
     val floorPositionedModifier = remember(anchorController, listState) {
         Modifier.onGloballyPositioned { anchorController.onFloorLayoutPositioned(latestUiState, listState) }
     }
@@ -730,6 +740,27 @@ fun ThreadDetailPane(
         fixedBottomClearance
     }
 
+    val toolbarMounted = !effectiveSuppressBottomGlass && bodySlot == DetailBodySlot.CONTENT
+    val floatingShadowElevation = HiTheme.glass.floatingShadowElevation
+    SideEffect {
+        toolbarScrollController.syncMaxOffset(
+            if (toolbarMounted) with(density) { (ThreadBottomToolbarHeight + ThreadBottomToolbarBottomGap + bottomInset + floatingShadowElevation).roundToPx().toFloat() } else 0f,
+        )
+    }
+    LaunchedEffect(toolbarScrollController, toolbarForceVisibleState) {
+        snapshotFlow { toolbarForceVisibleState.value }.distinctUntilChanged().collect { if (it) toolbarScrollController.show() }
+    }
+    LaunchedEffect(toolbarScrollController, args.tid, args.navSeq, uiState.filter, uiState.resetEpoch, toolbarMounted) {
+        if (toolbarMounted) toolbarScrollController.show()
+    }
+    val latestDensity by rememberUpdatedState(density)
+    DisposableEffect(onToolbarClearanceProviderChanged, args.tid, toolbarScrollController) {
+        onToolbarClearanceProviderChanged?.invoke(args.tid) {
+            toolbarScrollController.visibleToolbarClearanceDp(latestDensity)
+        }
+        onDispose { onToolbarClearanceProviderChanged?.invoke(args.tid, null) }
+    }
+
     LaunchedEffect(bodySlot, effectiveSuppressBottomGlass) {
         if (bodySlot != DetailBodySlot.CONTENT || effectiveSuppressBottomGlass) isJumpBarExpanded = false
     }
@@ -874,7 +905,8 @@ fun ThreadDetailPane(
                         ) {
                             LazyColumn(
                                 state = listState,
-                                modifier = Modifier.fillMaxSize().nestedScroll(pagingNestedScroll).hiGlassSource(detailGlassState).background(cs.background),
+                                modifier = Modifier.fillMaxSize().nestedScroll(toolbarScrollController.nestedScrollConnection)
+                                    .nestedScroll(pagingNestedScroll).hiGlassSource(detailGlassState).background(cs.background),
                                 contentPadding = PaddingValues(top = topClearance, bottom = effectiveListBottomClearance),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
@@ -1020,6 +1052,8 @@ fun ThreadDetailPane(
                     onJumpToFloorNumber = { targetFloor ->
                         viewModel.jumpToFloorNumber(targetFloor, resolveViewportAnchor(latestUiState, listState, fallbackToFirst = true))
                     },
+                    scrollController = toolbarScrollController,
+                    onMoreMenuExpandedChange = { isMoreMenuExpandedState.value = it },
                 )
             }
 

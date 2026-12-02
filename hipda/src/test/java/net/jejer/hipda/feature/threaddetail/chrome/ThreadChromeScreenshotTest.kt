@@ -8,11 +8,16 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -48,9 +53,12 @@ import net.jejer.hipda.ui.designsystem.HiTheme
 import net.jejer.hipda.ui.designsystem.HiThemeMode
 import net.jejer.hipda.ui.designsystem.captureHiSnapshot
 import net.jejer.hipda.ui.designsystem.glass.GlassEnvironmentState
+import net.jejer.hipda.ui.designsystem.glass.HiGlassBlurActive
+import net.jejer.hipda.ui.designsystem.glass.HiGlassTokens
 import net.jejer.hipda.ui.designsystem.glass.ProvideGlassEnvironment
 import net.jejer.hipda.ui.designsystem.glass.assertGlassSurfaceCountAtMost
 import okhttp3.OkHttpClient
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -165,6 +173,26 @@ class ThreadChromeScreenshotTest {
         lastPage = 12,
     )
 
+    @Test
+    @Config(qualifiers = FeatureScreenshotQualifiers.PHONE_411_891)
+    fun thread_chrome_toolbar_hidden_w411_light() = captureChrome(
+        name = "thread_chrome_toolbar_hidden_w411_light",
+        themeMode = HiThemeMode.LIGHT,
+        chromeSpec = DetailChromeSpec(showBack = true),
+        floorsPerPage = 16,
+        hideToolbarByScroll = true,
+    )
+
+    @Test
+    @Config(qualifiers = FeatureScreenshotQualifiers.PHONE_411_891)
+    fun thread_chrome_toolbar_hidden_w411_dark() = captureChrome(
+        name = "thread_chrome_toolbar_hidden_w411_dark",
+        themeMode = HiThemeMode.DARK,
+        chromeSpec = DetailChromeSpec(showBack = true),
+        floorsPerPage = 16,
+        hideToolbarByScroll = true,
+    )
+
     private fun captureChrome(
         name: String,
         themeMode: HiThemeMode,
@@ -174,15 +202,19 @@ class ThreadChromeScreenshotTest {
         lastPage: Int = 12,
         expandJumpBar: Boolean = false,
         constrainedWidth: Dp? = null,
+        floorsPerPage: Int = 8,
+        hideToolbarByScroll: Boolean = false,
     ) {
-        val repo = ChromeSnapshotRepository(initialPage = initialPage, lastPage = lastPage)
+        val repo = ChromeSnapshotRepository(initialPage = initialPage, lastPage = lastPage, floorsPerPage = floorsPerPage)
         val vm = ThreadDetailViewModel(repo, createIdleGateway())
         val staticScale = object : MotionDurationScale {
             override val scaleFactor: Float = 0f
         }
+        var touchSlop = 0f
 
         composeRule.setContent {
             val baseDensity = LocalDensity.current
+            touchSlop = LocalViewConfiguration.current.touchSlop
             CompositionLocalProvider(LocalDensity provides Density(baseDensity.density, fontScale = fontScale)) {
                 HiTheme(themeMode = themeMode, seed = HiColorPresets.Brand.toSeed(), motionDurationScale = staticScale) {
                     ProvideGlassEnvironment(state = GlassEnvironmentState.RefractionAndBlur) {
@@ -217,6 +249,30 @@ class ThreadChromeScreenshotTest {
             composeRule.onNodeWithContentDescription("第 $initialFloor 楼，点按展开楼层跳转").performClick()
             composeRule.waitForIdle()
         }
+        if (hideToolbarByScroll) {
+            val dragPx = with(composeRule.density) { 200.dp.toPx() }
+            composeRule.onRoot().performTouchInput {
+                down(center)
+                moveBy(Offset(0f, -touchSlop))
+                moveBy(Offset(0f, -dragPx))
+                advanceEventTime(200L)
+                moveBy(Offset.Zero)
+                up()
+            }
+            composeRule.waitForIdle()
+            val rootBottom = composeRule.onRoot().fetchSemanticsNode().boundsInRoot.bottom
+            val shadowClearancePx = with(composeRule.density) { HiGlassTokens.FloatingShadowElevation.roundToPx() }
+            val toolbarNode = composeRule.onAllNodes(SemanticsMatcher.keyIsDefined(HiGlassBlurActive), useUnmergedTree = true)
+                .fetchSemanticsNodes().last()
+            assertTrue(
+                "隐藏态截图工具条应完全移出屏幕底边，实际 y=${toolbarNode.positionInRoot.y} rootBottom=$rootBottom",
+                toolbarNode.positionInRoot.y >= rootBottom + shadowClearancePx - 2f,
+            )
+            assertTrue(
+                "隐藏态截图工具条交互节点应从无障碍树隐藏",
+                composeRule.onAllNodesWithText("回复").fetchSemanticsNodes().isEmpty(),
+            )
+        }
 
         // 详情页同屏玻璃区域严格为 2（顶栏 1 + 底部工具条/内联跳页条 HiGlassRegion 1）
         composeRule.assertGlassSurfaceCountAtMost(2)
@@ -226,6 +282,7 @@ class ThreadChromeScreenshotTest {
     private class ChromeSnapshotRepository(
         private val initialPage: Int,
         private val lastPage: Int,
+        private val floorsPerPage: Int = 8,
     ) : ThreadDetailRepository {
         override suspend fun loadPage(
             tid: String,
@@ -236,7 +293,7 @@ class ThreadChromeScreenshotTest {
             priority: AccessPriority,
         ): ThreadDetailLoadResult {
             val resolved = page.coerceIn(1, lastPage)
-            val floors = (1..8).map { idx ->
+            val floors = (1..floorsPerPage).map { idx ->
                 val floorNum = (resolved - 1) * 10 + idx
                 PostFloor(
                     postId = "cp_${resolved}_$idx",
