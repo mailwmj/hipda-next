@@ -160,6 +160,7 @@ fun HiSolidTopBar(
     onScrollToTop: (() -> Unit)? = null,
     titleHorizontalPadding: Dp = 0.dp,
     endPadding: Dp = 8.dp,
+    leadingAction: (@Composable RowScope.() -> Unit)? = null,
     trailingAction: (@Composable RowScope.() -> Unit)? = null,
     bottomSlot: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
@@ -183,7 +184,7 @@ fun HiSolidTopBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp)
-                    .padding(start = if (hasBack) 4.dp else 16.dp, end = endPadding),
+                    .padding(start = if (hasBack || leadingAction != null) 4.dp else 16.dp, end = endPadding),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (hasBack) {
@@ -200,6 +201,8 @@ fun HiSolidTopBar(
                             modifier = Modifier.size(24.dp),
                         )
                     }
+                } else if (leadingAction != null) {
+                    leadingAction()
                 }
                 val titleModifier = Modifier
                     .weight(1f)

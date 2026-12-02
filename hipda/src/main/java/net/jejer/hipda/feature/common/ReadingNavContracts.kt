@@ -1,12 +1,33 @@
 package net.jejer.hipda.feature.common
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.dp
+import net.jejer.hipda.R
+import net.jejer.hipda.ui.designsystem.HiCappedFontScale
+import net.jejer.hipda.ui.designsystem.feedback.HiCountBadge
+import net.jejer.hipda.ui.designsystem.feedback.hiPressScale
 import net.jejer.hipda.ui.designsystem.glass.HiGlassState
 
 /** 论坛列表页单一列表来源（供 `NextAppState` 与 `ForumPane`/`E1` 共享，统一宽屏左栏与窄屏标签行）。 */
@@ -56,7 +77,62 @@ data class ForumChromeSpec(
     val useGlassTopBar: Boolean,
     val externalGlassState: HiGlassState? = null,
     val onOpenSidebar: (() -> Unit)? = null,
+    val sidebarUnreadCount: Int = 0,
 )
+
+/** 窄屏侧边栏模式根页面顶栏菜单入口与未读数（供论坛、消息、搜索、我的四个根页共享）。 */
+@Immutable
+data class RootSidebarMenuSpec(
+    val onOpenSidebar: () -> Unit,
+    val unreadCount: Int,
+)
+
+val LocalRootSidebarMenuSpec = compositionLocalOf<RootSidebarMenuSpec?> { null }
+
+/** 窄屏侧边栏模式四个根页面共用的 48×48dp 顶栏菜单按钮（复用论坛顶栏图标，未读 > 0 时右上角显示与胶囊同款角标）。 */
+@Composable
+fun RootSidebarMenuButton(
+    onClick: () -> Unit,
+    unreadCount: Int,
+    modifier: Modifier = Modifier,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val expandLabel = stringResource(R.string.shell_sidebar_expand)
+    val accessibilityDesc = if (unreadCount > 0) {
+        stringResource(R.string.shell_sidebar_unread_cd, expandLabel, unreadCount)
+    } else {
+        expandLabel
+    }
+    HiCappedFontScale {
+        Box(
+            modifier = modifier
+                .size(48.dp)
+                .hiPressScale(interaction),
+            contentAlignment = Alignment.Center,
+        ) {
+            IconButton(
+                onClick = onClick,
+                interactionSource = interaction,
+                modifier = Modifier.size(48.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Menu,
+                    contentDescription = accessibilityDesc,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+            HiCountBadge(
+                count = unreadCount,
+                compact = true,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 6.dp, end = 4.dp)
+                    .clearAndSetSemantics {},
+            )
+        }
+    }
+}
 
 @Immutable
 data class FullScreenToggle(val isFullScreen: Boolean, val onToggle: () -> Unit)

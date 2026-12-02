@@ -74,7 +74,7 @@ fun ForumPane(
     onNewThreadClick: () -> Unit = {},
     onManageForumsClick: () -> Unit = {},
     viewModel: ForumViewModel = viewModel(),
-    topBarScrollState: ForumTopBarScrollState = rememberForumTopBarScrollState(collapsible = chromeSpec.showForumTabs || chromeSpec.onOpenSidebar != null),
+    topBarScrollState: ForumTopBarScrollState = rememberForumTopBarScrollState(collapsible = chromeSpec.showForumTabs),
     reselectCommands: Flow<ForumReselectCommand> = emptyFlow(),
 ) {
     LaunchedEffect(source) { viewModel.bindSource(source) }
@@ -345,6 +345,7 @@ fun ForumPane(
             selectedTypeId = if (sourceMatched) uiState.selectedTypeId else null,
             onSelectTypeId = onSelectTypeId,
             onScrollToTop = scrollToTop,
+            sidebarUnreadCount = chromeSpec.sidebarUnreadCount,
         )
     }
 }

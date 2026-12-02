@@ -1446,7 +1446,7 @@ class MultiPaneContinuousDragAndReselectTest {
         val reqsBefore = harness.threadListRepo.refreshCalls.get()
 
         // 打开 U22 240dp 模态侧栏，点击已选中的当前版块 fid=2 -> 关闭抽屉并回顶、0 请求
-        composeRule.onNodeWithContentDescription("展开侧栏").assertIsDisplayed().performClick()
+        composeRule.onNodeWithContentDescription("展开侧栏，7 条未读").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag(HiShellTestTags.sidebarEntry(ShellSidebarEntry.Forum(2))).performClick()
         composeRule.waitForIdle()
@@ -1455,7 +1455,7 @@ class MultiPaneContinuousDragAndReselectTest {
 
         // 200ms 内再打开侧栏点击同一版块 -> 双击刷新 +1 批
         clock.addAndGet(200L)
-        composeRule.onNodeWithContentDescription("展开侧栏").assertIsDisplayed().performClick()
+        composeRule.onNodeWithContentDescription("展开侧栏，7 条未读").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag(HiShellTestTags.sidebarEntry(ShellSidebarEntry.Forum(2))).performClick()
         composeRule.waitForIdle()

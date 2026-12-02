@@ -302,32 +302,35 @@ class ForumSidebarSwitchTest {
         setContent { harness.RenderRoot() }
         waitForIdle()
 
-        // 初始 TABS：显示标签行、无菜单按钮
+        // 初始 TABS：显示标签行与底栏胶囊、无菜单按钮
         onNode(tabMatcher("今日新帖")).assertIsDisplayed()
-        onNodeWithContentDescription("展开侧栏").assertDoesNotExist()
+        onNodeWithTag(HiShellTestTags.BottomPill).assertIsDisplayed()
+        onNodeWithContentDescription("展开侧栏", substring = true).assertDoesNotExist()
         assertGlassSurfaceCountAtMost(2)
 
-        // 运行期同一组合树内切至 SIDEBAR：标签行立即隐藏、菜单按钮 ≥48×48dp 出现且可打开 240dp 浮层
+        // 运行期同一组合树内切至 SIDEBAR：标签行与底栏胶囊立即隐藏、菜单按钮 ≥48×48dp（带 7 条未读语义）出现且可打开 240dp 浮层
         runBlocking { harness.settingsRepo.setForumSwitchStyle(ForumSwitchStyle.SIDEBAR) }
         waitForIdle()
 
         onNode(tabMatcher("今日新帖")).assertDoesNotExist()
-        val menuNode = onNodeWithContentDescription("展开侧栏").assertIsDisplayed().fetchSemanticsNode()
+        onNodeWithTag(HiShellTestTags.BottomPill).assertDoesNotExist()
+        val menuNode = onNodeWithContentDescription("展开侧栏，7 条未读").assertIsDisplayed().fetchSemanticsNode()
         assertTrue("菜单按钮触控宽应 ≥ 48dp", with(density) { menuNode.boundsInRoot.width.toDp().value } >= 47.5f)
         assertTrue("菜单按钮触控高应 ≥ 48dp", with(density) { menuNode.boundsInRoot.height.toDp().value } >= 47.5f)
         assertGlassSurfaceCountAtMost(2)
 
-        onNodeWithContentDescription("展开侧栏").performClick()
+        onNodeWithContentDescription("展开侧栏，7 条未读").performClick()
         waitForIdle()
         val drawerBounds = onNodeWithTag(HiShellTestTags.SidebarModalDrawer).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         assertEquals("侧栏浮层宽应为 240dp", 240f, with(density) { drawerBounds.width.toDp().value }, 1.5f)
 
-        // 运行期从打开态直接切回 TABS：浮层立即关闭、标签行恢复、菜单按钮消失
+        // 运行期从打开态直接切回 TABS：浮层立即关闭、标签行与底栏胶囊恢复、菜单按钮消失
         runBlocking { harness.settingsRepo.setForumSwitchStyle(ForumSwitchStyle.TABS) }
         waitForIdle()
 
         onNodeWithTag(HiShellTestTags.SidebarModalDrawer).assertDoesNotExist()
-        onNodeWithContentDescription("展开侧栏").assertDoesNotExist()
+        onNodeWithContentDescription("展开侧栏", substring = true).assertDoesNotExist()
+        onNodeWithTag(HiShellTestTags.BottomPill).assertIsDisplayed()
         onNode(tabMatcher("今日新帖")).assertIsDisplayed()
     }
 
@@ -343,7 +346,8 @@ class ForumSidebarSwitchTest {
         waitForIdle()
 
         onNode(tabMatcher("今日新帖")).assertDoesNotExist()
-        onNodeWithContentDescription("展开侧栏").assertIsDisplayed()
+        onNodeWithTag(HiShellTestTags.BottomPill).assertDoesNotExist()
+        onNodeWithContentDescription("展开侧栏，7 条未读").assertIsDisplayed()
         assertEquals(ForumListSource.Forum(2), harness.hostViewModel.state.value.activeForumSource)
 
         onRoot().performTouchInput {
@@ -368,7 +372,8 @@ class ForumSidebarSwitchTest {
         waitForIdle()
 
         onNode(tabMatcher("今日新帖")).assertDoesNotExist()
-        onNodeWithContentDescription("展开侧栏").assertIsDisplayed().performClick()
+        onNodeWithTag(HiShellTestTags.CompactPill).assertDoesNotExist()
+        onNodeWithContentDescription("展开侧栏，7 条未读").assertIsDisplayed().performClick()
         waitForIdle()
         onNodeWithTag(HiShellTestTags.SidebarModalDrawer).assertIsDisplayed()
         onNodeWithTag(HiShellTestTags.SidebarModalScrim).performClick()
@@ -480,7 +485,7 @@ class ForumSidebarSwitchTest {
         waitForIdle()
 
         // 切至 Buy & Sell (fid=6)
-        onNodeWithContentDescription("展开侧栏").performClick()
+        onNodeWithContentDescription("展开侧栏，7 条未读").performClick()
         waitForIdle()
         onNodeWithTag(HiShellTestTags.SidebarModalDrawer).assertIsDisplayed()
         onNodeWithTag(HiShellTestTags.sidebarEntry(ShellSidebarEntry.Forum(6))).performClick()
@@ -489,7 +494,7 @@ class ForumSidebarSwitchTest {
         assertEquals(ForumListSource.Forum(6), harness.hostViewModel.state.value.activeForumSource)
 
         // 切至 今日新帖
-        onNodeWithContentDescription("展开侧栏").performClick()
+        onNodeWithContentDescription("展开侧栏，7 条未读").performClick()
         waitForIdle()
         onNodeWithTag(HiShellTestTags.sidebarEntry(ShellSidebarEntry.TodayNew)).performClick()
         waitForIdle()
@@ -497,7 +502,7 @@ class ForumSidebarSwitchTest {
         assertEquals(ForumListSource.TodayNew, harness.hostViewModel.state.value.activeForumSource)
 
         // 点击浮层「版块」分区头右侧 +（管理版块）：自动关闭浮层并进入设置「论坛与发帖」
-        onNodeWithContentDescription("展开侧栏").performClick()
+        onNodeWithContentDescription("展开侧栏，7 条未读").performClick()
         waitForIdle()
         onNodeWithTag(HiShellTestTags.SidebarManageForumsButton).performClick()
         waitForIdle()
@@ -542,7 +547,7 @@ class ForumSidebarSwitchTest {
 
     @Test
     @Config(qualifiers = "w411dp-h891dp-xhdpi")
-    fun modalDrawer_forumOnlyDestination_autoClosesOnSwitchOrSecondaryPage_andDisabledElsewhere() = withAnimatorDurationScale(0f) {
+    fun modalDrawer_narrowAllRoots_autoClosesOnSwitchOrSecondaryPage_andDisabledOnSecondary() = withAnimatorDurationScale(0f) {
         var selected by mutableStateOf(ShellDestination.Forum)
         var hideBottomNav by mutableStateOf(false)
         val callbacksByDest = LinkedHashMap<ShellDestination, (() -> Unit)?>()
@@ -568,12 +573,15 @@ class ForumSidebarSwitchTest {
         waitForIdle()
         onNodeWithTag(HiShellTestTags.SidebarModalDrawer).assertIsDisplayed()
 
-        // 切往 Messages / Search / Mine：浮层立即自动关闭且非 Forum 目的地回调为 null
+        // U31：窄屏单栏侧边栏模式下，切往 Messages / Search / Mine 时浮层自动关闭，且四个根目的地均暴露浮层回调
         listOf(ShellDestination.Messages, ShellDestination.Search, ShellDestination.Mine).forEach { target ->
             selected = target
             waitForIdle()
             onNodeWithTag(HiShellTestTags.SidebarModalDrawer).assertDoesNotExist()
-            assertNull("非 Forum 目的地 $target 不得暴露窄屏浮层打开回调", callbacksByDest[target])
+            val targetOpen = requireNotNull(callbacksByDest[target])
+            runOnIdle { targetOpen() }
+            waitForIdle()
+            onNodeWithTag(HiShellTestTags.SidebarModalDrawer).assertIsDisplayed()
         }
 
         // 回到 Forum 并打开浮层 → 进入单栏二级页（hideBottomNavigation = true）→ 浮层自动关闭且回调变 null
@@ -639,8 +647,8 @@ class ForumSidebarSwitchTest {
         }
         waitForIdle()
 
-        // 在窄屏 411dp 下切到 Forum(6) 并向下滚动，再轻微上滑露出顶栏菜单按钮（保持中段滚动位置）
-        onNodeWithContentDescription("展开侧栏").performClick()
+        // 在窄屏 411dp 下切到 Forum(6) 并向下滚动（U31 顶栏不收起，菜单按钮始终可见）
+        onNodeWithContentDescription("展开侧栏，7 条未读").performClick()
         waitForIdle()
         onNodeWithTag(HiShellTestTags.sidebarEntry(ShellSidebarEntry.Forum(6))).performClick()
         waitForIdle()
@@ -652,7 +660,7 @@ class ForumSidebarSwitchTest {
         assertTrue("展开前应已滚动离顶，实际=$scrollBeforeExpand", scrollBeforeExpand > 0f)
 
         // 打开 240dp 浮层（此时底层被 underlyingInteractionGuard 锁定）
-        onNodeWithContentDescription("展开侧栏").performClick()
+        onNodeWithContentDescription("展开侧栏，7 条未读").performClick()
         waitForIdle()
         onNodeWithTag(HiShellTestTags.SidebarModalDrawer).assertIsDisplayed()
         assertTrue("打开浮层时底层列表应在无障碍树中隐藏", onAllNodesWithContentDescription("发新帖").fetchSemanticsNodes().isEmpty())
@@ -680,7 +688,7 @@ class ForumSidebarSwitchTest {
         waitForIdle()
         onNodeWithTag(HiShellTestTags.SidebarModalDrawer).assertDoesNotExist()
         assertEquals(ForumListSource.Forum(6), harness.hostViewModel.state.value.activeForumSource)
-        onNodeWithContentDescription("展开侧栏").assertIsDisplayed().performClick()
+        onNodeWithContentDescription("展开侧栏，7 条未读").assertIsDisplayed().performClick()
         waitForIdle()
         onNodeWithTag(HiShellTestTags.SidebarModalDrawer).assertIsDisplayed()
     }
@@ -833,8 +841,9 @@ class ForumSidebarSwitchTest {
 
         val titleRowHeightPx = with(density) { FORUM_TOP_BAR_TITLE_ROW_HEIGHT.toPx() }
         val expandedFirstRowTop = onNodeWithText("测试帖子标题 1001").fetchSemanticsNode().boundsInRoot.top
+        val initialMenuTop = onNodeWithContentDescription("展开侧栏，7 条未读").assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
 
-        // 1. 在版块 A 下滑滚至中段并完全收起顶栏
+        // 1. 在版块 A 下滑滚至中段：U31 侧边栏模式顶栏不收起，菜单按钮始终可见且位移不变
         repeat(3) {
             onNode(verticalScrollMatcher()).performTouchInput {
                 down(Offset(width * 0.5f, height * 0.80f))
@@ -848,50 +857,33 @@ class ForumSidebarSwitchTest {
         }
         val scrollOnA = readVerticalScrollValue()
         assertTrue("版块 A 应已滚离顶部，实际=$scrollOnA", scrollOnA > 200f)
-        // 收起态下顶栏按钮已隐藏
-        onNodeWithContentDescription("展开侧栏").assertDoesNotExist()
+        val afterScrollMenuTop = onNodeWithContentDescription("展开侧栏，7 条未读").assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
+        assertEquals("侧边栏模式向下滚动后顶栏菜单按钮不得上移收起", initialMenuTop, afterScrollMenuTop, 0.5f)
 
-        // 2. 在收起态切至未访问版块 B（验证切版块不自动 expand 且 B 首帧贴顶无 48dp 空条）
-        runOnIdle { harness.hostViewModel.selectSidebarEntry(ShellSidebarEntry.Forum(6)) }
+        // 2. 经侧栏浮层切至未访问版块 B：顶栏保持固定且 B 首行位于顶栏正下方
+        onNodeWithContentDescription("展开侧栏，7 条未读").performClick()
+        waitForIdle()
+        onNodeWithTag(HiShellTestTags.sidebarEntry(ShellSidebarEntry.Forum(6))).performClick()
         waitForIdle()
         assertEquals(ForumListSource.Forum(6), harness.hostViewModel.state.value.activeForumSource)
-        onNodeWithContentDescription("展开侧栏").assertDoesNotExist()
-        val firstRowOnBCollapsedTop = onNodeWithText("测试帖子标题 6001").assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
-        assertEquals(
-            "收起态切入顶部版块 B 时顶栏应保持收起且首行紧贴可见顶边（无 48dp 空条）",
-            expandedFirstRowTop - titleRowHeightPx,
-            firstRowOnBCollapsedTop,
-            3f,
-        )
+        onNodeWithContentDescription("展开侧栏，7 条未读").assertIsDisplayed()
+        val firstRowOnBTop = onNodeWithText("测试帖子标题 6001").assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
+        assertEquals("切入未访问版块 B 时首行应紧贴固定顶栏下方", expandedFirstRowTop, firstRowOnBTop, 3f)
 
-        // 3. 在 B 上轻微上滑（手指下拖）立即重新展开顶栏，菜单按钮恢复可见
-        onNode(verticalScrollMatcher()).performTouchInput {
-            down(center)
-            moveBy(Offset(0f, touchSlop))
-            moveBy(Offset(0f, titleRowHeightPx + 40f))
-            advanceEventTime(200L)
-            moveBy(Offset.Zero)
-            up()
-        }
-        waitForIdle()
-        onNodeWithContentDescription("展开侧栏").assertIsDisplayed()
-        val firstRowOnBExpandedTop = onNodeWithText("测试帖子标题 6001").fetchSemanticsNode().boundsInRoot.top
-        assertEquals("轻微上滑展开顶栏后 B 首行应回到展开位", expandedFirstRowTop, firstRowOnBExpandedTop, 3f)
-
-        // 4. 在 B 下滚并展开菜单切回 A：A 必须恢复原滚动位且展开态保持不跳变
-        onNodeWithContentDescription("展开侧栏").performClick()
+        // 3. 切回 A：A 必须恢复原滚动位且顶栏菜单按钮保持可见
+        onNodeWithContentDescription("展开侧栏，7 条未读").performClick()
         waitForIdle()
         onNodeWithTag(HiShellTestTags.sidebarEntry(ShellSidebarEntry.Forum(2))).performClick()
         waitForIdle()
         assertEquals(ForumListSource.Forum(2), harness.hostViewModel.state.value.activeForumSource)
         assertEquals("切回版块 A 必须保留其滚动位置", scrollOnA, readVerticalScrollValue(), 3f)
-        onNodeWithContentDescription("展开侧栏").assertIsDisplayed()
+        onNodeWithContentDescription("展开侧栏，7 条未读").assertIsDisplayed()
     }
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Config(qualifiers = "w411dp-h891dp-xhdpi")
-    fun sidebarMode_fullyCollapsed_dividerRemainsVisibleAboveZero_andHiddenUpperRowBlocksFocusAndA11y() = withAnimatorDurationScale(0f) {
+    fun sidebarMode_fixedTopBar_dividerRemainsVisibleOnScroll_andUpperRowRemainsAccessible() = withAnimatorDurationScale(0f) {
         val harness = MultiPaneTestHarness(initialSettings = AppSettings(forumSwitchStyle = ForumSwitchStyle.SIDEBAR))
         var touchSlop = 0f
         var hostView: View? = null
@@ -905,7 +897,7 @@ class ForumSidebarSwitchTest {
         }
         waitForIdle()
 
-        // 注入 24dp 状态栏 inset（与真机一致，验证收起后底线位于状态栏底边而非被内层 clipToBounds 裁到 < 0）
+        // 注入 24dp 状态栏 inset（与真机一致）
         val statusPx = with(density) { 24.dp.roundToPx() }
         val insets = WindowInsetsCompat.Builder()
             .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, statusPx, 0, 0))
@@ -913,11 +905,10 @@ class ForumSidebarSwitchTest {
         runOnUiThread { ViewCompat.dispatchApplyWindowInsets(requireNotNull(hostView), insets) }
         waitForIdle()
 
-        // 展开态：顶栏按钮可见
-        onNodeWithContentDescription("展开侧栏").assertIsDisplayed()
+        val initialMenuBounds = onNodeWithContentDescription("展开侧栏，7 条未读").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         onNodeWithContentDescription("发新帖").assertIsDisplayed()
 
-        // 下滚使顶栏完全收起（collapseFraction == 1f）
+        // 下滚列表：U31 侧边栏模式顶栏不收起，0.5dp 滚动态底线照常出现在顶栏底边
         val titleRowHeightPx = with(density) { FORUM_TOP_BAR_TITLE_ROW_HEIGHT.toPx() }
         onNode(verticalScrollMatcher()).performTouchInput {
             down(center)
@@ -929,10 +920,14 @@ class ForumSidebarSwitchTest {
         }
         waitForIdle()
 
-        // 1. 滚动态 0.5dp 底线在状态栏底边 y = statusPx - 1 像素级可见（未被内层 clipToBounds 裁切消失）
+        val afterMenuBounds = onNodeWithContentDescription("展开侧栏，7 条未读").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertEquals("侧边栏模式滚动后顶栏不得收起位移", initialMenuBounds.top, afterMenuBounds.top, 0.5f)
+        onNodeWithContentDescription("发新帖").assertIsDisplayed()
+        onNodeWithContentDescription("更多").assertIsDisplayed()
+
         val bmp = onNodeWithTag("sidebar_collapse_root").captureToImage().asAndroidBitmap()
-        val yDivider = (statusPx - 1).coerceAtLeast(0)
-        val yAbove = (statusPx - 4).coerceAtLeast(0)
+        val yDivider = (afterMenuBounds.bottom.toInt() - 1).coerceIn(0, bmp.height - 1)
+        val yAbove = (yDivider - 4).coerceAtLeast(0)
         val xProbe = bmp.width / 2
         val pDiv = bmp.getPixel(xProbe, yDivider)
         val pAbove = bmp.getPixel(xProbe, yAbove)
@@ -942,46 +937,9 @@ class ForumSidebarSwitchTest {
             abs(android.graphics.Color.blue(pDiv) - android.graphics.Color.blue(pAbove)),
         )
         assertTrue(
-            "SIDEBAR 模式顶栏完全收起后，0.5dp 滚动态底线必须在状态栏底边可见（y=$yDivider, maxDelta=$maxDelta 应 >= 8）",
+            "SIDEBAR 模式滚动后，0.5dp 滚动态底线必须在顶栏底边可见（y=$yDivider, maxDelta=$maxDelta 应 >= 8）",
             maxDelta >= 8,
         )
-
-        // 2. 隐藏的上行按钮已从无障碍树隐藏（merged tree 找不到任何上行按钮，且存在 HideFromAccessibility 语义节点）
-        onNodeWithContentDescription("展开侧栏").assertDoesNotExist()
-        onNodeWithContentDescription("发新帖").assertDoesNotExist()
-        onNodeWithContentDescription("更多").assertDoesNotExist()
-        val hiddenNodes = onAllNodes(
-            SemanticsMatcher("HideFromAccessibility") { SemanticsProperties.HideFromAccessibility in it.config },
-            useUnmergedTree = true,
-        ).fetchSemanticsNodes()
-        assertTrue("完全收起态上行应带有 HideFromAccessibility 语义", hiddenNodes.isNotEmpty())
-
-        // 3. 键盘焦点遍历：连续按 Tab，绝不得聚焦到任何隐藏的顶栏按钮（unmerged 树中上行按钮均不得 isFocused）
-        repeat(15) {
-            onRoot().performKeyInput { pressKey(Key.Tab) }
-            waitForIdle()
-            listOf("展开侧栏", "发新帖", "更多").forEach { cd ->
-                onAllNodesWithContentDescription(cd, useUnmergedTree = true).fetchSemanticsNodes().forEach { node ->
-                    assertFalse(
-                        "完全收起后隐藏的顶栏按钮「$cd」绝不得获得键盘焦点",
-                        node.config.contains(SemanticsProperties.Focused) && node.config[SemanticsProperties.Focused],
-                    )
-                }
-            }
-        }
-
-        // 4. 稍微上滑重新展开后，菜单按钮与发新帖按钮立即恢复可见
-        onNode(verticalScrollMatcher()).performTouchInput {
-            down(center)
-            moveBy(Offset(0f, touchSlop))
-            moveBy(Offset(0f, titleRowHeightPx + 40f))
-            advanceEventTime(200L)
-            moveBy(Offset.Zero)
-            up()
-        }
-        waitForIdle()
-        onNodeWithContentDescription("展开侧栏").assertIsDisplayed()
-        onNodeWithContentDescription("发新帖").assertIsDisplayed()
     }
 
     @Test
@@ -1069,7 +1027,7 @@ class ForumSidebarSwitchTest {
                 waitForIdle()
 
                 onNode(tabMatcher("今日新帖")).assertDoesNotExist()
-                onNodeWithContentDescription("展开侧栏").assertIsDisplayed()
+                onNodeWithContentDescription("展开侧栏，7 条未读").assertIsDisplayed()
 
                 val bmp = onRoot().captureToImage().asAndroidBitmap()
                 val d = density.density

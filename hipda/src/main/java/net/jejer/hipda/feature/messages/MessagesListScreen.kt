@@ -158,6 +158,7 @@ fun MessagesListScreen(
     Column(modifier = modifier.fillMaxSize().background(cs.surface)) {
         MessagesSolidTopBarFrame(
             title = topTitle, showBack = showBack, onBack = onBack, isScrolled = isScrolled,
+            sidebarMenu = if (!isSidebar) LocalRootSidebarMenuSpec.current else null,
             actions = {
                 if (activeEntry == ShellSidebarEntry.Notify) {
                     if (showMarkAllRead) {
@@ -225,19 +226,23 @@ fun MessagesListScreen(
 internal fun MessagesSolidTopBarFrame(
     title: String, showBack: Boolean, onBack: (() -> Unit)?, isScrolled: Boolean,
     onTitleClick: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}, belowRow: @Composable ColumnScope.() -> Unit = {},
+    sidebarMenu: RootSidebarMenuSpec? = null,
 ) {
     val cs = MaterialTheme.colorScheme
+    val hasBack = showBack && onBack != null
     val bgColor by animateColorAsState(if (isScrolled) cs.surfaceContainer else cs.surface, HiMotion.effectsDefault(), label = "MessagesTopBarBg")
     val dividerAlpha by animateFloatAsState(if (isScrolled) 1f else 0f, HiMotion.effectsDefault(), label = "MessagesTopBarDividerAlpha")
     Column(Modifier.fillMaxWidth().background(bgColor)) {
         Spacer(Modifier.windowInsetsTopHeight(WindowInsets.hiTopSafeBar))
         HiCappedFontScale {
-            Row(Modifier.fillMaxWidth().height(TOP_BAR_ROW_HEIGHT).padding(start = if (showBack && onBack != null) 4.dp else 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (showBack && onBack != null) {
+            Row(Modifier.fillMaxWidth().height(TOP_BAR_ROW_HEIGHT).padding(start = if (hasBack || sidebarMenu != null) 4.dp else 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (hasBack) {
                     val backInteraction = remember { MutableInteractionSource() }
                     IconButton(onClick = onBack, interactionSource = backInteraction, modifier = Modifier.defaultMinSize(48.dp, 48.dp).hiPressScale(backInteraction)) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.common_action_back), tint = cs.onSurface)
                     }
+                } else if (sidebarMenu != null) {
+                    RootSidebarMenuButton(onClick = sidebarMenu.onOpenSidebar, unreadCount = sidebarMenu.unreadCount)
                 }
                 Text(
                     text = title, style = MaterialTheme.typography.titleLarge, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,

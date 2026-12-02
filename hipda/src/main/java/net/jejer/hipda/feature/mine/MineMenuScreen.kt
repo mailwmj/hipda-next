@@ -19,6 +19,8 @@ import androidx.compose.ui.unit.dp
 import net.jejer.hipda.R
 import net.jejer.hipda.data.account.SavedAccount
 import net.jejer.hipda.feature.common.AccountAvatarImage
+import net.jejer.hipda.feature.common.LocalRootSidebarMenuSpec
+import net.jejer.hipda.feature.common.RootSidebarMenuButton
 import net.jejer.hipda.ui.designsystem.HiShapeTokens
 import net.jejer.hipda.ui.designsystem.feedback.*
 import net.jejer.hipda.ui.designsystem.topbar.rememberHiScrollToTopAction
@@ -43,9 +45,17 @@ fun MineMenuScreen(
     val scrollState = rememberScrollState(); val isScrolled by remember(scrollState) { derivedStateOf { scrollState.value > 0 } }
     val scrollToTop = rememberHiScrollToTopAction(scrollState)
     val dir = LocalLayoutDirection.current; val displayName = account?.username?.trim()?.takeIf(String::isNotEmpty)
+    val sidebarMenu = LocalRootSidebarMenuSpec.current
 
     Column(modifier.fillMaxSize().background(cs.surface).semantics { paneTitle = title; isTraversalGroup = true }) {
-        MineSolidTopBar(title, isScrolled, onScrollToTop = scrollToTop)
+        MineSolidTopBar(
+            title = title,
+            isScrolled = isScrolled,
+            onScrollToTop = scrollToTop,
+            leadingAction = sidebarMenu?.let { menu ->
+                { RootSidebarMenuButton(onClick = menu.onOpenSidebar, unreadCount = menu.unreadCount) }
+            },
+        )
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(scrollState).padding(contentPadding.calculateStartPadding(dir) + 16.dp, 16.dp, contentPadding.calculateEndPadding(dir) + 16.dp, contentPadding.calculateBottomPadding() + 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),

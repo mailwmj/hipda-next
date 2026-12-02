@@ -112,8 +112,14 @@ internal fun SearchScreenContent(
             Column(Modifier.fillMaxWidth().background(topBarColor).hiTopBarTapToScrollTop(scrollToTop, enabled = isScrolled), horizontalAlignment = Alignment.CenterHorizontally) {
                 Spacer(Modifier.windowInsetsTopHeight(WindowInsets.hiTopSafeBar))
                 Column(bodyWidthModifier) {
-                    Row(Modifier.fillMaxWidth().padding(start = if (showBack && onBack != null) 4.dp else 16.dp, end = 16.dp, top = 8.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        if (showBack && onBack != null) MineIconButton(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.common_action_back), onBack, cs.onSurface, 24.dp)
+                    val hasBack = showBack && onBack != null
+                    val sidebarMenu = LocalRootSidebarMenuSpec.current
+                    Row(Modifier.fillMaxWidth().padding(start = if (hasBack || sidebarMenu != null) 4.dp else 16.dp, end = 16.dp, top = 8.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (hasBack) {
+                            MineIconButton(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.common_action_back), onBack, cs.onSurface, 24.dp)
+                        } else if (sidebarMenu != null) {
+                            RootSidebarMenuButton(onClick = sidebarMenu.onOpenSidebar, unreadCount = sidebarMenu.unreadCount)
+                        }
                         SearchCompactInput(
                             query = uiState.query,
                             onQueryChange = { vm?.onQueryChange(it) },
