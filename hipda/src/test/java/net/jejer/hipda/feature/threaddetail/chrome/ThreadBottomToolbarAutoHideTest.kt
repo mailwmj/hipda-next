@@ -991,12 +991,12 @@ class ThreadBottomToolbarAutoHideTest {
             val initialRequests = requestedTargets.count { it.contains("viewthread.php") }
             assertEquals("首屏应仅发起 1 次 viewthread 请求", 1, initialRequests)
 
-            // 一次手势持续向下滚到第 1 页末尾（同时触发工具条隐藏与第 2 页预取）
-            val stepPx = with(density) { 180.dp.toPx() }
+            // 一次手势向下滚 ~1000dp 到第 1 页末尾（同时触发工具条隐藏与第 2 页预取，但不越过第 2 页预取阈值）
+            val stepPx = with(density) { 200.dp.toPx() }
             onRoot().performTouchInput {
                 down(Offset(center.x, bottom * 0.8f))
                 moveBy(Offset(0f, -touchSlop))
-                repeat(12) {
+                repeat(5) {
                     moveBy(Offset(0f, -stepPx))
                 }
                 advanceEventTime(200L)
@@ -1007,6 +1007,29 @@ class ThreadBottomToolbarAutoHideTest {
                 vm.uiState.value.lastLoadedPage >= 2 && !vm.uiState.value.isAppending
             }
             waitForIdle()
+
+            // 再做两轮小幅上滚显栏 + 下滚隐栏，验证纯隐显往返绝不触发第 3 页请求
+            val togglePx = with(density) { 120.dp.toPx() }
+            repeat(2) {
+                onRoot().performTouchInput {
+                    down(center)
+                    moveBy(Offset(0f, touchSlop))
+                    moveBy(Offset(0f, togglePx))
+                    advanceEventTime(150L)
+                    moveBy(Offset.Zero)
+                    up()
+                }
+                waitForIdle()
+                onRoot().performTouchInput {
+                    down(center)
+                    moveBy(Offset(0f, -touchSlop))
+                    moveBy(Offset(0f, -togglePx))
+                    advanceEventTime(150L)
+                    moveBy(Offset.Zero)
+                    up()
+                }
+                waitForIdle()
+            }
 
             val viewThreadRequests = requestedTargets.filter { it.contains("viewthread.php") }
             val nextPageRequests = viewThreadRequests.drop(1)
