@@ -74,11 +74,13 @@ fun calculateSnackbarRegion(
     bottomPillClearanceDp: Dp,
     navBarsBottomDp: Dp,
     detailBottomClearanceDp: Dp = 0.dp,
+    allowCompactDetailGap: Boolean = false,
 ): SnackbarRegionBounds {
     val windowWidth = paneLayout.windowWidthDp.dp
     val defaultBottom = navBarsBottomDp + SNACKBAR_BASE_BOTTOM_CLEARANCE
     val pillBottom = (bottomPillClearanceDp + SNACKBAR_BOTTOM_GAP_ABOVE_CHROME).coerceAtLeast(defaultBottom)
-    val detailBottom = (detailBottomClearanceDp + SNACKBAR_BOTTOM_GAP_ABOVE_CHROME).coerceAtLeast(defaultBottom)
+    val detailMinBottom = if (allowCompactDetailGap) navBarsBottomDp + SNACKBAR_BOTTOM_GAP_ABOVE_CHROME else defaultBottom
+    val detailBottom = (detailBottomClearanceDp + SNACKBAR_BOTTOM_GAP_ABOVE_CHROME).coerceAtLeast(detailMinBottom)
     val activeDetailBottom = if (target == PaneSnackbarTarget.DetailPane) detailBottom else defaultBottom
     if (isFullScreen) return SnackbarRegionBounds(0.dp, windowWidth, activeDetailBottom)
     return when (paneLayout.layoutMode) {
@@ -106,7 +108,8 @@ fun calculateSnackbarRegion(
         ShellPaneLayoutMode.HingeFallbackSinglePane,
         -> {
             val baseBottom = if (bottomPillVisible) pillBottom else defaultBottom
-            SnackbarRegionBounds(0.dp, windowWidth, if (target == PaneSnackbarTarget.DetailPane) maxOf(baseBottom, detailBottom) else baseBottom)
+            val resolvedBottom = if (target == PaneSnackbarTarget.DetailPane) (if (bottomPillVisible) maxOf(baseBottom, detailBottom) else detailBottom) else baseBottom
+            SnackbarRegionBounds(0.dp, windowWidth, resolvedBottom)
         }
     }
 }
@@ -123,13 +126,14 @@ fun MultiPaneSnackbarHost(
     navBarsBottomDp: Dp,
     modifier: Modifier = Modifier,
     detailBottomClearanceDp: Dp = 0.dp,
+    allowCompactDetailGap: Boolean = false,
 ) {
     val currentVisuals = hostState.currentSnackbarData?.visuals as? PaneSnackbarVisuals
     var cachedTarget by remember { mutableStateOf(PaneSnackbarTarget.ContentArea) }
     if (currentVisuals != null) cachedTarget = currentVisuals.target
     val target = currentVisuals?.target ?: cachedTarget
 
-    val region = calculateSnackbarRegion(paneLayout, effectiveMiddleWidthDp, isFullScreen, target, bottomPillVisible, bottomPillClearanceDp, navBarsBottomDp, detailBottomClearanceDp)
+    val region = calculateSnackbarRegion(paneLayout, effectiveMiddleWidthDp, isFullScreen, target, bottomPillVisible, bottomPillClearanceDp, navBarsBottomDp, detailBottomClearanceDp, allowCompactDetailGap)
     val horizontalSafeInsets = if (paneLayout.layoutMode == ShellPaneLayoutMode.HingeTwoPane) {
         Modifier
     } else {

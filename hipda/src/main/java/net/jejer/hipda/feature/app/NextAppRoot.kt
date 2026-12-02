@@ -112,6 +112,7 @@ import net.jejer.hipda.ui.shell.HiAdaptiveShell
 import net.jejer.hipda.ui.shell.HiSidebarAccount
 import net.jejer.hipda.ui.shell.HiSidebarState
 import net.jejer.hipda.ui.shell.ShellDestination
+import net.jejer.hipda.ui.shell.ShellPaneLayout
 import net.jejer.hipda.ui.shell.ShellPaneLayoutMode
 import net.jejer.hipda.ui.shell.ShellSidebarEntry
 import net.jejer.hipda.ui.shell.currentShellPaneLayout
@@ -349,6 +350,10 @@ fun NextAppRoot(
     val onDetailInlineOverlayChanged: (String, Boolean) -> Unit = remember {
         { tid, hasOverlay -> if (hasOverlay) detailInlineOverlayTids[tid] = true else detailInlineOverlayTids.remove(tid) }
     }
+    val detailToolbarClearanceProviders = remember { mutableStateMapOf<String, () -> Dp>() }
+    val onDetailToolbarClearanceProviderChanged: (String, (() -> Dp)?) -> Unit = remember {
+        { tid, provider -> if (provider != null) detailToolbarClearanceProviders[tid] = provider else detailToolbarClearanceProviders.remove(tid) }
+    }
     val openManageForums: () -> Unit = {
         hostViewModel.openSettingsGroup(
             group = SettingsGroup.ForumAndPost,
@@ -508,6 +513,7 @@ fun NextAppRoot(
                                 quickReplyMaxWidthDp = currentQuickReplyMaxWidthDp.value,
                                 quickReplyAlignment = currentQuickReplyAlignment.value,
                                 onInlineOverlayStateChanged = onDetailInlineOverlayChanged,
+                                onToolbarClearanceProviderChanged = onDetailToolbarClearanceProviderChanged,
                             )
                         },
                         secondaryListContent = { entry, showBack, onBack, padding, listState ->
@@ -647,7 +653,11 @@ fun NextAppRoot(
                         navBarsBottomDp + ThreadBottomToolbarHeight + ThreadBottomToolbarBottomGap
                     else -> 0.dp
                 }
-                MultiPaneSnackbarHost(
+                val activeThreadClearanceTid = appState.selectedThread?.tid?.takeIf {
+                    appState.detailDrilldownStack.isEmpty() && !isImageViewerOpen &&
+                        !(editorHost.isVisible && (editorHost.isInRightPane || editorHost.isFullScreen))
+                }
+                DetailToolbarAwareSnackbarHost(
                     hostState = snackbarHostState,
                     paneLayout = currentPaneLayout,
                     effectiveMiddleWidthDp = latestMiddleWidthDp,
@@ -655,7 +665,8 @@ fun NextAppRoot(
                     bottomPillVisible = bottomPillVisible,
                     bottomPillClearanceDp = latestBottomPaddingDp,
                     navBarsBottomDp = navBarsBottomDp,
-                    detailBottomClearanceDp = detailToolbarClearanceDp,
+                    staticDetailClearanceDp = detailToolbarClearanceDp,
+                    dynamicClearanceProvider = activeThreadClearanceTid?.let { tid -> { detailToolbarClearanceProviders[tid]?.invoke() } },
                 )
             }
         }
@@ -701,6 +712,26 @@ private fun UnbuiltEntryPlaceholder(
             }
         }
     }
+}
+
+@Composable
+private fun DetailToolbarAwareSnackbarHost(
+    hostState: SnackbarHostState,
+    paneLayout: ShellPaneLayout,
+    effectiveMiddleWidthDp: Dp,
+    isFullScreen: Boolean,
+    bottomPillVisible: Boolean,
+    bottomPillClearanceDp: Dp,
+    navBarsBottomDp: Dp,
+    staticDetailClearanceDp: Dp,
+    dynamicClearanceProvider: (() -> Dp?)?,
+) {
+    val dynamicAboveSafeArea = dynamicClearanceProvider?.invoke()
+    MultiPaneSnackbarHost(
+        hostState, paneLayout, effectiveMiddleWidthDp, isFullScreen, bottomPillVisible, bottomPillClearanceDp, navBarsBottomDp,
+        detailBottomClearanceDp = if (dynamicAboveSafeArea != null) navBarsBottomDp + dynamicAboveSafeArea else staticDetailClearanceDp,
+        allowCompactDetailGap = dynamicAboveSafeArea != null,
+    )
 }
 
 internal fun resolveSidebarAccount(account: SavedAccount?, forumServer: String): HiSidebarAccount {
