@@ -82,6 +82,7 @@ class QuickReplyViewModel internal constructor(
     private var isSessionActive: Boolean = false
     private var sessionToken: Long = 0L
     private var lastSubmittedText: String? = null
+    private var openedTarget: QuickReplyTarget? = null
 
     init {
         viewModelScope.launch {
@@ -110,8 +111,10 @@ class QuickReplyViewModel internal constructor(
             targetAuthor = target.targetAuthor?.trim()?.takeIf { it.isNotEmpty() },
             threadAuthor = target.threadAuthor?.trim()?.takeIf { it.isNotEmpty() },
         )
+        if (isSessionActive && normalized == openedTarget) return
         val tidChanged = _uiState.value.target.tid != cleanTid
         if (tidChanged) lastSubmittedText = null
+        openedTarget = normalized
         val myToken = ++sessionToken
         isSessionActive = true
         openJob?.cancel()
@@ -129,6 +132,7 @@ class QuickReplyViewModel internal constructor(
         }
         val draftKey = safeReplyDraftKey(cleanTid) ?: return
         openJob = viewModelScope.launch {
+            draftMutationJob?.join()
             val draft = runCatching { postRepository.observeDraft(draftKey).first() }
                 .onFailure { if (it is CancellationException) throw it }
                 .getOrNull()
@@ -137,13 +141,14 @@ class QuickReplyViewModel internal constructor(
                 _uiState.update { cur ->
                     if (cur.target.tid != cleanTid) return@update cur
                     val applyText = cur.text.isEmpty()
-                    val restoredTarget = if (cur.target.mode == QuickReplyMode.ReplyThread && !draft.quotePid.isNullOrBlank()) {
+                    val restoredTarget = if (applyText && cur.target.mode == QuickReplyMode.ReplyThread && !draft.quotePid.isNullOrBlank()) {
                         val floorInfo = resolveFloorInfo?.invoke(draft.quotePid)
                         cur.target.copy(
                             mode = QuickReplyMode.QuotePost,
                             targetPid = draft.quotePid,
                             targetFloor = floorInfo?.first ?: cur.target.targetFloor,
                             targetAuthor = floorInfo?.second ?: cur.target.targetAuthor,
+                            quoteRestoredFromDraft = true,
                         )
                     } else cur.target
                     cur.copy(
@@ -167,16 +172,17 @@ class QuickReplyViewModel internal constructor(
         }
     }
 
-    /** 点击「已恢复上次草稿」横条右侧 `清空`：清空正文并显式删除旧草稿（闭合 `R-D6 S2`）。 */
+    /** 点击「已恢复上次草稿」横条右侧 `清空`：清空正文、还原打开时的原始目标并显式删除旧草稿（闭合 `R-D6 S2`）。 */
     fun clearRestoredDraft() {
+        openJob?.cancel()
         val draftKey = safeReplyDraftKey(_uiState.value.target.tid)
-        resetInputState(hadPersistedDraft = false)
+        resetInputState(hadPersistedDraft = false, restoreOpenedTarget = true)
         if (draftKey != null) enqueueDraftMutation { postRepository.deleteDraft(draftKey) }
     }
 
     /** 点击 `已保存草稿` Snackbar 的 `放弃` 按钮：显式删除草稿并清空内存中尚未发出的内容。 */
     fun discardSavedDraft(draftKey: DraftKey) {
-        if (safeReplyDraftKey(_uiState.value.target.tid) == draftKey) resetInputState(hadPersistedDraft = false)
+        if (safeReplyDraftKey(_uiState.value.target.tid) == draftKey) resetInputState(hadPersistedDraft = false, restoreOpenedTarget = true)
         enqueueDraftMutation { postRepository.deleteDraft(draftKey) }
     }
 
@@ -226,6 +232,7 @@ class QuickReplyViewModel internal constructor(
             quoteFloor = target.targetFloor?.takeIf { hasFloorCtx }, openImagePickerImmediately = openImagePickerImmediately,
             replyPid = target.targetPid?.takeIf { isReplyPost }, threadAuthor = target.threadAuthor,
             hadPersistedDraft = snap.hadPersistedDraft, showDraftRestoredBanner = snap.showDraftRestoredBanner && text.isNotBlank(),
+            quoteRestoredFromDraft = isQuote && target.quoteRestoredFromDraft,
         )
     }
 
@@ -286,9 +293,14 @@ class QuickReplyViewModel internal constructor(
         super.onCleared()
     }
 
-    private fun resetInputState(hadPersistedDraft: Boolean) {
+    private fun resetInputState(hadPersistedDraft: Boolean, restoreOpenedTarget: Boolean = false) {
+        val restoredTarget = if (restoreOpenedTarget) openedTarget else null
         _uiState.update {
-            it.copy(text = "", textSyncVersion = it.textSyncVersion + 1L, hadPersistedDraft = hadPersistedDraft, showDraftRestoredBanner = false, inlineError = null)
+            it.copy(
+                target = restoredTarget ?: it.target,
+                text = "", textSyncVersion = it.textSyncVersion + 1L,
+                hadPersistedDraft = hadPersistedDraft, showDraftRestoredBanner = false, inlineError = null,
+            )
         }
     }
 

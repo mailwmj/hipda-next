@@ -122,7 +122,7 @@ val FullEditorSavedStateSaver: Saver<FullEditorSavedState, Any> = listSaver(
             is FullEditorMode.NewThread -> listOf("new", "", m.initialFid ?: -1, "", "", -1, "")
             is FullEditorMode.ReplyThread -> listOf("reply", m.tid, m.fid, "", "", -1, m.threadAuthor.orEmpty())
             is FullEditorMode.ReplyPost -> listOf("reply_post", m.tid, m.fid, m.targetPid, m.targetAuthor.orEmpty(), m.targetFloor ?: -1, m.threadAuthor.orEmpty())
-            is FullEditorMode.QuotePost -> listOf("quote", m.tid, m.fid, m.targetPid, m.targetAuthor.orEmpty(), m.targetFloor ?: -1, m.threadAuthor.orEmpty())
+            is FullEditorMode.QuotePost -> listOf(if (m.quoteRestoredFromDraft) "quote_draft" else "quote", m.tid, m.fid, m.targetPid, m.targetAuthor.orEmpty(), m.targetFloor ?: -1, m.threadAuthor.orEmpty())
             is FullEditorMode.EditPost -> listOf("edit", m.tid, m.fid, m.pid, m.author.orEmpty(), m.floorNumber ?: -1, "${m.page}:${if (m.isFirstFloor) 1 else 0}")
         } + listOf(
             s.selectedFid ?: -1, s.selectedTypeId, s.subject, s.serializedBody, s.selectionStart, s.selectionEnd,
@@ -138,6 +138,7 @@ val FullEditorSavedStateSaver: Saver<FullEditorSavedState, Any> = listSaver(
                 "reply" -> FullEditorMode.ReplyThread(tid, fid, op)
                 "reply_post" -> FullEditorMode.ReplyPost(tid, fid, pid, author, floor, op)
                 "quote" -> FullEditorMode.QuotePost(tid, fid, pid, author, floor, op)
+                "quote_draft" -> FullEditorMode.QuotePost(tid, fid, pid, author, floor, op, quoteRestoredFromDraft = true)
                 "edit" -> {
                     val parts = op.orEmpty().split(':')
                     FullEditorMode.EditPost(fid.coerceAtLeast(0), tid, pid, parts.getOrNull(0)?.toIntOrNull()?.coerceAtLeast(1) ?: 1, parts.getOrNull(1) == "1", floor, author)

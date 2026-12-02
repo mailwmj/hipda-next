@@ -27,6 +27,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -70,6 +71,7 @@ import net.jejer.hipda.ui.designsystem.glass.ProvideGlassEnvironment
 import net.jejer.hipda.ui.designsystem.glass.rememberHiGlassState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -199,7 +201,7 @@ class QuickReplySheetTest {
         // 3. 重新打开并点「插入图片」校验 openImagePickerImmediately = true
         composeRule.onNodeWithText("回复").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithContentDescription("回复 linus_hi").performTextInput("准备插图")
+        composeRule.onNodeWithContentDescription("输入回复内容").performTextInput("准备插图")
         composeRule.waitForIdle()
         composeRule.onNodeWithContentDescription("插入图片").performClick()
         composeRule.waitForIdle()
@@ -241,7 +243,7 @@ class QuickReplySheetTest {
         // 打开面板并输入多行长文本撑高面板，逐帧推进 IME 高度 0 -> 140 -> 280 -> 440dp
         composeRule.onNodeWithText("回复").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithContentDescription("回复 linus_hi")
+        composeRule.onNodeWithContentDescription("输入回复内容")
             .performTextInput((1..18).joinToString("\n") { "第 $it 行长文本验证面板动态限高与内部滚动" })
         composeRule.waitForIdle()
 
@@ -332,7 +334,7 @@ class QuickReplySheetTest {
 
         val imeTopPx = with(density) { (411 - 250).dp.toPx() }
         val paneRightPx = with(density) { 891.dp.toPx() }
-        val inputBounds = composeRule.onNodeWithContentDescription("回复 linus_hi").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val inputBounds = composeRule.onNodeWithContentDescription("输入回复内容").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val sendBounds = composeRule.onNodeWithContentDescription("发送").assertIsDisplayed().assertHeightIsAtLeast(48.dp).fetchSemanticsNode().boundsInRoot
         assertTrue("输入框不得裁切溢出键盘上方：bottom=${inputBounds.bottom} imeTop=$imeTopPx", inputBounds.bottom <= imeTopPx + 2f)
         assertTrue("发送按钮不得裁切溢出右缘或键盘上方：bounds=$sendBounds", sendBounds.right <= paneRightPx + 2f && sendBounds.bottom <= imeTopPx + 2f)
@@ -382,7 +384,7 @@ class QuickReplySheetTest {
         // 1. 输入多行长文本，在输入框中向上滑使内部 scrollState > 0，再向下滑：内部先滚回顶部，不关闭面板
         composeRule.onNodeWithText("回复").performClick()
         composeRule.waitForIdle()
-        val input = composeRule.onNodeWithContentDescription("回复 linus_hi")
+        val input = composeRule.onNodeWithContentDescription("输入回复内容")
         input.performTextInput((1..22).joinToString("\n") { "多行滚动测试第 $it 行内容" })
         composeRule.waitForIdle()
 
@@ -500,7 +502,7 @@ class QuickReplySheetTest {
         // 登录恢复后原地进入可输入态，并验证切换深浅主题不丢输入
         authRepo.setSignedIn()
         composeRule.waitForIdle()
-        val input = composeRule.onNodeWithContentDescription("回复 linus_hi")
+        val input = composeRule.onNodeWithContentDescription("输入回复内容")
         input.performTextInput("非末页回复内容")
         composeRule.waitForIdle()
         themeMode = HiThemeMode.DARK
@@ -565,7 +567,7 @@ class QuickReplySheetTest {
 
         composeRule.onNodeWithText("回复").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithContentDescription("回复 linus_hi").performTextInput("过滤模式下直接回复")
+        composeRule.onNodeWithContentDescription("输入回复内容").performTextInput("过滤模式下直接回复")
         composeRule.waitForIdle()
         composeRule.onNodeWithContentDescription("发送").performClick()
         composeRule.waitForIdle()
@@ -588,7 +590,7 @@ class QuickReplySheetTest {
 
         composeRule.onNodeWithText("回复").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithContentDescription("回复 linus_hi").performTextInput("末页尾新楼")
+        composeRule.onNodeWithContentDescription("输入回复内容").performTextInput("末页尾新楼")
         composeRule.waitForIdle()
         composeRule.onNodeWithContentDescription("发送").performClick()
         composeRule.waitForIdle()
@@ -622,7 +624,7 @@ class QuickReplySheetTest {
         composeRule.onNodeWithText("28").assertIsDisplayed()
 
         // 倒计时期间仍可正常继续输入
-        composeRule.onNodeWithContentDescription("回复 linus_hi").performTextInput("冷却期间提前打字")
+        composeRule.onNodeWithContentDescription("输入回复内容").performTextInput("冷却期间提前打字")
         composeRule.waitForIdle()
         assertEquals("冷却期间提前打字", qrVm.uiState.value.text)
     }
@@ -686,7 +688,7 @@ class QuickReplySheetTest {
                 .fetchSemanticsNodes().last()
             val sheetTop = sheetNode.positionInRoot.y
             val sheetBottom = sheetTop + sheetNode.size.height
-            val inputNode = composeRule.onNodeWithContentDescription("回复 linus_hi").assertIsDisplayed().fetchSemanticsNode()
+            val inputNode = composeRule.onNodeWithContentDescription("输入回复内容").assertIsDisplayed().fetchSemanticsNode()
             val sendNode = composeRule.onNodeWithContentDescription("发送").assertIsDisplayed().assertHeightIsAtLeast(48.dp).fetchSemanticsNode()
             assertTrue("Fold8 IME=${imeDp}dp 输入框不得挤成 0px：visible=${inputNode.boundsInRoot.height}", inputNode.boundsInRoot.height >= with(density) { 16.dp.toPx() })
             assertTrue("Fold8 IME=${imeDp}dp 发送不得裁切：sendBottom=${sendNode.positionInRoot.y + sendNode.size.height} vs $sheetBottom", sendNode.positionInRoot.y + sendNode.size.height <= sheetBottom + 1.5f)
@@ -736,7 +738,7 @@ class QuickReplySheetTest {
         // 1. 移植自 V-E5 probe3b：单批 down -> moveBy(120dp, 40ms) -> up 必须收起并保存草稿
         composeRule.onNodeWithText("回复").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithContentDescription("回复 linus_hi").performTextInput("单批快速下拉草稿")
+        composeRule.onNodeWithContentDescription("输入回复内容").performTextInput("单批快速下拉草稿")
         composeRule.waitForIdle()
         composeRule.onNodeWithContentDescription("收起回复面板").performTouchInput {
             down(center)
@@ -953,8 +955,9 @@ class QuickReplySheetTest {
         composeRule.waitForIdle()
         val density = composeRule.density
 
-        // 1. ReplyThread（已登录）：无顶部独立上下文行，「回复 linus_hi」仅作为输入框占位出现一次；展开全屏在底栏左侧紧跟图片/表情
-        assertEquals("ReplyThread 空输入时「回复 linus_hi」只应出现在输入框占位一次", 1, composeRule.onAllNodesWithText("回复 linus_hi").fetchSemanticsNodes().size)
+        // 1. ReplyThread（已登录）：无顶部独立上下文行，占位为「输入回复内容」且不含人名；展开全屏在底栏左侧紧跟图片/表情
+        assertEquals("ReplyThread 不得显示人名占位", 0, composeRule.onAllNodesWithText("linus_hi", substring = true).fetchSemanticsNodes().size)
+        assertEquals("ReplyThread 空输入时「输入回复内容」只应出现在输入框占位一次", 1, composeRule.onAllNodesWithText("输入回复内容").fetchSemanticsNodes().size)
         val handleNode = composeRule.onNodeWithContentDescription("收起回复面板").assertIsDisplayed().fetchSemanticsNode()
         assertEquals("拖动把手高度保持 32dp", 32f, with(density) { handleNode.size.height.toDp().value }, 1f)
         val imgNode = composeRule.onNodeWithContentDescription("插入图片").assertIsDisplayed().fetchSemanticsNode()
@@ -972,10 +975,11 @@ class QuickReplySheetTest {
         val emptyPillH = emptySendNode.sendCapsuleHeightPx()?.let { with(density) { it.toDp().value } }
         assertEquals("发送按钮视觉胶囊高度必须为 32dp", 32f, emptyPillH ?: -1f, 1f)
 
-        // 输入内容后：无顶部上下文行故全树不再出现「回复 linus_hi」，且发送按钮启用、保持 32dp 视觉高 + 48dp 触控区
-        composeRule.onNodeWithContentDescription("回复 linus_hi").performTextInput("非空回复")
+        // 输入内容后：无顶部上下文行故全树不再出现占位文字或人名，且发送按钮启用、保持 32dp 视觉高 + 48dp 触控区
+        composeRule.onNodeWithContentDescription("输入回复内容").performTextInput("非空回复")
         composeRule.waitForIdle()
-        assertEquals("ReplyThread 输入后全树不应残留顶部上下文行文字", 0, composeRule.onAllNodesWithText("回复 linus_hi").fetchSemanticsNodes().size)
+        assertEquals("ReplyThread 输入后全树不应残留占位文字", 0, composeRule.onAllNodesWithText("输入回复内容").fetchSemanticsNodes().size)
+        assertEquals("ReplyThread 输入后全树不应出现人名", 0, composeRule.onAllNodesWithText("linus_hi", substring = true).fetchSemanticsNodes().size)
         val activeSendNode = composeRule.onNodeWithContentDescription("发送", useUnmergedTree = true).assertIsEnabled().fetchSemanticsNode()
         assertTrue(with(density) { activeSendNode.size.height.toDp().value } >= 47.5f)
         assertEquals(32f, activeSendNode.sendCapsuleHeightPx()?.let { with(density) { it.toDp().value } } ?: -1f, 1f)
@@ -1000,13 +1004,158 @@ class QuickReplySheetTest {
         assertEquals("ReplyPost 上下文只应显示在顶行一次，不与输入框重复", 1, composeRule.onAllNodesWithText("回复 bob").fetchSemanticsNodes().size)
         composeRule.onNodeWithText("输入回复内容").assertIsDisplayed()
 
-        // 4. 未登录态：维持现状，展示顶部上下文行与登录引导
+        // 4. 未登录态：维持顶部上下文行与登录引导，ReplyThread 标题为「回复」（不带人名）
         composeRule.runOnIdle {
             authRepo.setSignedOut()
             qrVm.open(QuickReplyTarget("2606093", 2, mode = QuickReplyMode.ReplyThread, threadAuthor = "linus_hi"))
         }
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("回复 linus_hi").assertIsDisplayed()
+        composeRule.onNodeWithText("回复").assertIsDisplayed()
+        assertEquals(0, composeRule.onAllNodesWithText("linus_hi", substring = true).fetchSemanticsNodes().size)
         composeRule.onNodeWithText("登录后即可操作").assertIsDisplayed()
+    }
+
+    /** U32 验收 1、2、5：ReplyThread 不显示人名且占位为「输入回复内容」，ReplyPost 仍显示「回复 某人」，无草稿点底栏「回复」提交 `ReplyThread`。 */
+    @Test
+    fun u32_replyThreadPlaceholderHasNoAuthor_replyPostKeepsContext_andNoDraftBottomReplySubmitsReplyThread() {
+        val postRepo = FakePostRepository()
+        val authRepo = FakeQuickReplyAuthRepository()
+        val qrVm = QuickReplyViewModel(postRepo, authRepo, clockMs = { 10_000L })
+        qrVm.open(QuickReplyTarget("2606190", 2, mode = QuickReplyMode.ReplyThread, targetAuthor = null, threadAuthor = "楼主A"))
+
+        composeRule.setContent {
+            HiTheme(themeMode = HiThemeMode.LIGHT, seed = HiColorPresets.Brand.toSeed()) {
+                ProvideGlassEnvironment(state = GlassEnvironmentState.RefractionAndBlur) {
+                    val gs = rememberHiGlassState()
+                    QuickReplySheet(
+                        viewModel = qrVm,
+                        glassState = gs,
+                        onDismissFinished = {},
+                        onOpenLogin = {},
+                        onExpandToFullEditor = {},
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        // 验收 1：ReplyThread 界面不含「楼主A」，占位为「输入回复内容」，且无上下文行
+        assertEquals("ReplyThread 界面不得出现任何「楼主A」文本", 0, composeRule.onAllNodesWithText("楼主A", substring = true).fetchSemanticsNodes().size)
+        assertEquals("ReplyThread 无障碍描述不得包含「楼主A」", 0, composeRule.onAllNodesWithContentDescription("楼主A", substring = true).fetchSemanticsNodes().size)
+        composeRule.onNodeWithText("输入回复内容").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("输入回复内容").assertIsDisplayed()
+
+        // 未登录态 ReplyThread 同样不得出现「楼主A」
+        composeRule.runOnIdle { authRepo.setSignedOut() }
+        composeRule.waitForIdle()
+        assertEquals("未登录态 ReplyThread 同样不得出现「楼主A」", 0, composeRule.onAllNodesWithText("楼主A", substring = true).fetchSemanticsNodes().size)
+        composeRule.runOnIdle { authRepo.setSignedIn() }
+        composeRule.waitForIdle()
+
+        // 验收 2（反例）：ReplyPost(targetAuthor = "某人") 上下文行仍显示「回复 某人」
+        composeRule.runOnIdle {
+            qrVm.open(QuickReplyTarget("2606191", 2, mode = QuickReplyMode.ReplyPost, targetPid = "509", targetAuthor = "某人", targetFloor = 4, threadAuthor = "楼主A"))
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("回复 某人").assertIsDisplayed()
+        composeRule.onNodeWithText("输入回复内容").assertIsDisplayed()
+    }
+
+    /** U32 验收 5（UI 端到端）：无草稿时点帖子详情底部工具条「回复」提交的请求为 `PostSubmitRequest.ReplyThread`。 */
+    @Test
+    fun u32_noDraftBottomToolbarReply_submitsReplyThread() {
+        val postRepo = FakePostRepository()
+        val authRepo = FakeQuickReplyAuthRepository()
+        val qrVm = QuickReplyViewModel(postRepo, authRepo, clockMs = { 10_000L })
+        val detailVm = ThreadDetailViewModel(FakeComposeThreadDetailRepository(totalPages = 1, floorsPerPage = 3), createIdleComposeGateway(), authRepo)
+
+        composeRule.setContent {
+            HiTheme(themeMode = HiThemeMode.LIGHT, seed = HiColorPresets.Brand.toSeed()) {
+                ProvideGlassEnvironment(state = GlassEnvironmentState.RefractionAndBlur) {
+                    ThreadDetailPane(
+                        args = ThreadNavArgs(tid = "2606195", title = "无草稿整帖回复回归", fid = 2, author = "提醒发送者"),
+                        chromeSpec = DetailChromeSpec(showBack = true),
+                        onBack = {},
+                        onOpenLogin = {},
+                        viewModel = detailVm,
+                        quickReplyViewModel = qrVm,
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("回复").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("输入回复内容").performTextInput("无草稿底部直接回复")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("发送").performClick()
+        composeRule.waitForIdle()
+
+        val submitted = postRepo.submitRequests.single()
+        assertTrue("无草稿点底部「回复」必须提交 ReplyThread，实际：$submitted", submitted is PostSubmitRequest.ReplyThread)
+        assertEquals("2606195", (submitted as PostSubmitRequest.ReplyThread).tid)
+    }
+
+    /** U32 修改轮 B3：底部「回复」恢复引用草稿后，经 `StateRestorationTester` 模拟旋转/开合折叠屏重建，目标仍须保持草稿恢复的 `QuotePost`，且重建后点「清空」仍可还原 `ReplyThread`。 */
+    @Test
+    fun u32_b3_rotationRestoresDraftQuoteTargetWithoutLosingQuote() {
+        val tid = "2606199"
+        val draftKey = DraftKey.reply(tid)
+        val postRepo = FakePostRepository(
+            initialDrafts = mapOf(
+                draftKey.value to DraftEntity(draftKey.value, content = "半截引用草稿", quotePid = "102", updatedAt = 1_000L),
+            ),
+        )
+        val authRepo = FakeQuickReplyAuthRepository()
+        val qrVm = QuickReplyViewModel(postRepo, authRepo, clockMs = { 10_000L })
+        val detailVm = ThreadDetailViewModel(FakeComposeThreadDetailRepository(totalPages = 1, floorsPerPage = 3), createIdleComposeGateway(), authRepo)
+        val restorationTester = StateRestorationTester(composeRule)
+
+        restorationTester.setContent {
+            HiTheme(themeMode = HiThemeMode.LIGHT, seed = HiColorPresets.Brand.toSeed()) {
+                ProvideGlassEnvironment(state = GlassEnvironmentState.RefractionAndBlur) {
+                    ThreadDetailPane(
+                        args = ThreadNavArgs(tid = tid, title = "旋转保活引用草稿", fid = 2, author = "linus_hi"),
+                        chromeSpec = DetailChromeSpec(showBack = true),
+                        onBack = {},
+                        onOpenLogin = {},
+                        viewModel = detailVm,
+                        quickReplyViewModel = qrVm,
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        // 1. 点底部「回复」恢复草稿 quotePid = "102"（第 2 楼 geek_reader_2）
+        composeRule.onNodeWithText("回复").performClick()
+        composeRule.waitForIdle()
+        assertEquals(QuickReplyMode.QuotePost, qrVm.uiState.value.target.mode)
+        assertEquals("102", qrVm.uiState.value.target.targetPid)
+        composeRule.onNodeWithText("引用第 2 楼 · geek_reader_2").assertIsDisplayed()
+        composeRule.onNodeWithText("已恢复上次草稿").assertIsDisplayed()
+
+        // 2. 模拟屏幕旋转 / 折叠屏开合：rememberSaveable 恢复初始 ReplyThread 并再次触发 LaunchedEffect -> open(ReplyThread)
+        restorationTester.emulateSavedInstanceStateRestore()
+        composeRule.waitForIdle()
+
+        assertEquals("B3：旋转/开合重建后不得丢失草稿恢复的 QuotePost 目标", QuickReplyMode.QuotePost, qrVm.uiState.value.target.mode)
+        assertEquals("102", qrVm.uiState.value.target.targetPid)
+        composeRule.onNodeWithText("引用第 2 楼 · geek_reader_2").assertIsDisplayed()
+        composeRule.onNodeWithText("半截引用草稿").assertIsDisplayed()
+
+        // 3. 重建后点「清空」仍应还原为 ReplyThread 并提交 ReplyThread
+        composeRule.onNodeWithText("清空").performClick()
+        composeRule.waitForIdle()
+        assertEquals(QuickReplyMode.ReplyThread, qrVm.uiState.value.target.mode)
+        assertNull(qrVm.uiState.value.target.targetPid)
+        assertEquals(0, composeRule.onAllNodesWithText("引用第 2 楼 · geek_reader_2").fetchSemanticsNodes().size)
+        composeRule.onNodeWithContentDescription("输入回复内容").performTextInput("旋转清空后整帖回复")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("发送").performClick()
+        composeRule.waitForIdle()
+        val submitted = postRepo.submitRequests.single()
+        assertTrue("旋转清空后提交必须为 ReplyThread，实际：$submitted", submitted is PostSubmitRequest.ReplyThread)
     }
 }

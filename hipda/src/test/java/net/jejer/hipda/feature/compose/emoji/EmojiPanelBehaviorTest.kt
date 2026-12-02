@@ -169,7 +169,7 @@ class EmojiPanelBehaviorTest {
             assertEquals("QuickReply 310dp 退场帧 ime=${frameIme}dp 底缘不得偏移", baseline310, sheetBottomDp(), 0.5f)
         }
         // 点击输入框触发切回键盘
-        composeRule.onNodeWithContentDescription("回复 linus_hi").performClick()
+        composeRule.onNodeWithContentDescription("输入回复内容").performClick()
         composeRule.waitForIdle()
         assertEquals("点输入框首帧底缘不得塌陷", baseline310, sheetBottomDp(), 0.5f)
         for (frameIme in listOf(90, 200, 310)) {
@@ -542,7 +542,7 @@ class EmojiPanelBehaviorTest {
         // 2. QuickReplySheet 光标中间插入 & 选区替换，随后 Back 1 先关表情面板，Back 2 再关快速回复，均不误出 PositionStack
         composeRule.onNodeWithText("回复").performClick()
         composeRule.waitForIdle()
-        val qrInput = composeRule.onNodeWithContentDescription("回复 楼层作者1")
+        val qrInput = composeRule.onNodeWithContentDescription("输入回复内容")
         qrInput.performTextInput("你好世界")
         composeRule.waitForIdle()
         qrInput.performSemanticsAction(SemanticsActions.SetSelection) { it(2, 2, false) }
@@ -808,7 +808,7 @@ class EmojiPanelBehaviorTest {
                 },
                 measureBodyHeight = {
                     val sheet = composeRule.onAllNodes(SemanticsMatcher.keyIsDefined(HiGlassBlurActive), useUnmergedTree = true).fetchSemanticsNodes().last()
-                    val input = composeRule.onNodeWithContentDescription("回复 linus_hi").fetchSemanticsNode()
+                    val input = composeRule.onNodeWithContentDescription("输入回复内容").fetchSemanticsNode()
                     val inputH = with(density) { input.size.height.toDp().value }
                     assertTrue("QuickReply 输入框单行高度不得塌陷(实测 ${inputH}dp)", inputH >= 12f)
                     val sendBtn = composeRule.onNodeWithContentDescription("发送").fetchSemanticsNode()
@@ -917,7 +917,7 @@ class EmojiPanelBehaviorTest {
             runHostSequence(
                 hostLabel = "QuickReply",
                 setInitial = { txt, s, e ->
-                    val input = composeRule.onNodeWithContentDescription("回复 linus_hi")
+                    val input = composeRule.onNodeWithContentDescription("输入回复内容")
                     input.performSemanticsAction(SemanticsActions.SetText) { it(androidx.compose.ui.text.AnnotatedString(txt)) }
                     composeRule.waitForIdle()
                     input.performSemanticsAction(SemanticsActions.SetSelection) { it(s, e, false) }

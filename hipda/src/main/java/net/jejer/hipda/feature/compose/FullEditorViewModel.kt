@@ -32,7 +32,7 @@ sealed interface FullEditorMode {
     @Immutable sealed interface Reply : FullEditorMode { val tid: String; val fid: Int; val threadAuthor: String? }
     @Immutable data class ReplyThread(override val tid: String, override val fid: Int = 0, override val threadAuthor: String? = null) : Reply
     @Immutable data class ReplyPost(override val tid: String, override val fid: Int = 0, val targetPid: String, val targetAuthor: String? = null, val targetFloor: Int? = null, override val threadAuthor: String? = null) : Reply
-    @Immutable data class QuotePost(override val tid: String, override val fid: Int = 0, val targetPid: String, val targetAuthor: String? = null, val targetFloor: Int? = null, override val threadAuthor: String? = null) : Reply
+    @Immutable data class QuotePost(override val tid: String, override val fid: Int = 0, val targetPid: String, val targetAuthor: String? = null, val targetFloor: Int? = null, override val threadAuthor: String? = null, val quoteRestoredFromDraft: Boolean = false) : Reply
     @Immutable data class EditPost(val fid: Int, val tid: String, val pid: String, val page: Int = 1, val isFirstFloor: Boolean = false, val floorNumber: Int? = null, val author: String? = null) : FullEditorMode
 }
 
@@ -257,7 +257,7 @@ class FullEditorViewModel internal constructor(
                 val qPid = h.quotePid?.trim()?.takeIf { it.isNotEmpty() }
                 val rPid = h.replyPid?.trim()?.takeIf { it.isNotEmpty() }
                 val mode = when {
-                    qPid != null -> FullEditorMode.QuotePost(tid, h.fid, qPid, h.quoteAuthor, h.quoteFloor, h.threadAuthor)
+                    qPid != null -> FullEditorMode.QuotePost(tid, h.fid, qPid, h.quoteAuthor, h.quoteFloor, h.threadAuthor, h.quoteRestoredFromDraft)
                     rPid != null -> FullEditorMode.ReplyPost(tid, h.fid, rPid, h.quoteAuthor, h.quoteFloor, h.threadAuthor)
                     else -> FullEditorMode.ReplyThread(tid, h.fid, h.threadAuthor)
                 }
@@ -406,15 +406,20 @@ class FullEditorViewModel internal constructor(
         }
     }
 
-    /** 点横条「清空」：清零表单并显式调用 `deleteDraft`（闭合 R-D6 S2）。 */
+    /** 点横条「清空」：清零表单并显式调用 `deleteDraft`（闭合 R-D6 S2）；仅草稿恢复的引用回复同步还原为整帖回复。 */
     fun clearRestoredDraft() {
         cancelUploadJobs()
+        openDraftJob?.cancel(); openDraftJob = null
         activeRestoreUndoToken = null
         val key = currentDraftKey()
         val nextReset = ++snackbarResetSeq
         _uiState.update { cur ->
+            val nextMode = (cur.mode as? FullEditorMode.QuotePost)
+                ?.takeIf { it.quoteRestoredFromDraft }
+                ?.let { FullEditorMode.ReplyThread(it.tid, it.fid, it.threadAuthor) }
+                ?: cur.mode
             cur.copy(
-                subject = "", selectedTypeId = "0", body = EditorBodyDocument.empty(), bodySyncVersion = cur.bodySyncVersion + 1L,
+                mode = nextMode, subject = "", selectedTypeId = "0", body = EditorBodyDocument.empty(), bodySyncVersion = cur.bodySyncVersion + 1L,
                 uploads = emptyList(), uploadBatchTotal = 0, uploadBatchCompleted = 0,
                 hadPersistedDraft = false, showDraftRestoredBanner = false, validationError = null, inlineError = null,
                 restoreSnackbarEvent = null, snackbarResetSeq = nextReset,

@@ -168,7 +168,7 @@ class QuickReplyLayoutMatrixTest(
             }
 
             // 1. 输入框可见高度 ≥ 1 行且未越界
-            val inputNode = composeRule.onNodeWithContentDescription("回复 linus_hi").fetchSemanticsNode()
+            val inputNode = composeRule.onNodeWithContentDescription("输入回复内容").fetchSemanticsNode()
             val inputVisibleH = inputNode.boundsInRoot.height
             val inputUnclippedTop = inputNode.positionInRoot.y
             val inputUnclippedBottom = inputUnclippedTop + inputNode.size.height
@@ -195,8 +195,12 @@ class QuickReplyLayoutMatrixTest(
             if (sendTop < sheetTop - 1.5f || sendBottom > sheetBottom + 1.5f || sendLeft < sheetLeft - 1.5f || sendRight > sheetRight + 1.5f) {
                 failures += "$cellTag: send clipped [$sendLeft,$sendTop..$sendRight,$sendBottom] vs sheet [$sheetLeft,$sheetTop..$sheetRight,$sheetBottom]"
             }
-            // ReplyThread 已登录不渲染顶部独立上下文行（有输入时全树 0 处，未同步文本时最多仅剩输入框内占位 1 处且位于输入框内）
-            val ctxTextNodes = composeRule.onAllNodesWithText("回复 linus_hi").fetchSemanticsNodes()
+            // ReplyThread 已登录不渲染顶部独立上下文行且不含人名（有输入时全树 0 处占位，空输入时仅剩输入框内占位 1 处且位于输入框内）
+            val authorNodes = composeRule.onAllNodesWithText("linus_hi", substring = true).fetchSemanticsNodes()
+            if (authorNodes.isNotEmpty()) {
+                failures += "$cellTag: ReplyThread rendered author text (found ${authorNodes.size})"
+            }
+            val ctxTextNodes = composeRule.onAllNodesWithText("输入回复内容").fetchSemanticsNodes()
             val maxExpectedCtxText = if (hasRestoredDraft) 0 else 1
             if (ctxTextNodes.size > maxExpectedCtxText || ctxTextNodes.any { it.positionInRoot.y < inputUnclippedTop - 1.5f }) {
                 failures += "$cellTag: ReplyThread rendered standalone context row above input (found ${ctxTextNodes.size})"

@@ -720,7 +720,7 @@ class FontSize30SpLayoutTest {
             assertTrue("$tag 面板不得超出状态栏：sheetTop=${sheetRect.top} < $statusBarPx", sheetRect.top >= statusBarPx - 2f)
             assertTrue("$tag 面板不得侵入键盘区：sheetBottom=${sheetRect.bottom} > $imeTopPx", sheetRect.bottom <= imeTopPx + 2f)
 
-            val inputNode = onNodeWithContentDescription("回复 linus_hi").assertIsDisplayed().fetchSemanticsNode()
+            val inputNode = onNodeWithContentDescription("输入回复内容").assertIsDisplayed().fetchSemanticsNode()
             val inputLayout = getTextLayoutResult(inputNode)
             val renderedLineHeight = inputLayout.getLineBottom(0) - inputLayout.getLineTop(0)
             assertEquals("$tag 快速回复输入框应使用 30sp 正文样式", 30.sp, inputLayout.layoutInput.style.fontSize)

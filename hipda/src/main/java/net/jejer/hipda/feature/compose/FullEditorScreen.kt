@@ -635,9 +635,7 @@ private fun FullEditorBottomToolbar(hasEmojiSlot: Boolean, isEmojiPanelOpen: Boo
 @Composable
 private fun resolveEditorTitle(mode: FullEditorMode): String = when (mode) {
     is FullEditorMode.NewThread -> stringResource(R.string.compose_title_new_thread)
-    is FullEditorMode.ReplyThread -> mode.threadAuthor?.takeIf { it.isNotBlank() }
-        ?.let { stringResource(R.string.compose_reply_placeholder_user, it) }
-        ?: stringResource(R.string.compose_title_reply)
+    is FullEditorMode.ReplyThread -> stringResource(R.string.compose_title_reply)
     is FullEditorMode.ReplyPost -> mode.targetAuthor?.takeIf { it.isNotBlank() }
         ?.let { stringResource(R.string.compose_reply_placeholder_user, it) }
         ?: stringResource(R.string.compose_title_reply)

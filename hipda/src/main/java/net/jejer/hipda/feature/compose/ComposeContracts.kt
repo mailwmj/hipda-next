@@ -49,12 +49,13 @@ data class QuickReplyTarget(
     val targetAuthor: String? = null,
     val targetFloor: Int? = null,
     val threadAuthor: String? = null,
+    val quoteRestoredFromDraft: Boolean = false,
 )
 
 val QuickReplyTargetSaver: Saver<QuickReplyTarget?, Any> = listSaver(
     save = { t ->
         if (t == null) emptyList()
-        else listOf(t.tid, t.fid, t.mode.name, t.targetPid.orEmpty(), t.targetAuthor.orEmpty(), t.targetFloor ?: -1, t.threadAuthor.orEmpty())
+        else listOf(t.tid, t.fid, t.mode.name, t.targetPid.orEmpty(), t.targetAuthor.orEmpty(), t.targetFloor ?: -1, t.threadAuthor.orEmpty(), t.quoteRestoredFromDraft)
     },
     restore = { s ->
         if (s.size < 7) null
@@ -63,6 +64,7 @@ val QuickReplyTargetSaver: Saver<QuickReplyTarget?, Any> = listSaver(
             mode = runCatching { QuickReplyMode.valueOf(s[2] as String) }.getOrDefault(QuickReplyMode.ReplyThread),
             targetPid = (s[3] as String).ifEmpty { null }, targetAuthor = (s[4] as String).ifEmpty { null },
             targetFloor = (s[5] as? Int)?.takeIf { it > 0 }, threadAuthor = (s[6] as String).ifEmpty { null },
+            quoteRestoredFromDraft = (s.getOrNull(7) as? Boolean) == true,
         )
     },
 )
@@ -86,6 +88,7 @@ data class FullEditorHandoff(
     val editPid: String? = null,
     val editPage: Int = 1,
     val isFirstFloor: Boolean = false,
+    val quoteRestoredFromDraft: Boolean = false,
 )
 
 /** 零耦合完整编辑器交接插槽：由 [ComposeSlotBindingModule] `@BindsOptionalOf` 暴露，`E6` 绑定后启用「展开全屏」与「插入图片」。 */
