@@ -21,7 +21,6 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
@@ -85,7 +84,7 @@ data class ForumChromeSpec(
 @Immutable
 data class RootSidebarMenuSpec(
     val onOpenSidebar: () -> Unit,
-    val unreadCount: Int = 0,
+    val unreadCount: Int,
 )
 
 val LocalRootSidebarMenuSpec = compositionLocalOf<RootSidebarMenuSpec?> { null }
@@ -94,15 +93,13 @@ val LocalRootSidebarMenuSpec = compositionLocalOf<RootSidebarMenuSpec?> { null }
 @Composable
 fun RootSidebarMenuButton(
     onClick: () -> Unit,
-    unreadCount: Int = 0,
+    unreadCount: Int,
     modifier: Modifier = Modifier,
-    tint: Color = MaterialTheme.colorScheme.onSurface,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val expandLabel = stringResource(R.string.shell_sidebar_expand)
-    val safeUnread = unreadCount.coerceAtLeast(0)
-    val accessibilityDesc = if (safeUnread > 0) {
-        stringResource(R.string.shell_sidebar_unread_cd, expandLabel, safeUnread)
+    val accessibilityDesc = if (unreadCount > 0) {
+        stringResource(R.string.shell_sidebar_unread_cd, expandLabel, unreadCount)
     } else {
         expandLabel
     }
@@ -121,12 +118,12 @@ fun RootSidebarMenuButton(
                 Icon(
                     imageVector = Icons.Rounded.Menu,
                     contentDescription = accessibilityDesc,
-                    tint = tint,
+                    tint = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(22.dp),
                 )
             }
             HiCountBadge(
-                count = safeUnread,
+                count = unreadCount,
                 compact = true,
                 modifier = Modifier
                     .align(Alignment.TopEnd)

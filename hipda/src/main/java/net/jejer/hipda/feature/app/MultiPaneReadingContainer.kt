@@ -385,16 +385,15 @@ fun MultiPaneReadingContainer(
     }
     val showForumTabs = !paneLayout.isSidebar && forumSwitchStyle == ForumSwitchStyle.TABS
     val openSidebar = if (isActiveDestination && !paneLayout.isSidebar && forumSwitchStyle == ForumSwitchStyle.SIDEBAR) onOpenSidebarDrawer else null
-    val effectiveSidebarUnread = if (openSidebar != null && !paneLayout.hasDetailPane) sidebarUnreadCount.coerceAtLeast(0) else 0
-    val rootSidebarMenu = remember(openSidebar, effectiveSidebarUnread, paneLayout.hasDetailPane) {
-        if (openSidebar != null && !paneLayout.hasDetailPane) RootSidebarMenuSpec(openSidebar, effectiveSidebarUnread) else null
+    val rootSidebarMenu = remember(openSidebar, sidebarUnreadCount, paneLayout.hasDetailPane) {
+        if (openSidebar != null && !paneLayout.hasDetailPane) RootSidebarMenuSpec(openSidebar, sidebarUnreadCount) else null
     }
-    val forumChromeSpec = remember(isActiveDestination, paneLayout.isSidebar, paneLayout.layoutMode, shellGlassState, middleGlassState, showForumTabs, openSidebar, effectiveSidebarUnread) {
+    val forumChromeSpec = remember(isActiveDestination, paneLayout.isSidebar, paneLayout.layoutMode, shellGlassState, middleGlassState, showForumTabs, openSidebar, rootSidebarMenu) {
         when {
             !isActiveDestination -> ForumChromeSpec(showForumTabs, useGlassTopBar = false, externalGlassState = null, onOpenSidebar = null)
             paneLayout.layoutMode == ShellPaneLayoutMode.HingeTwoPane -> ForumChromeSpec(showForumTabs, useGlassTopBar = false, externalGlassState = shellGlassState, onOpenSidebar = openSidebar)
             paneLayout.isSidebar -> ForumChromeSpec(false, useGlassTopBar = true, externalGlassState = middleGlassState, onOpenSidebar = null)
-            else -> ForumChromeSpec(showForumTabs, useGlassTopBar = true, externalGlassState = shellGlassState, onOpenSidebar = openSidebar, sidebarUnreadCount = effectiveSidebarUnread)
+            else -> ForumChromeSpec(showForumTabs, useGlassTopBar = true, externalGlassState = shellGlassState, onOpenSidebar = openSidebar, sidebarUnreadCount = rootSidebarMenu?.unreadCount ?: 0)
         }
     }
     val fullScreenToggle = remember(paneLayout.hasDetailPane, branchAppState.isFullScreenReading, hostViewModel) {

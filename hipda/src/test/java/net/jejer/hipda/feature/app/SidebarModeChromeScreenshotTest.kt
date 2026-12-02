@@ -54,6 +54,7 @@ import net.jejer.hipda.feature.common.FeatureScreenshotQualifiers
 import net.jejer.hipda.feature.common.ForumChromeSpec
 import net.jejer.hipda.feature.common.ForumListSource
 import net.jejer.hipda.feature.common.LocalHiImageLoader
+import net.jejer.hipda.feature.common.LocalRootSidebarMenuSpec
 import net.jejer.hipda.feature.common.RootSidebarMenuSpec
 import net.jejer.hipda.feature.forum.ForumPane
 import net.jejer.hipda.feature.forum.ForumViewModel
@@ -146,23 +147,24 @@ class SidebarModeChromeScreenshotTest {
                         ) { _, padding ->
                             val listState = rememberLazyListState()
                             val menu = onOpenSidebarDrawer?.let { RootSidebarMenuSpec(it, sidebarUnreadCount) }
-                            MessagesListScreen(
-                                entry = ShellSidebarEntry.Sms,
-                                isSidebar = paneLayout.isSidebar,
-                                showBack = false,
-                                onBack = null,
-                                selectedConversationUid = null,
-                                onSelectMessageEntry = {},
-                                onOpenConversation = {},
-                                onOpenThread = {},
-                                onOpenUserProfile = { _, _, _ -> },
-                                onOpenLogin = {},
-                                contentPadding = padding,
-                                listState = listState,
-                                viewModel = vm,
-                                referenceDate = LocalDate.of(2026, 11, 29),
-                                sidebarMenu = menu,
-                            )
+                            CompositionLocalProvider(LocalRootSidebarMenuSpec provides menu) {
+                                MessagesListScreen(
+                                    entry = ShellSidebarEntry.Sms,
+                                    isSidebar = paneLayout.isSidebar,
+                                    showBack = false,
+                                    onBack = null,
+                                    selectedConversationUid = null,
+                                    onSelectMessageEntry = {},
+                                    onOpenConversation = {},
+                                    onOpenThread = {},
+                                    onOpenUserProfile = { _, _, _ -> },
+                                    onOpenLogin = {},
+                                    contentPadding = padding,
+                                    listState = listState,
+                                    viewModel = vm,
+                                    referenceDate = LocalDate.of(2026, 11, 29),
+                                )
+                            }
                         }
                     }
                 }

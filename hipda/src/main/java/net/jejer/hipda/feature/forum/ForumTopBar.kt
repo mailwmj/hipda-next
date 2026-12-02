@@ -302,7 +302,7 @@ private fun ForumTopBarUpperRow(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (onOpenSidebar != null) {
-                    RootSidebarMenuButton(onClick = onOpenSidebar, unreadCount = sidebarUnreadCount, tint = cs.onSurface)
+                    RootSidebarMenuButton(onClick = onOpenSidebar, unreadCount = sidebarUnreadCount)
                 }
                 Box(
                     modifier = Modifier

@@ -547,7 +547,7 @@ class ForumSidebarSwitchTest {
 
     @Test
     @Config(qualifiers = "w411dp-h891dp-xhdpi")
-    fun modalDrawer_forumOnlyDestination_autoClosesOnSwitchOrSecondaryPage_andDisabledElsewhere() = withAnimatorDurationScale(0f) {
+    fun modalDrawer_narrowAllRoots_autoClosesOnSwitchOrSecondaryPage_andDisabledOnSecondary() = withAnimatorDurationScale(0f) {
         var selected by mutableStateOf(ShellDestination.Forum)
         var hideBottomNav by mutableStateOf(false)
         val callbacksByDest = LinkedHashMap<ShellDestination, (() -> Unit)?>()
@@ -883,7 +883,7 @@ class ForumSidebarSwitchTest {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Config(qualifiers = "w411dp-h891dp-xhdpi")
-    fun sidebarMode_fullyCollapsed_dividerRemainsVisibleAboveZero_andHiddenUpperRowBlocksFocusAndA11y() = withAnimatorDurationScale(0f) {
+    fun sidebarMode_fixedTopBar_dividerRemainsVisibleOnScroll_andUpperRowRemainsAccessible() = withAnimatorDurationScale(0f) {
         val harness = MultiPaneTestHarness(initialSettings = AppSettings(forumSwitchStyle = ForumSwitchStyle.SIDEBAR))
         var touchSlop = 0f
         var hostView: View? = null

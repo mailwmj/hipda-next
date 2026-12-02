@@ -21,7 +21,6 @@ import net.jejer.hipda.data.account.SavedAccount
 import net.jejer.hipda.feature.common.AccountAvatarImage
 import net.jejer.hipda.feature.common.LocalRootSidebarMenuSpec
 import net.jejer.hipda.feature.common.RootSidebarMenuButton
-import net.jejer.hipda.feature.common.RootSidebarMenuSpec
 import net.jejer.hipda.ui.designsystem.HiShapeTokens
 import net.jejer.hipda.ui.designsystem.feedback.*
 import net.jejer.hipda.ui.designsystem.topbar.rememberHiScrollToTopAction
@@ -41,12 +40,12 @@ fun MineMenuScreen(
     account: SavedAccount?, onAccountClick: () -> Unit, onSelectSubEntry: (ShellSidebarEntry) -> Unit,
     modifier: Modifier = Modifier, contentPadding: PaddingValues = PaddingValues(0.dp),
     accountAvatarUrl: String? = null,
-    sidebarMenu: RootSidebarMenuSpec? = LocalRootSidebarMenuSpec.current,
 ) {
     val cs = MaterialTheme.colorScheme; val title = stringResource(R.string.shell_nav_mine)
     val scrollState = rememberScrollState(); val isScrolled by remember(scrollState) { derivedStateOf { scrollState.value > 0 } }
     val scrollToTop = rememberHiScrollToTopAction(scrollState)
     val dir = LocalLayoutDirection.current; val displayName = account?.username?.trim()?.takeIf(String::isNotEmpty)
+    val sidebarMenu = LocalRootSidebarMenuSpec.current
 
     Column(modifier.fillMaxSize().background(cs.surface).semantics { paneTitle = title; isTraversalGroup = true }) {
         MineSolidTopBar(
@@ -54,7 +53,7 @@ fun MineMenuScreen(
             isScrolled = isScrolled,
             onScrollToTop = scrollToTop,
             leadingAction = sidebarMenu?.let { menu ->
-                { RootSidebarMenuButton(onClick = menu.onOpenSidebar, unreadCount = menu.unreadCount, tint = cs.onSurface) }
+                { RootSidebarMenuButton(onClick = menu.onOpenSidebar, unreadCount = menu.unreadCount) }
             },
         )
         Column(

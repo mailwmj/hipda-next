@@ -56,7 +56,6 @@ fun SearchPane(
     onOpenUserProfile: (uid: String, username: String) -> Unit, onOpenLogin: () -> Unit,
     modifier: Modifier = Modifier, contentPadding: PaddingValues = PaddingValues(0.dp),
     listState: LazyListState = rememberLazyListState(),
-    sidebarMenu: RootSidebarMenuSpec? = LocalRootSidebarMenuSpec.current,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbar = LocalPaneSnackbarController.current
@@ -75,7 +74,7 @@ fun SearchPane(
             }
         }
     }
-    SearchScreenContent(uiState, modifier, showBack, onBack, contentPadding, listState, viewModel, onOpenThread, onOpenLogin, sidebarMenu = sidebarMenu) {
+    SearchScreenContent(uiState, modifier, showBack, onBack, contentPadding, listState, viewModel, onOpenThread, onOpenLogin) {
         viewModel.uiState.value.let { dispatchAllowedForumLink(it.query, it.forumServer, onOpenThread, onOpenForum, onOpenUserProfile) }
     }
 }
@@ -97,9 +96,7 @@ internal fun SearchScreenContent(
     contentPadding: PaddingValues = PaddingValues(0.dp),
     listState: LazyListState = rememberLazyListState(),
     vm: SearchViewModel? = null, onOpenThread: (ThreadNavArgs) -> Unit = {},
-    onOpenLogin: () -> Unit = {},
-    sidebarMenu: RootSidebarMenuSpec? = null,
-    onOpenResolvedLink: () -> Unit = {},
+    onOpenLogin: () -> Unit = {}, onOpenResolvedLink: () -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme; val searchPaneTitle = stringResource(R.string.shell_nav_search)
     val isScrolled by rememberListScrolled(listState)
@@ -116,12 +113,12 @@ internal fun SearchScreenContent(
                 Spacer(Modifier.windowInsetsTopHeight(WindowInsets.hiTopSafeBar))
                 Column(bodyWidthModifier) {
                     val hasBack = showBack && onBack != null
-                    val activeSidebarMenu = if (!hasBack) sidebarMenu else null
-                    Row(Modifier.fillMaxWidth().padding(start = if (hasBack || activeSidebarMenu != null) 4.dp else 16.dp, end = 16.dp, top = 8.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    val sidebarMenu = LocalRootSidebarMenuSpec.current
+                    Row(Modifier.fillMaxWidth().padding(start = if (hasBack || sidebarMenu != null) 4.dp else 16.dp, end = 16.dp, top = 8.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         if (hasBack) {
                             MineIconButton(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.common_action_back), onBack, cs.onSurface, 24.dp)
-                        } else if (activeSidebarMenu != null) {
-                            RootSidebarMenuButton(onClick = activeSidebarMenu.onOpenSidebar, unreadCount = activeSidebarMenu.unreadCount, tint = cs.onSurface)
+                        } else if (sidebarMenu != null) {
+                            RootSidebarMenuButton(onClick = sidebarMenu.onOpenSidebar, unreadCount = sidebarMenu.unreadCount)
                         }
                         SearchCompactInput(
                             query = uiState.query,
