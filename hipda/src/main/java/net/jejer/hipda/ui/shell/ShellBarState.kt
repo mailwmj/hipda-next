@@ -77,13 +77,8 @@ class ScrollHideBarController(
         }
     }
 
-    fun show(immediate: Boolean = false) {
-        if (maxHiddenOffsetPx <= 0f || immediate) {
-            cancelSettle()
-            hiddenOffsetPx = 0f
-        } else {
-            animateOffsetTo(0f)
-        }
+    fun show() {
+        if (maxHiddenOffsetPx > 0f) animateOffsetTo(0f)
     }
 
     fun hideImmediate() {
@@ -170,6 +165,21 @@ class ShellBarState internal constructor(
             isImeHidden = false
             show()
         }
+    }
+}
+
+/** 创建并记住绑定当前动效时长缩放的 [ScrollHideBarController]。 */
+@Composable
+fun rememberScrollHideBarController(
+    key: Any? = Unit,
+    snapByDirectionOnReducedMotion: Boolean = false,
+    canScrollHide: () -> Boolean = { true },
+): ScrollHideBarController {
+    val scope = rememberHiMotionCoroutineScope()
+    val reducedMotion by rememberUpdatedState(HiTheme.isReducedMotion)
+    val latestCanScrollHide by rememberUpdatedState(canScrollHide)
+    return remember(key, scope) {
+        ScrollHideBarController(scope, { reducedMotion }, snapByDirectionOnReducedMotion) { latestCanScrollHide() }
     }
 }
 

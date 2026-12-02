@@ -45,7 +45,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.flow.distinctUntilChanged
 import net.jejer.hipda.R
 import net.jejer.hipda.feature.common.SafeLinkPolicy
 import net.jejer.hipda.feature.routing.AndroidExternalLinkOpener
@@ -60,6 +59,7 @@ import net.jejer.hipda.ui.designsystem.glass.HiGlassState
 import net.jejer.hipda.ui.designsystem.glass.HiGlassStyle
 import net.jejer.hipda.ui.designsystem.glass.HiGlassSurface
 import net.jejer.hipda.ui.designsystem.motion.*
+import net.jejer.hipda.ui.shell.ScrollHideBarController
 
 /** 帖子详情底部一整条液态玻璃工具条基础高度（与触控区最小高对齐）。 */
 val ThreadBottomToolbarHeight: Dp = 48.dp
@@ -171,7 +171,8 @@ fun ThreadBottomToolbar(
     onJumpToFirstFloor: () -> Unit = { onJumpToPage(1) },
     onJumpToLatestReply: () -> Unit = { onJumpToPage(lastPage.coerceAtLeast(1)) },
     onJumpToFloorNumber: (Int) -> Unit = {},
-    scrollState: ThreadBottomToolbarScrollState? = null,
+    scrollController: ScrollHideBarController? = null,
+    onMoreMenuExpandedChange: (Boolean) -> Unit = {},
 ) {
     // 闭合 R-BATCH5 B4-E4 ②：suppressBottomGlass=true 时必须整块卸载外层 HiGlassRegion，禁止留在树上仅隐藏子内容
     if (suppressBottomGlass) return
@@ -184,17 +185,13 @@ fun ThreadBottomToolbar(
     var moreMenuExpanded by remember { mutableStateOf(false) }
     var toolbarHasFocus by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
-    val isFullyHidden by remember(scrollState) { derivedStateOf { scrollState?.isFullyHidden == true } }
+    val isFullyHidden by remember(scrollController) { derivedStateOf { scrollController?.isFullyHidden == true } }
+    val latestOnMoreMenuExpandedChange by rememberUpdatedState(onMoreMenuExpandedChange)
     LaunchedEffect(isJumpBarExpanded) { if (isJumpBarExpanded) moreMenuExpanded = false }
-    LaunchedEffect(scrollState) {
-        if (scrollState == null) return@LaunchedEffect
-        snapshotFlow { scrollState.isFullyHidden }.distinctUntilChanged().collect { hidden ->
-            if (hidden && toolbarHasFocus) focusManager.clearFocus()
-        }
-    }
-    DisposableEffect(scrollState, moreMenuExpanded) {
-        scrollState?.setMoreMenuExpanded(moreMenuExpanded)
-        onDispose { scrollState?.setMoreMenuExpanded(false) }
+    LaunchedEffect(isFullyHidden) { if (isFullyHidden && toolbarHasFocus) focusManager.clearFocus() }
+    DisposableEffect(moreMenuExpanded) {
+        latestOnMoreMenuExpandedChange(moreMenuExpanded)
+        onDispose { latestOnMoreMenuExpandedChange(false) }
     }
     BackHandler(enabled = isJumpBarExpanded) { onExpandedChange(false) }
 
@@ -266,9 +263,7 @@ fun ThreadBottomToolbar(
 
                     // 整块底部工具条（收起态与展开态内联楼层/跳页条）共用单个 HiGlassRegion + 单个 HiGlassSurface（1 Marker，1 drawBackdrop pass）
                     HiGlassRegion(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .graphicsLayer { translationY = scrollState?.hiddenOffsetPx ?: 0f },
+                        modifier = Modifier.fillMaxWidth().graphicsLayer { translationY = scrollController?.hiddenOffsetPx ?: 0f },
                         contentAlignment = Alignment.BottomCenter,
                     ) {
                         HiGlassSurface(
@@ -284,7 +279,7 @@ fun ThreadBottomToolbar(
                                     .fillMaxSize()
                                     .onFocusChanged { toolbarHasFocus = it.hasFocus }
                                     .focusProperties {
-                                        val hidden = scrollState?.isFullyHidden == true
+                                        val hidden = scrollController?.isFullyHidden == true
                                         canFocus = false
                                         onEnter = { if (hidden) cancelFocusChange() }
                                     }
@@ -300,12 +295,7 @@ fun ThreadBottomToolbar(
                                 label = "ThreadBottomToolbarContent",
                             ) { expanded ->
                                 if (expanded) {
-                                    DisposableEffect(scrollState) { onDispose { scrollState?.setJumpBarFocused(false) } }
-                                    Box(
-                                        Modifier.requiredSize(availableWidth, expandedJumpHeight)
-                                            .onFocusChanged { scrollState?.setJumpBarFocused(it.hasFocus) },
-                                        contentAlignment = Alignment.Center,
-                                    ) {
+                                    Box(Modifier.requiredSize(availableWidth, expandedJumpHeight), contentAlignment = Alignment.Center) {
                                         InlinePageJumpBar(
                                             currentPage = safePage,
                                             lastPage = safeLastPage,
