@@ -760,11 +760,10 @@ fun ThreadDetailPane(
     LaunchedEffect(toolbarScrollState, args.tid, args.navSeq, uiState.filter, uiState.resetEpoch, toolbarMounted) {
         if (toolbarMounted) toolbarScrollState.show()
     }
-    val latestToolbarMounted by rememberUpdatedState(toolbarMounted)
     val latestDensity by rememberUpdatedState(density)
     DisposableEffect(onToolbarClearanceProviderChanged, args.tid, toolbarScrollState) {
         onToolbarClearanceProviderChanged?.invoke(args.tid) {
-            if (latestToolbarMounted) toolbarScrollState.visibleClearanceAboveSafeAreaDp(latestDensity) else 0.dp
+            toolbarScrollState.visibleClearanceAboveSafeAreaDp(latestDensity)
         }
         onDispose { onToolbarClearanceProviderChanged?.invoke(args.tid, null) }
     }
