@@ -5,7 +5,6 @@ import android.content.ContextWrapper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
-import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
@@ -48,7 +47,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
@@ -69,7 +68,6 @@ import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import dagger.hilt.internal.GeneratedComponentManagerHolder
 import kotlin.math.roundToInt
-import kotlinx.coroutines.CancellationException
 import net.jejer.hipda.R
 import net.jejer.hipda.data.settings.ForumSwitchStyle
 import net.jejer.hipda.data.settings.PaneSplit
@@ -81,7 +79,6 @@ import net.jejer.hipda.feature.common.LocalRootSidebarMenuSpec
 import net.jejer.hipda.feature.common.RootSidebarMenuSpec
 import net.jejer.hipda.feature.common.SmsConversationArgs
 import net.jejer.hipda.feature.common.ThreadNavArgs
-import net.jejer.hipda.ui.designsystem.HiShapeTokens
 import net.jejer.hipda.ui.designsystem.HiTheme
 import net.jejer.hipda.ui.designsystem.glass.HiGlassState
 import net.jejer.hipda.ui.designsystem.glass.LocalHiGlassSuspended
@@ -120,6 +117,8 @@ private sealed interface RightPaneSlot {
 
 private data class SinglePaneLayer(val slotKey: String, val state: NextAppState, val isInteractive: Boolean, val isTopCard: Boolean)
 
+private data class PendingSinglePaneTransition(val phase: SinglePaneBackPhase, val snapshot: SinglePaneBackSnapshot, val startProgress: Float)
+
 private fun singlePaneSlotKey(
     state: NextAppState,
     destination: ShellDestination,
@@ -139,6 +138,14 @@ private fun singlePaneSlotKey(
     isSidebar -> "single:sidebar_secondary"
     state.activeMineSubPage != null -> "single:mine_sub:${sidebarSaveableKey(state.activeMineSubPage)}"
     else -> "single:mine_menu"
+}
+
+private fun singlePaneSlotDepth(state: NextAppState, destination: ShellDestination, sidebarEntry: ShellSidebarEntry, isSidebar: Boolean): Int {
+    var depth = state.detailDrilldownStack.size
+    if (!isSidebar && destination == ShellDestination.Mine && state.activeMineSubPage != null) depth += 1
+    if (sidebarEntry == ShellSidebarEntry.Settings && state.isSettingsDetailOpen) depth += 1
+    if (state.selectedThread != null || state.selectedSmsConversation != null) depth += 1
+    return depth
 }
 
 internal const val MAX_SAVED_DETAIL_STATES: Int = 20
@@ -339,44 +346,63 @@ fun MultiPaneReadingContainer(
     val isSinglePane = paneLayout.layoutMode.isSinglePaneMode()
     val singlePaneMotionScope = rememberHiMotionCoroutineScope()
     val singlePaneBackController = remember(singlePaneMotionScope) { SinglePanePredictiveBackController(singlePaneMotionScope) }
-    LaunchedEffect(isSinglePane, isActiveDestination) { if (!isSinglePane || !isActiveDestination) singlePaneBackController.resetImmediate() }
+    val singlePaneSlotTracker = remember { SinglePaneSlotTracker() }
+    LaunchedEffect(isSinglePane, paneLayout.layoutMode, isActiveDestination, reducedMotion) {
+        if (!isSinglePane || !isActiveDestination || reducedMotion ||
+            singlePaneBackController.snapshot?.let { it.layoutMode != paneLayout.layoutMode } == true
+        ) singlePaneBackController.resetImmediate()
+    }
+    if (!isSinglePane || !isActiveDestination) SideEffect { singlePaneSlotTracker.clear() }
     DisposableEffect(singlePaneBackController) { onDispose { singlePaneBackController.resetImmediate() } }
 
     val backAction = resolveMultiPaneBackAction(appState, paneLayout.layoutMode)
     if (!isSinglePane) {
         BackHandler(enabled = isActiveDestination && backAction != MultiPaneBackAction.PassToSystem) { hostViewModel.handleBack(paneLayout.layoutMode) }
     } else {
-        val latestBackContext by rememberUpdatedState(Triple(branchAppState to branchSidebarEntry, paneLayout to backAction, reducedMotion))
-        PredictiveBackHandler(enabled = isActiveDestination && backAction != MultiPaneBackAction.PassToSystem) { progressFlow ->
-            var startedTop: Pair<String, NextAppState>? = null
-            var startedUnderlayKey: String? = null
-            try {
-                progressFlow.collect { event ->
-                    val (statePair, layoutPair, isReduced) = latestBackContext
-                    if (isReduced) return@collect
-                    if (startedTop == null) {
-                        val (layout, action) = layoutPair
-                        if (!action.supportsSinglePanePredictiveBack()) return@collect
-                        val (topState, topSidebar) = statePair
-                        val underlayState = applyMultiPaneBackAction(topState, action)
-                        val topKey = singlePaneSlotKey(topState, destination, topSidebar, layout.isSidebar)
-                        val underlaySidebar = underlayState.selectedSidebarEntry.takeIf { it.toShellDestination() == destination } ?: topSidebar
-                        val underlayKey = singlePaneSlotKey(underlayState, destination, underlaySidebar, layout.isSidebar)
-                        if (topKey == underlayKey) return@collect
-                        startedTop = topKey to topState; startedUnderlayKey = underlayKey
-                        singlePaneBackController.onScrubStart(topKey, underlayKey, underlayState, event.progress)
-                    } else singlePaneBackController.onScrubProgress(event.progress)
-                }
-                val (_, layoutPair, isReduced) = latestBackContext
-                val top = startedTop; val underlayKey = startedUnderlayKey
-                if (top != null && underlayKey != null && !isReduced) singlePaneBackController.commitExit(top.first, top.second, underlayKey)
-                else singlePaneBackController.resetImmediate()
-                hostViewModel.handleBack(layoutPair.first.layoutMode)
-            } catch (e: CancellationException) {
-                if (startedTop != null) singlePaneBackController.cancelScrub(reducedMotion = latestBackContext.third)
-                throw e
-            }
+        fun resolveBackTarget(state: NextAppState): Triple<String, String, NextAppState>? {
+            val action = resolveMultiPaneBackAction(state, paneLayout.layoutMode)
+            if (state.selectedDestination != destination || !action.supportsSinglePanePredictiveBack()) return null
+            val sidebar = state.selectedSidebarEntry.takeIf { it.toShellDestination() == destination } ?: branchSidebarEntry
+            val nextState = applyMultiPaneBackAction(state, action)
+            val topKey = singlePaneSlotKey(state, destination, sidebar, paneLayout.isSidebar)
+            val nextSidebar = nextState.selectedSidebarEntry.takeIf { it.toShellDestination() == destination } ?: sidebar
+            val nextKey = singlePaneSlotKey(nextState, destination, nextSidebar, paneLayout.isSidebar)
+            return if (topKey != nextKey) Triple(topKey, nextKey, nextState) else null
         }
+        SinglePaneBackHandler(
+            enabled = isActiveDestination && backAction != MultiPaneBackAction.PassToSystem,
+            onProgress = { p ->
+                if (reducedMotion) return@SinglePaneBackHandler
+                if (singlePaneBackController.phase == SinglePaneBackPhase.Scrubbing) singlePaneBackController.onScrubProgress(p)
+                else resolveBackTarget(hostViewModel.state.value)?.let { (topKey, underlayKey, underlayState) ->
+                    singlePaneBackController.onScrubStart(topKey, underlayKey, underlayState, paneLayout.layoutMode, p)
+                }
+            },
+            onCancel = { singlePaneBackController.cancelScrub(reducedMotion, singlePaneBackController.consumeSwipeVelocity()) },
+            onComplete = {
+                val releaseVelocity = singlePaneBackController.consumeSwipeVelocity()
+                val wasScrubbing = singlePaneBackController.phase == SinglePaneBackPhase.Scrubbing
+                val scrubSnap = singlePaneBackController.snapshot; val scrubStart = singlePaneBackController.progress
+                val liveState = hostViewModel.state.value
+                val target = if (!reducedMotion) resolveBackTarget(liveState) else null
+                val matchingScrub = wasScrubbing && target != null && scrubSnap != null &&
+                    scrubSnap.layoutMode == paneLayout.layoutMode && scrubSnap.anchorSlotKey == target.first && scrubSnap.companionSlotKey == target.second
+                val startProgress = when {
+                    matchingScrub -> scrubStart
+                    target != null -> singlePaneBackController.interruptibleProgressFor(
+                        target.first, target.second, paneLayout.layoutMode,
+                        setOf(SinglePaneBackPhase.Entering, SinglePaneBackPhase.Scrubbing, SinglePaneBackPhase.Cancelling), 0f,
+                    )
+                    else -> 0f
+                }
+                val handled = hostViewModel.handleBack(paneLayout.layoutMode)
+                if (handled && target != null) {
+                    singlePaneBackController.commitExit(target.first, liveState, target.second, paneLayout.layoutMode, startProgress, if (matchingScrub) releaseVelocity else 0f)
+                } else if (handled) {
+                    singlePaneBackController.resetImmediate()
+                }
+            },
+        )
     }
 
     val navBarsBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -655,28 +681,66 @@ fun MultiPaneReadingContainer(
     // 单栏（< 600dp、矮屏、铰链退单栏）与 2 栏图标轨单栏（600–679dp）
     if (isActiveDestination) SideEffect { onMiddlePaneWidthChanged(paneLayout.middlePaneWidthDp.dp) }
     val currentSlotKey = singlePaneSlotKey(branchAppState, destination, branchSidebarEntry, paneLayout.isSidebar)
+    val currentSlotDepth = singlePaneSlotDepth(branchAppState, destination, branchSidebarEntry, paneLayout.isSidebar)
     val showDetail = branchAppState.detailDrilldownStack.isNotEmpty() || branchAppState.selectedThread != null ||
         branchAppState.selectedSmsConversation != null || (branchSidebarEntry == ShellSidebarEntry.Settings && branchAppState.isSettingsDetailOpen)
     val backPhase = singlePaneBackController.phase
     val backSnap = singlePaneBackController.snapshot
-    val validSnap = backSnap != null && backSnap.anchorSlotKey == currentSlotKey && backSnap.companionSlotKey != currentSlotKey
-    val showScrubPreview = (backPhase == SinglePaneBackPhase.Scrubbing || backPhase == SinglePaneBackPhase.Cancelling) && validSnap
-    val showCommitExit = backPhase == SinglePaneBackPhase.Committing && validSnap
-    if (backPhase != SinglePaneBackPhase.Idle && !showScrubPreview && !showCommitExit) SideEffect { singlePaneBackController.resetImmediate() }
+    val controllerHasValidSnap = backPhase != SinglePaneBackPhase.Idle &&
+        backSnap != null && backSnap.layoutMode == paneLayout.layoutMode &&
+        backSnap.anchorSlotKey == currentSlotKey && backSnap.companionSlotKey != currentSlotKey
+    val prevTrackedState = singlePaneSlotTracker.state
+    val pendingTransition = if (isActiveDestination && !reducedMotion && singlePaneSlotTracker.active &&
+        singlePaneSlotTracker.layoutMode == paneLayout.layoutMode &&
+        singlePaneSlotTracker.slotKey != currentSlotKey && prevTrackedState != null &&
+        !(backPhase == SinglePaneBackPhase.Committing && controllerHasValidSnap)
+    ) {
+        val prevKey = singlePaneSlotTracker.slotKey; val prevDepth = singlePaneSlotTracker.depth
+        val forwardFromDrilldown = prevTrackedState.detailDrilldownStack.isNotEmpty() &&
+            branchAppState.selectedThread != null && branchAppState.selectedThread.tid != prevTrackedState.selectedThread?.tid
+        when {
+            currentSlotDepth > prevDepth || forwardFromDrilldown -> PendingSinglePaneTransition(
+                SinglePaneBackPhase.Entering, SinglePaneBackSnapshot(currentSlotKey, prevKey, prevTrackedState, paneLayout.layoutMode),
+                singlePaneBackController.interruptibleProgressFor(prevKey, currentSlotKey, paneLayout.layoutMode, setOf(SinglePaneBackPhase.Committing), 1f),
+            )
+            currentSlotDepth < prevDepth -> PendingSinglePaneTransition(
+                SinglePaneBackPhase.Committing, SinglePaneBackSnapshot(currentSlotKey, prevKey, prevTrackedState, paneLayout.layoutMode),
+                singlePaneBackController.interruptibleProgressFor(prevKey, currentSlotKey, paneLayout.layoutMode, setOf(SinglePaneBackPhase.Entering, SinglePaneBackPhase.Scrubbing, SinglePaneBackPhase.Cancelling), 0f),
+            )
+            else -> null
+        }
+    } else null
 
-    var singlePaneWidthPx by remember { mutableFloatStateOf(0f) }
+    val effectivePhase = pendingTransition?.phase ?: if (controllerHasValidSnap) backPhase else SinglePaneBackPhase.Idle
+    val effectiveSnap = pendingTransition?.snapshot ?: if (controllerHasValidSnap) backSnap else null
+    val isTransitioning = effectivePhase != SinglePaneBackPhase.Idle && effectiveSnap != null
+    SideEffect {
+        when (pendingTransition?.phase) {
+            SinglePaneBackPhase.Entering -> singlePaneBackController.startEnter(pendingTransition.snapshot.anchorSlotKey, pendingTransition.snapshot.companionSlotKey, pendingTransition.snapshot.companionState, paneLayout.layoutMode, pendingTransition.startProgress)
+            SinglePaneBackPhase.Committing -> singlePaneBackController.commitExit(pendingTransition.snapshot.companionSlotKey, pendingTransition.snapshot.companionState, pendingTransition.snapshot.anchorSlotKey, paneLayout.layoutMode, pendingTransition.startProgress, 0f)
+            else -> if (backPhase != SinglePaneBackPhase.Idle && !controllerHasValidSnap) singlePaneBackController.resetImmediate()
+        }
+        if (isActiveDestination) singlePaneSlotTracker.update(paneLayout.layoutMode, currentSlotKey, currentSlotDepth, branchAppState) else singlePaneSlotTracker.clear()
+    }
+
     var singlePaneRootLeftPx by remember { mutableFloatStateOf(0f) }
     val backDispatcher by rememberUpdatedState(LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher)
+    val latestBackController by rememberUpdatedState(singlePaneBackController)
     val systemGestureLeftPx by rememberUpdatedState(WindowInsets.systemGestures.getLeft(density, LocalLayoutDirection.current).toFloat())
     val singleSwipeEnabled = isActiveDestination && isSinglePaneSwipeBackEnabled(paneLayout.layoutMode, backAction, swipeBackEnabled, hasSwipeBackOverlay)
     val realBackOwner = LocalOnBackPressedDispatcherOwner.current
     val realNavOwner = LocalNavigationEventDispatcherOwner.current
     val inertBackOwner = rememberInertBackDispatcherOwner()
     val bgColor = MaterialTheme.colorScheme.background; val scrimColor = MaterialTheme.colorScheme.scrim
-    val shadowElevationPxBase = with(density) { SINGLE_PANE_PREDICTIVE_SHADOW_ELEVATION.toPx() }
 
     @Composable
-    fun RenderSingleSlotContent(slotState: NextAppState, applyRootGlass: Boolean) {
+    fun RenderSingleSlotContent(
+        slotState: NextAppState,
+        applyRootGlass: Boolean,
+        onBackAction: () -> Unit,
+        onDrilldownBack: () -> Unit,
+        onMineSubBack: () -> Unit,
+    ) {
         val slotSidebar = slotState.selectedSidebarEntry.takeIf { it.toShellDestination() == destination } ?: branchSidebarEntry
         val rootGlass = if (applyRootGlass && destination != ShellDestination.Forum) listGlassModifier else Modifier
         val slotIsRoot = slotState.detailDrilldownStack.isEmpty() &&
@@ -688,31 +752,32 @@ fun MultiPaneReadingContainer(
             Box(Modifier.fillMaxSize().then(rootGlass)) {
                 when {
                     slotState.detailDrilldownStack.isNotEmpty() -> when (val e = slotState.detailDrilldownStack.last()) {
-                        is DetailDrilldownEntry.UserProfile -> currentUserProfile(e, true, hostViewModel::popDetailDrilldown, detailPanePadding)
-                        is DetailDrilldownEntry.SmsConversation -> currentSmsConversation(e.args, true, hostViewModel::popDetailDrilldown, detailPanePadding)
+                        is DetailDrilldownEntry.UserProfile -> currentUserProfile(e, true, onDrilldownBack, detailPanePadding)
+                        is DetailDrilldownEntry.SmsConversation -> currentSmsConversation(e.args, true, onDrilldownBack, detailPanePadding)
                     }
-                    slotState.selectedThread != null -> detailMovableFor(slotState.selectedThread.tid)(slotState.selectedThread, rootDetailChrome, detailPanePadding) { hostViewModel.handleBack(paneLayout.layoutMode) }
-                    slotState.selectedSmsConversation != null -> currentSmsConversation(slotState.selectedSmsConversation, true, { hostViewModel.handleBack(paneLayout.layoutMode) }, detailPanePadding)
+                    slotState.selectedThread != null -> detailMovableFor(slotState.selectedThread.tid)(slotState.selectedThread, rootDetailChrome, detailPanePadding, onBackAction)
+                    slotState.selectedSmsConversation != null -> currentSmsConversation(slotState.selectedSmsConversation, true, onBackAction, detailPanePadding)
                     slotSidebar == ShellSidebarEntry.Settings && slotState.isSettingsDetailOpen -> currentSettingsDetail(detailPanePadding)
                     destination == ShellDestination.Forum -> forumMovable(slotState.activeForumSource, forumChromeSpec, contentPadding)
                     destination == ShellDestination.Messages -> secondaryMovableFor(slotState.activeMessageEntry)(slotState.activeMessageEntry, false, null, contentPadding)
                     destination == ShellDestination.Search -> secondaryMovableFor(ShellSidebarEntry.Search)(ShellSidebarEntry.Search, false, null, contentPadding)
                     paneLayout.isSidebar -> secondaryMovableFor(slotSidebar)(slotSidebar, false, null, contentPadding)
-                    slotState.activeMineSubPage != null -> secondaryMovableFor(slotState.activeMineSubPage)(slotState.activeMineSubPage, true, { hostViewModel.returnToMineMenu(false) }, contentPadding)
-                    else -> currentMineMenu(contentPadding)
+                    slotState.activeMineSubPage != null -> secondaryMovableFor(slotState.activeMineSubPage)(slotState.activeMineSubPage, true, onMineSubBack, contentPadding)
+                    else -> saveableStateHolder.SaveableStateProvider("single:mine_menu") { currentMineMenu(contentPadding) }
                 }
             }
         }
     }
 
     val activeLayers = when {
-        showScrubPreview -> listOf(
-            SinglePaneLayer(backSnap.companionSlotKey, backSnap.companionState, isInteractive = false, isTopCard = false),
+        effectiveSnap != null && (effectivePhase == SinglePaneBackPhase.Scrubbing ||
+            effectivePhase == SinglePaneBackPhase.Cancelling || effectivePhase == SinglePaneBackPhase.Entering) -> listOf(
+            SinglePaneLayer(effectiveSnap.companionSlotKey, effectiveSnap.companionState, isInteractive = false, isTopCard = false),
             SinglePaneLayer(currentSlotKey, branchAppState, isInteractive = true, isTopCard = true),
         )
-        showCommitExit -> listOf(
+        effectiveSnap != null && effectivePhase == SinglePaneBackPhase.Committing -> listOf(
             SinglePaneLayer(currentSlotKey, branchAppState, isInteractive = true, isTopCard = false),
-            SinglePaneLayer(backSnap.companionSlotKey, backSnap.companionState, isInteractive = false, isTopCard = true),
+            SinglePaneLayer(effectiveSnap.companionSlotKey, effectiveSnap.companionState, isInteractive = false, isTopCard = true),
         )
         else -> listOf(SinglePaneLayer(currentSlotKey, branchAppState, isInteractive = true, isTopCard = false))
     }
@@ -720,32 +785,40 @@ fun MultiPaneReadingContainer(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .onGloballyPositioned { singlePaneWidthPx = it.size.width.toFloat(); singlePaneRootLeftPx = it.positionInRoot().x }
-            .singlePaneSwipeBack(singleSwipeEnabled, { backDispatcher }, { singlePaneRootLeftPx }, { systemGestureLeftPx }),
+            .then(if (isTransitioning) Modifier.clipToBounds() else Modifier)
+            .onGloballyPositioned { singlePaneRootLeftPx = it.positionInRoot().x }
+            .singlePaneSwipeBack(
+                enabled = singleSwipeEnabled,
+                getDispatcher = { backDispatcher },
+                getRootOffsetXPx = { singlePaneRootLeftPx },
+                getSystemGestureLeftPx = { systemGestureLeftPx },
+                onSwipeStart = { latestBackController.clearSwipeVelocity() },
+                onSwipeRelease = { latestBackController.onInteriorSwipeReleased(it) },
+                onSwipeEnd = { latestBackController.clearSwipeVelocity() },
+            ),
     ) {
-        val activeTransform = if (showScrubPreview || showCommitExit) {
-            computeSinglePaneBackTransform(singlePaneBackController.scrubProgress, singlePaneBackController.exitProgress, singlePaneWidthPx)
-        } else null
         for (layer in activeLayers) {
             key(layer.slotKey) {
-                val layerModifier = if (layer.isTopCard && activeTransform != null) {
-                    Modifier.fillMaxSize().graphicsLayer {
-                        scaleX = activeTransform.topScale; scaleY = activeTransform.topScale
-                        translationX = activeTransform.topTranslationX; alpha = activeTransform.topAlpha
-                        shape = HiShapeTokens.Large; clip = activeTransform.topShadowFraction > 0f
-                        shadowElevation = shadowElevationPxBase * activeTransform.topShadowFraction
-                    }.background(bgColor)
-                } else Modifier.fillMaxSize()
-                Box(modifier = layerModifier) {
+                val latestLayerInteractive by rememberUpdatedState(layer.isInteractive)
+                val handleSingleBack = remember(hostViewModel, paneLayout.layoutMode) { { if (latestLayerInteractive) { hostViewModel.handleBack(paneLayout.layoutMode) } } }
+                val handleDrilldownBack = remember(hostViewModel) { { if (latestLayerInteractive) hostViewModel.popDetailDrilldown() } }
+                val handleMineSubBack = remember(hostViewModel) { { if (latestLayerInteractive) hostViewModel.returnToMineMenu(false) } }
+                Box(
+                    modifier = Modifier.singlePaneTransitionLayer(
+                        isTransitioning = isTransitioning,
+                        isTopCard = layer.isTopCard,
+                        isInteractive = layer.isInteractive,
+                        bgColor = bgColor,
+                        scrimColor = scrimColor,
+                        progressProvider = { singlePaneBackController.progress },
+                    ),
+                ) {
                     CompositionLocalProvider(
-                        // B3：跟手与退场期间底层（Underlay/ActiveUnderlay）与退场顶层统一挂起液态玻璃，守住全屏 3 块上限
-                        LocalHiGlassSuspended provides (LocalHiGlassSuspended.current || (activeTransform != null && !(layer.isInteractive && layer.isTopCard))),
+                        // B3：跟手、进入与退场期间底层与退场顶层统一挂起液态玻璃，守住全屏 3 块上限
+                        LocalHiGlassSuspended provides (LocalHiGlassSuspended.current || (isTransitioning && !(layer.isInteractive && layer.isTopCard))),
                         LocalOnBackPressedDispatcherOwner provides (if (layer.isInteractive && realBackOwner != null) realBackOwner else inertBackOwner),
                         LocalNavigationEventDispatcherOwner provides (if (layer.isInteractive && realNavOwner != null) realNavOwner else inertBackOwner),
-                    ) { RenderSingleSlotContent(layer.state, applyRootGlass = activeTransform == null && !showDetail) }
-                    if (!layer.isTopCard && activeTransform != null && activeTransform.underlayScrimAlpha > 0f) {
-                        Box(Modifier.fillMaxSize().background(scrimColor.copy(alpha = activeTransform.underlayScrimAlpha)))
-                    }
+                    ) { RenderSingleSlotContent(layer.state, !isTransitioning && !showDetail, handleSingleBack, handleDrilldownBack, handleMineSubBack) }
                 }
             }
         }

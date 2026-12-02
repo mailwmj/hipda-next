@@ -63,6 +63,9 @@ class SinglePaneSwipeBackScreenshotTest {
         }
         composeRule.waitForIdle()
 
+        val rootWidth = composeRule.onRoot().fetchSemanticsNode().boundsInRoot.width
+        val listItemRestX = composeRule.onNodeWithText("入手一台二手便携墨水屏做随身书单记录，聊聊一周感受").fetchSemanticsNode().positionInRoot.x
+
         composeRule.onNodeWithText("折腾折叠屏客户端：三栏阅读与实时液态玻璃深度体验").performClick()
         composeRule.waitForIdle()
         val backRest = composeRule.onNodeWithContentDescription("返回").fetchSemanticsNode().boundsInRoot
@@ -75,7 +78,10 @@ class SinglePaneSwipeBackScreenshotTest {
         composeRule.waitForIdle()
 
         val backHalf = composeRule.onNodeWithContentDescription("返回").fetchSemanticsNode().boundsInRoot
-        assertEquals("进度 0.5 截图必须处于 0.95±0.01 缩放态", 0.95f, backHalf.width / backRest.width, 0.01f)
+        val listItemHalfX = composeRule.onNodeWithText("入手一台二手便携墨水屏做随身书单记录，聊聊一周感受").fetchSemanticsNode().positionInRoot.x
+        assertEquals("进度 0.5 截图必须保持 1.0 无缩放", 1.0f, backHalf.width / backRest.width, 0.005f)
+        assertEquals("进度 0.5 截图当前页应 1:1 右移半屏", rootWidth * 0.5f, backHalf.left - backRest.left, 1.5f)
+        assertEquals("进度 0.5 截图下层页应位于 -w/6 视差位", -rootWidth / 6f, listItemHalfX - listItemRestX, 1.5f)
         composeRule.onNodeWithText("入手一台二手便携墨水屏做随身书单记录，聊聊一周感受").assertIsDisplayed()
         composeRule.assertGlassSurfaceCountAtMost(HiGlassTokens.MaxGlassSurfacesOnScreen)
         composeRule.onRoot().captureHiSnapshot(name)
