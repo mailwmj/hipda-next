@@ -198,7 +198,7 @@ class QuickReplyScreenshotTest {
         composeRule.waitForIdle()
 
         if (prefillText.isNotEmpty()) {
-            composeRule.onNodeWithContentDescription("回复 linus_hi").performTextInput(prefillText)
+            composeRule.onNodeWithContentDescription("输入回复内容").performTextInput(prefillText)
             composeRule.waitForIdle()
         }
         if (simulatedImeDp > 0) {

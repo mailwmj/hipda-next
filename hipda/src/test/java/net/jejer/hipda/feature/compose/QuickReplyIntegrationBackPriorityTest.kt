@@ -144,7 +144,7 @@ class QuickReplyIntegrationBackPriorityTest {
         // 2. 打开快速回复面板并输入草稿
         composeRule.onNodeWithText("回复").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithContentDescription("回复 楼层作者1").performTextInput("待保存返回草稿")
+        composeRule.onNodeWithContentDescription("输入回复内容").performTextInput("待保存返回草稿")
         composeRule.waitForIdle()
 
         // 3. 在快速回复打开状态下展开 749dp 模态侧栏抽屉（ModalDrawer）并点击打开 LoginOverlay
@@ -222,7 +222,7 @@ class QuickReplyIntegrationBackPriorityTest {
             composeRule.waitForIdle()
             composeRule.onNodeWithText("回复").performClick()
             composeRule.waitForIdle()
-            composeRule.onNodeWithContentDescription("回复 楼层作者1").performTextInput("铰链右栏草稿")
+            composeRule.onNodeWithContentDescription("输入回复内容").performTextInput("铰链右栏草稿")
             composeRule.waitForIdle()
 
             // 1. 铰链双栏下快速回复面板严格位于铰链右侧（≥ 378dp）且不溢出右缘
@@ -297,7 +297,7 @@ class QuickReplyIntegrationBackPriorityTest {
 
         composeRule.onNodeWithText("回复").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithContentDescription("回复 linus_hi").performTextInput("看图下方草稿")
+        composeRule.onNodeWithContentDescription("输入回复内容").performTextInput("看图下方草稿")
         composeRule.waitForIdle()
         assertEquals(2, composeRule.onAllNodes(SemanticsMatcher.expectValue(HiGlassMarker, true), useUnmergedTree = true).fetchSemanticsNodes().size)
         assertEquals(2, composeRule.onAllNodes(SemanticsMatcher.expectValue(HiGlassBlurActive, true), useUnmergedTree = true).fetchSemanticsNodes().size)

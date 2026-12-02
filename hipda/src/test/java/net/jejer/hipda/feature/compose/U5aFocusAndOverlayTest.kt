@@ -188,7 +188,7 @@ class U5aFocusAndOverlayTest {
         composeRule.onNodeWithText("回复").performClick()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithContentDescription("回复 楼层作者1").performTextInput("abc")
+        composeRule.onNodeWithContentDescription("输入回复内容").performTextInput("abc")
         composeRule.waitForIdle()
         val showsBeforeExpand = kb.showCalls.get()
         val hidesBeforeExpand = kb.hideCalls.get()
@@ -203,7 +203,7 @@ class U5aFocusAndOverlayTest {
         assertEquals(3, editorVm.uiState.value.body.activeSelectionStart)
         assertEquals(3, editorVm.uiState.value.body.activeSelectionEnd)
 
-        val bodyField = composeRule.onNodeWithContentDescription("回复 楼层作者1")
+        val bodyField = composeRule.onNodeWithContentDescription("回复")
         bodyField.assertIsFocused()
         val selRange = bodyField.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange]
         assertEquals("光标必须位于交接文本「abc」末尾", TextRange(3, 3), selRange)
@@ -234,7 +234,7 @@ class U5aFocusAndOverlayTest {
             vm.open(FullEditorRequest.fromHandoff(FullEditorHandoff("2609001", 2, "模态正文", 4, 4, threadAuthor = "linus_hi")))
         }
         composeRule.waitForIdle()
-        composeRule.onNodeWithContentDescription("回复 linus_hi").assertIsFocused()
+        composeRule.onNodeWithContentDescription("回复").assertIsFocused()
         assertTrue("CenteredModal 必须弹键盘", kb.showCalls.get() >= 1)
 
         val showsBeforeRightPane = kb.showCalls.get()
@@ -244,7 +244,7 @@ class U5aFocusAndOverlayTest {
             vm.open(FullEditorRequest.fromHandoff(FullEditorHandoff("2609002", 2, "右栏正文", 4, 4, threadAuthor = "alice")))
         }
         composeRule.waitForIdle()
-        composeRule.onNodeWithContentDescription("回复 alice").assertIsFocused()
+        composeRule.onNodeWithContentDescription("回复").assertIsFocused()
         assertTrue("RightPane 必须弹键盘", kb.showCalls.get() > showsBeforeRightPane)
     }
 

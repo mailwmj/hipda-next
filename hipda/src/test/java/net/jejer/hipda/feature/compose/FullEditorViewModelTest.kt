@@ -521,6 +521,72 @@ class FullEditorViewModelTest {
         collectJob.cancel()
     }
 
+    /** U32 验收 4（完整编辑器路径）：草稿 `quotePid = "p9"` 使整帖回复恢复成 `QuotePost` 并交接至完整编辑器，点 `清空` 还原为 `ReplyThread` 并提交 `PostSubmitRequest.ReplyThread`。 */
+    @Test
+    fun u32_clearRestoredQuoteDraft_restoresReplyThreadAndSubmitsReplyThread() = runTest(testDispatcher) {
+        val tid = "2608199"
+        val replyKey = DraftKey.reply(tid)
+        val postRepo = FakePostRepository(
+            initialDrafts = mapOf(
+                replyKey.value to DraftEntity(replyKey.value, content = "半截引用草稿正文", quotePid = "p9", updatedAt = 1_000L),
+            ),
+        )
+        val authRepo = FakeQuickReplyAuthRepository()
+        val qrVm = QuickReplyViewModel(postRepo, authRepo) { 10_000L }
+        val editorVm = FullEditorViewModel(postRepo, FakeImageUploadRepository(), authRepo, FakeComposeSettingsRepository()) { 10_000L }
+
+        // 1. 底部回复以 ReplyThread 打开，被草稿 quotePid="p9" 恢复为 QuotePost，再展开至完整编辑器
+        qrVm.open(QuickReplyTarget(tid = tid, fid = 2, mode = QuickReplyMode.ReplyThread, threadAuthor = "楼主A")) { pid ->
+            if (pid == "p9") 9 to "末楼作者" else null
+        }
+        advanceUntilIdle()
+        assertEquals(QuickReplyMode.QuotePost, qrVm.uiState.value.target.mode)
+        val handoff = qrVm.onHandoffToFullEditor(qrVm.uiState.value.text, 4, 4, openImagePickerImmediately = false)
+
+        editorVm.open(FullEditorRequest.fromHandoff(handoff))
+        advanceUntilIdle()
+        val openedMode = editorVm.uiState.value.mode
+        assertTrue("交接进入完整编辑器时应处于草稿恢复的 QuotePost", openedMode is FullEditorMode.QuotePost && openedMode.targetPid == "p9")
+        assertTrue(editorVm.uiState.value.showDraftRestoredBanner)
+
+        // 2. 点横条「清空」：删除草稿并将模式还原为 ReplyThread，同时重拉 ReplyThread 的 PrePost
+        editorVm.clearRestoredDraft()
+        advanceUntilIdle()
+        val clearedMode = editorVm.uiState.value.mode
+        assertTrue("点清空后模式必须还原为 ReplyThread，实际：$clearedMode", clearedMode is FullEditorMode.ReplyThread)
+        assertEquals(tid, (clearedMode as FullEditorMode.ReplyThread).tid)
+        assertFalse(editorVm.uiState.value.showDraftRestoredBanner)
+        assertNull(postRepo.draftFor(replyKey))
+        assertTrue("还原为 ReplyThread 后应拉取 ReplyThread PrePost", postRepo.prePostRequests.last() is PrePostRequest.ReplyThread)
+
+        // 3. 重新输入正文并提交：必须捕获 PostSubmitRequest.ReplyThread
+        editorVm.onTextBlockChanged(editorVm.uiState.value.body.firstTextBlockId, "清空引用草稿后单独回复主帖", 13, 13)
+        editorVm.submit()
+        advanceUntilIdle()
+        val submitted = postRepo.submitRequests.single()
+        assertTrue("完整编辑器清空后再提交必须为 ReplyThread，实际：$submitted", submitted is PostSubmitRequest.ReplyThread)
+        assertEquals(tid, (submitted as PostSubmitRequest.ReplyThread).tid)
+        assertEquals("清空引用草稿后单独回复主帖", submitted.content)
+
+        // 4. 反例：显式引用楼层 p5 且库中旧草稿来自不同楼层 p3 时，点清空保留 QuotePost(p5)
+        val tid2 = "2608200"
+        val key2 = DraftKey.reply(tid2)
+        postRepo.saveDraft(key2, content = "另一楼层草稿", quotePid = "p3")
+        editorVm.open(
+            FullEditorRequest.fromHandoff(
+                FullEditorHandoff(
+                    tid = tid2, fid = 2, text = "另一楼层草稿", selectionStart = 6, selectionEnd = 6,
+                    quotePid = "p5", quoteAuthor = "某人", quoteFloor = 5, hadPersistedDraft = true, showDraftRestoredBanner = true,
+                ),
+            ),
+        )
+        advanceUntilIdle()
+        editorVm.clearRestoredDraft()
+        advanceUntilIdle()
+        val keptMode = editorVm.uiState.value.mode
+        assertTrue("非草稿恢复来源的 QuotePost(p5) 清空后应保持 QuotePost(p5)", keptMode is FullEditorMode.QuotePost && keptMode.targetPid == "p5")
+    }
+
     @Test
     fun u3_hasSendableContent_coversEmptyWhitespaceTextInlineImageAndUploadedAttachments_withoutChangingCanTapSend() = runTest(testDispatcher) {
         val uploadStream = MutableSharedFlow<ImageUploadProgress>(extraBufferCapacity = 4)

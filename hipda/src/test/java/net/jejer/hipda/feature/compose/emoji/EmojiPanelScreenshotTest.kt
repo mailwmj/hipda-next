@@ -237,7 +237,7 @@ class EmojiPanelScreenshotTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("回复").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithContentDescription("回复 linus_hi").performTextInput("快速回复内原地切表情面板 :) ")
+        composeRule.onNodeWithContentDescription("输入回复内容").performTextInput("快速回复内原地切表情面板 :) ")
         composeRule.waitForIdle()
         composeRule.onNodeWithContentDescription("表情").performClick()
         composeRule.waitForIdle()

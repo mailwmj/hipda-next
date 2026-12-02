@@ -410,7 +410,11 @@ fun QuickReplySheet(
             uiState.showDraftRestoredBanner, uiState.inlineError != null, uiState.inlineError?.uiError?.action != null,
             innerBottomPadding, oneLineBodyPx, ctxLinePx, smallLinePx, suppressContextRow = suppressContextRow,
         )
-        val inputPlaceholder = if (plan.showContext) stringResource(R.string.compose_reply_body_hint) else contextLabel
+        val inputPlaceholder = if (plan.showContext || uiState.target.mode == QuickReplyMode.ReplyThread) {
+            stringResource(R.string.compose_reply_body_hint)
+        } else {
+            contextLabel
+        }
         LaunchedEffect(uiState.inlineError, plan.shedErrorToSnackbar) {
             val err = uiState.inlineError
             if (err != null && plan.shedErrorToSnackbar) {
@@ -532,12 +536,18 @@ private fun resolveInlineErrorContent(context: android.content.Context, error: Q
 }
 
 @Composable
-private fun resolveReplyContextLabel(target: QuickReplyTarget): String = when {
-    target.mode == QuickReplyMode.QuotePost && target.targetFloor != null && !target.targetAuthor.isNullOrBlank() ->
-        stringResource(R.string.compose_quote_placeholder_floor_user, target.targetFloor, target.targetAuthor)
-    !target.targetAuthor.isNullOrBlank() -> stringResource(R.string.compose_reply_placeholder_user, target.targetAuthor)
-    !target.threadAuthor.isNullOrBlank() -> stringResource(R.string.compose_reply_placeholder_user, target.threadAuthor)
-    else -> stringResource(R.string.compose_reply_placeholder_default)
+private fun resolveReplyContextLabel(target: QuickReplyTarget): String = when (target.mode) {
+    QuickReplyMode.ReplyThread -> stringResource(R.string.compose_reply_placeholder_default)
+    QuickReplyMode.ReplyPost -> target.targetAuthor?.takeIf { it.isNotBlank() }
+        ?.let { stringResource(R.string.compose_reply_placeholder_user, it) }
+        ?: stringResource(R.string.compose_reply_placeholder_default)
+    QuickReplyMode.QuotePost -> when {
+        target.targetFloor != null && !target.targetAuthor.isNullOrBlank() ->
+            stringResource(R.string.compose_quote_placeholder_floor_user, target.targetFloor, target.targetAuthor)
+        !target.targetAuthor.isNullOrBlank() ->
+            stringResource(R.string.compose_reply_placeholder_user, target.targetAuthor)
+        else -> stringResource(R.string.compose_title_quote_reply)
+    }
 }
 
 @Composable

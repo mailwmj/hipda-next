@@ -159,6 +159,88 @@ class QuickReplyViewModelTest {
         assertFalse(vm.uiState.value.showDraftRestoredBanner)
     }
 
+    /** U32 验收 4 & 防同类：草稿 `quotePid = "p9"` 将 `ReplyThread` 恢复为 `QuotePost` 后，点 `清空` 须还原打开时的原始目标并提交 `ReplyThread`。 */
+    @Test
+    fun u32_clearRestoredQuoteDraft_restoresOpenedReplyThreadTargetAndSubmitsReplyThread() = runTest(testDispatcher) {
+        val tid = "2605099"
+        val draftKey = DraftKey.reply(tid)
+        val repo = FakePostRepository(
+            initialDrafts = mapOf(
+                draftKey.value to DraftEntity(draftKey.value, content = "半截引用草稿", quotePid = "p9", updatedAt = 1_000L),
+            ),
+        )
+        val vm = QuickReplyViewModel(repo, FakeQuickReplyAuthRepository(), clockMs = { 10_000L })
+
+        vm.open(QuickReplyTarget(tid = tid, fid = 2, mode = QuickReplyMode.ReplyThread, threadAuthor = "楼主A")) { pid ->
+            if (pid == "p9") 9 to "末楼作者" else null
+        }
+        advanceUntilIdle()
+        assertEquals(QuickReplyMode.QuotePost, vm.uiState.value.target.mode)
+        assertEquals("p9", vm.uiState.value.target.targetPid)
+        assertEquals(9, vm.uiState.value.target.targetFloor)
+        assertEquals("末楼作者", vm.uiState.value.target.targetAuthor)
+        assertTrue(vm.uiState.value.showDraftRestoredBanner)
+
+        vm.clearRestoredDraft()
+        advanceUntilIdle()
+        assertEquals(QuickReplyMode.ReplyThread, vm.uiState.value.target.mode)
+        assertNull(vm.uiState.value.target.targetPid)
+        assertNull(vm.uiState.value.target.targetAuthor)
+        assertNull(vm.uiState.value.target.targetFloor)
+        assertEquals("楼主A", vm.uiState.value.target.threadAuthor)
+        assertEquals("", vm.uiState.value.text)
+        assertFalse(vm.uiState.value.showDraftRestoredBanner)
+        assertNull(repo.draftFor(draftKey))
+
+        // 清空后继续输入并退出保存的新草稿不得再带旧 quotePid
+        vm.onTextChanged("清空后再打半截")
+        vm.onDismissSession()
+        advanceUntilIdle()
+        assertEquals("清空后再打半截", repo.draftFor(draftKey)?.content)
+        assertNull("清空后重存的整帖草稿不得残留旧 quotePid", repo.draftFor(draftKey)?.quotePid)
+
+        // 重开并再次清空后输入提交：必须捕获 PostSubmitRequest.ReplyThread
+        vm.open(QuickReplyTarget(tid = tid, fid = 2, mode = QuickReplyMode.ReplyThread, threadAuthor = "楼主A"))
+        advanceUntilIdle()
+        vm.clearRestoredDraft()
+        advanceUntilIdle()
+        vm.onTextChanged("单独回复主帖内容")
+        vm.submit()
+        advanceUntilIdle()
+        val req = repo.submitRequests.single()
+        assertTrue("清空引用草稿后再提交必须为 ReplyThread，实际：$req", req is PostSubmitRequest.ReplyThread)
+        assertEquals(tid, (req as PostSubmitRequest.ReplyThread).tid)
+        assertEquals("单独回复主帖内容", req.content)
+
+        // 反例（防同类不变量）：显式以 QuotePost 打开且存在草稿时，点清空应回到打开时的 QuotePost 目标
+        val tid2 = "2605100"
+        val key2 = DraftKey.reply(tid2)
+        repo.saveDraft(key2, content = "某条旧草稿", quotePid = "p3")
+        vm.open(QuickReplyTarget(tid = tid2, fid = 2, mode = QuickReplyMode.QuotePost, targetPid = "p5", targetAuthor = "某人", targetFloor = 5))
+        advanceUntilIdle()
+        vm.clearRestoredDraft()
+        advanceUntilIdle()
+        assertEquals(QuickReplyMode.QuotePost, vm.uiState.value.target.mode)
+        assertEquals("p5", vm.uiState.value.target.targetPid)
+    }
+
+    /** U32 验收 5（ViewModel 侧）：无草稿时以 `ReplyThread` 打开并提交，捕获的请求为 `PostSubmitRequest.ReplyThread`。 */
+    @Test
+    fun u32_noDraftReplyThread_submitsReplyThread() = runTest(testDispatcher) {
+        val repo = FakePostRepository()
+        val vm = QuickReplyViewModel(repo, FakeQuickReplyAuthRepository(), clockMs = { 10_000L })
+        vm.open(QuickReplyTarget(tid = "2605101", fid = 2, mode = QuickReplyMode.ReplyThread, threadAuthor = "楼主A"))
+        advanceUntilIdle()
+        assertEquals(QuickReplyMode.ReplyThread, vm.uiState.value.target.mode)
+        assertNull(vm.uiState.value.target.targetPid)
+        vm.onTextChanged("无草稿整帖回复")
+        vm.submit()
+        advanceUntilIdle()
+        val req = repo.submitRequests.single()
+        assertTrue(req is PostSubmitRequest.ReplyThread)
+        assertEquals("2605101", (req as PostSubmitRequest.ReplyThread).tid)
+    }
+
     @Test
     fun draftAutoSave_blankNoOp_nonEmptySavesAndDiscardDeletes_sameAsLastSubmittedSkips() = runTest(testDispatcher) {
         val draftKey = DraftKey.reply("2605003")

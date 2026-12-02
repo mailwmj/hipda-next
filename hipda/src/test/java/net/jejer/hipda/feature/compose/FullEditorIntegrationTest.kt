@@ -548,7 +548,7 @@ class FullEditorIntegrationTest {
         composeRule.runOnIdle { editorVm.onPickImages(listOf(Uri.parse("content://probe.test/img/1"))) }
         composeRule.waitForIdle()
 
-        val bodyField = composeRule.onNodeWithContentDescription("回复 楼层作者1")
+        val bodyField = composeRule.onNodeWithContentDescription("回复")
         bodyField.assertIsFocused()
         bodyField.performTextInput("前段后段")
         composeRule.waitForIdle()
@@ -832,13 +832,13 @@ class FullEditorIntegrationTest {
             return buf[sampleY * img.width + sampleX]
         }
 
-        // 1. ReplyThread（全屏态）：单行标题「回复 linus_hi」，无独立「回复」副/主标题重复；正文视觉无占位但无障碍描述保留
+        // 1. ReplyThread（全屏态）：单行标题「回复」（不带楼主名）；正文视觉无占位但无障碍描述保留
         assertEquals("全屏态左上角应为「返回」", 1, composeRule.onAllNodesWithContentDescription("返回").fetchSemanticsNodes().size)
         assertEquals("全屏态不应显示「关闭」", 0, composeRule.onAllNodesWithContentDescription("关闭").fetchSemanticsNodes().size)
-        assertEquals("顶栏「回复 linus_hi」只应出现一次，正文不重复视觉占位", 1, composeRule.onAllNodesWithText("回复 linus_hi").fetchSemanticsNodes().size)
-        assertEquals("回复态顶栏不得再拆出单独「回复」行", 0, composeRule.onAllNodesWithText("回复").fetchSemanticsNodes().size)
+        assertEquals("顶栏「回复」只应出现一次，正文不重复视觉占位", 1, composeRule.onAllNodesWithText("回复").fetchSemanticsNodes().size)
+        assertEquals("ReplyThread 不得显示楼主名", 0, composeRule.onAllNodesWithText("linus_hi", substring = true).fetchSemanticsNodes().size)
         assertEquals("回复态正文不得显示「正文」占位", 0, composeRule.onAllNodesWithText("正文").fetchSemanticsNodes().size)
-        composeRule.onNodeWithContentDescription("回复 linus_hi").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("回复").assertIsDisplayed()
 
         // 空态发送按钮：无底色（胶囊底缘与顶栏 surface 同色），32dp 视觉高 + 48dp 触控区，可点击且触发「内容至少 6 个字」
         assertSendButtonGeometry("ReplyThread 空态发送钮")
@@ -848,7 +848,7 @@ class FullEditorIntegrationTest {
         composeRule.onNodeWithText("内容至少 6 个字").assertIsDisplayed()
 
         // 输入内容后：视觉胶囊切换为实心 primary 底色（像素显著变化），几何仍为 32dp/48dp
-        composeRule.onNodeWithContentDescription("回复 linus_hi").performTextInput("输入有效回复内容")
+        composeRule.onNodeWithContentDescription("回复").performTextInput("输入有效回复内容")
         composeRule.waitForIdle()
         assertSendButtonGeometry("ReplyThread 有内容发送钮")
         val filledPillPixel = sampleSendPillEdgeRgb()
@@ -895,6 +895,37 @@ class FullEditorIntegrationTest {
         composeRule.onNodeWithContentDescription("关闭").performClick()
         composeRule.waitForIdle()
         assertFalse("点击模态左上关闭按钮必须关闭编辑器", vm.uiState.value.isOpen)
+    }
+
+    /** U32 验收 3：完整编辑器 `ReplyThread(threadAuthor = "楼主A")` 标题固定为「回复」；`QuotePost(floor 3, "某人")` 标题仍为「引用第 3 楼 · 某人」。 */
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun u32_replyThreadTitleIsGenericReply_quotePostKeepsFloorAndAuthor() {
+        val vm = FullEditorViewModel(FakePostRepository(), FakeImageUploadRepository(), FakeQuickReplyAuthRepository(), FakeComposeSettingsRepository()) { 10_000L }
+        vm.open(FullEditorRequest.fromHandoff(FullEditorHandoff("2609200", 2, "", 0, 0, threadAuthor = "楼主A")))
+
+        composeRule.setContent {
+            net.jejer.hipda.ui.designsystem.HiTheme(
+                themeMode = net.jejer.hipda.ui.designsystem.HiThemeMode.LIGHT,
+                seed = net.jejer.hipda.ui.designsystem.HiColorPresets.Brand.toSeed(),
+            ) {
+                FullEditorScreen(viewModel = vm, onOpenLogin = {}, isModalCard = false)
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("回复").assertIsDisplayed()
+        assertEquals("完整编辑器 ReplyThread 不得显示楼主名", 0, composeRule.onAllNodesWithText("楼主A", substring = true).fetchSemanticsNodes().size)
+
+        composeRule.runOnIdle {
+            vm.open(
+                FullEditorRequest.fromHandoff(
+                    FullEditorHandoff("2609201", 2, "", 0, 0, quotePid = "303", quoteAuthor = "某人", quoteFloor = 3, threadAuthor = "楼主A"),
+                ),
+            )
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("引用第 3 楼 · 某人").assertIsDisplayed()
     }
 
     private fun ownerWithComposeVms(
