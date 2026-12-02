@@ -180,6 +180,7 @@ import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -1382,6 +1383,345 @@ class SinglePaneWeChatBackVerifyProbesTest {
     }
 
     // -------------------------------------------------------------------------
+    // 6. V-U34 复验增量探针：Mine 子页 SinglePane<->SidebarSinglePane 双向切窗 + SinglePaneBackHandler 序列与上层优先级
+    // -------------------------------------------------------------------------
+
+    @Test
+    @Config(qualifiers = "w900dp-h900dp-xhdpi")
+    fun probe6a_mineSubpage_singlePaneAndSidebarSinglePane_bidirectionalResizeDoesNotCrashAndPreservesState() {
+        val historySeed = (1..20).map { i ->
+            BrowseHistoryEntity(
+                tid = "20${i.toString().padStart(2, '0')}",
+                title = "浏览历史测试帖 $i",
+                fid = "2",
+                forumName = "Discovery",
+                author = "历史作者$i",
+                lastVisitedAt = 1_700_000_000_000L - i * 1000L,
+            )
+        }
+        // A. 从 SinglePane(411dp) -> Mine -> 浏览历史 -> 切 SidebarSinglePane(640dp) -> 再切回 SinglePane(411dp)
+        val harness = RealChainHarness(initialBrowseHistory = historySeed)
+        val windowSizeState = mutableStateOf(DpSize(411.dp, 891.dp))
+        harness.mount(composeRule, windowSizeState)
+
+        composeRule.onNodeWithTag(HiShellTestTags.navItem(ShellDestination.Mine)).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("浏览历史").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNode(hasScrollableList()).performScrollToIndex(12)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("浏览历史测试帖 13").assertIsDisplayed()
+        val topAt411 = composeRule.onNodeWithText("浏览历史测试帖 13").fetchSemanticsNode().boundsInRoot.top
+
+        // SinglePane -> SidebarSinglePane：不崩、无滑动动画、仅单层且保留子页状态与滚动列表
+        composeRule.mainClock.autoAdvance = false
+        windowSizeState.value = DpSize(640.dp, 891.dp)
+        repeat(4) {
+            composeRule.pumpFrames(1)
+            val node = composeRule.onAllNodesWithText("浏览历史测试帖 13").fetchSemanticsNodes().firstOrNull()
+            assertNotNull("SinglePane->SidebarSinglePane 切窗期间历史子页不得卸载", node)
+            assertEquals("跨形态切窗不得触发横向滑出动画", 0f, composeRule.measurePageLayer(node!!).leftPx, 0.5f)
+            assertEquals(1, composeRule.countSinglePaneLayers(composeRule.onNodeWithText("浏览历史测试帖 13")))
+        }
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        assertEquals(ShellDestination.Mine, harness.hostViewModel.state.value.selectedDestination)
+        assertEquals(ShellSidebarEntry.History, harness.hostViewModel.state.value.selectedSidebarEntry)
+        composeRule.onNodeWithText("浏览历史测试帖 13").assertIsDisplayed()
+
+        // SidebarSinglePane -> SinglePane：不崩、无进入滑入动画、保留 activeMineSubPage 与原列表位置
+        composeRule.mainClock.autoAdvance = false
+        windowSizeState.value = DpSize(411.dp, 891.dp)
+        repeat(4) {
+            composeRule.pumpFrames(1)
+            val node = composeRule.onAllNodesWithText("浏览历史测试帖 13").fetchSemanticsNodes().firstOrNull()
+            assertNotNull("SidebarSinglePane->SinglePane 切窗期间历史子页不得卸载", node)
+            assertEquals("切回 SinglePane 不得播放从 w 滑入动画", 0f, composeRule.measurePageLayer(node!!).leftPx, 0.5f)
+            assertEquals(1, composeRule.countSinglePaneLayers(composeRule.onNodeWithText("浏览历史测试帖 13")))
+        }
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        assertEquals(ShellSidebarEntry.History, harness.hostViewModel.state.value.activeMineSubPage)
+        assertEquals(topAt411, composeRule.onNodeWithText("浏览历史测试帖 13").fetchSemanticsNode().boundsInRoot.top, 2f)
+
+        // 单栏下仍可正常返回到我的总菜单（不卡状态）
+        composeRule.onNodeWithContentDescription("返回").performClick()
+        composeRule.waitForIdle()
+        assertNull(harness.hostViewModel.state.value.activeMineSubPage)
+
+        // B. 切换至 640dp 后再切回 411dp，验证二次双向切换依然不崩不播动画
+        composeRule.onNodeWithText("浏览历史").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNode(hasScrollableList()).performScrollToIndex(12)
+        composeRule.waitForIdle()
+        windowSizeState.value = DpSize(640.dp, 891.dp)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("浏览历史测试帖 13").assertIsDisplayed()
+
+        composeRule.mainClock.autoAdvance = false
+        windowSizeState.value = DpSize(411.dp, 891.dp)
+        repeat(4) {
+            composeRule.pumpFrames(1)
+            val n = composeRule.onAllNodesWithText("浏览历史测试帖 13").fetchSemanticsNodes().firstOrNull()
+            assertNotNull(n)
+            assertEquals(0f, composeRule.measurePageLayer(n!!).leftPx, 0.5f)
+        }
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        assertEquals(ShellSidebarEntry.History, harness.hostViewModel.state.value.activeMineSubPage)
+
+        // 单栏下预测手势跟手 0.40 中途切到 SidebarSinglePane(640dp)：自动 reset 不崩溃、不卡双层
+        val dispatcher = harness.mountedDispatcher!!
+        composeRule.mainClock.autoAdvance = false
+        composeRule.runOnUiThread {
+            dispatcher.dispatchOnBackStarted(BackEventCompat(0f, 300f, 0f, BackEventCompat.EDGE_LEFT))
+            dispatcher.dispatchOnBackProgressed(BackEventCompat(120f, 300f, 0.40f, BackEventCompat.EDGE_LEFT))
+        }
+        composeRule.pumpFrames(1)
+        windowSizeState.value = DpSize(640.dp, 891.dp)
+        composeRule.pumpFrames(2)
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        assertEquals(ShellSidebarEntry.History, harness.hostViewModel.state.value.selectedSidebarEntry)
+        assertEquals(0f, composeRule.measurePageLayer(composeRule.onNodeWithText("浏览历史测试帖 13")).leftPx, 0.5f)
+        assertEquals(1, composeRule.countSinglePaneLayers(composeRule.onNodeWithText("浏览历史测试帖 13")))
+    }
+
+    @Test
+    @Config(qualifiers = "w900dp-h900dp-xhdpi")
+    fun probe6a2_mineSubpage_startFromSidebarSinglePane_toSinglePane_doesNotCrash() {
+        val historySeed = (1..20).map { i ->
+            BrowseHistoryEntity(
+                tid = "20${i.toString().padStart(2, '0')}",
+                title = "浏览历史测试帖 $i",
+                fid = "2",
+                forumName = "Discovery",
+                author = "历史作者$i",
+                lastVisitedAt = 1_700_000_000_000L - i * 1000L,
+            )
+        }
+        val harness = RealChainHarness(initialBrowseHistory = historySeed)
+        val windowSizeState = mutableStateOf(DpSize(640.dp, 891.dp))
+        harness.mount(composeRule, windowSizeState)
+
+        // 从 640dp SidebarSinglePane 展开侧栏直接进入「浏览历史」并滚动
+        composeRule.onNodeWithTag(HiShellTestTags.SidebarToggleButton).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("浏览历史").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNode(hasScrollableList()).performScrollToIndex(12)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("浏览历史测试帖 13").assertIsDisplayed()
+
+        // 640dp(SidebarSinglePane) -> 411dp(SinglePane)：不崩、无进入滑入动画、状态保留
+        composeRule.mainClock.autoAdvance = false
+        windowSizeState.value = DpSize(411.dp, 891.dp)
+        repeat(4) {
+            composeRule.pumpFrames(1)
+            val node = composeRule.onAllNodesWithText("浏览历史测试帖 13").fetchSemanticsNodes().firstOrNull()
+            assertNotNull("从 640dp 切 411dp 期间历史子页不得卸载", node)
+            assertEquals("从 640dp 切 411dp 不得播放滑入动画", 0f, composeRule.measurePageLayer(node!!).leftPx, 0.5f)
+            assertEquals(1, composeRule.countSinglePaneLayers(composeRule.onNodeWithText("浏览历史测试帖 13")))
+        }
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        assertEquals(ShellDestination.Mine, harness.hostViewModel.state.value.selectedDestination)
+        assertEquals(ShellSidebarEntry.History, harness.hostViewModel.state.value.activeMineSubPage)
+        composeRule.onNodeWithText("浏览历史测试帖 13").assertIsDisplayed()
+
+        // 再切回 640dp(SidebarSinglePane)：不崩、无滑出动画、历史页与滚动保留
+        composeRule.mainClock.autoAdvance = false
+        windowSizeState.value = DpSize(640.dp, 891.dp)
+        repeat(4) {
+            composeRule.pumpFrames(1)
+            val node = composeRule.onAllNodesWithText("浏览历史测试帖 13").fetchSemanticsNodes().firstOrNull()
+            assertNotNull("从 411dp 切回 640dp 期间历史子页不得卸载", node)
+            assertEquals("切回 640dp 不得播放滑出动画", 0f, composeRule.measurePageLayer(node!!).leftPx, 0.5f)
+            assertEquals(1, composeRule.countSinglePaneLayers(composeRule.onNodeWithText("浏览历史测试帖 13")))
+        }
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        assertEquals(ShellSidebarEntry.History, harness.hostViewModel.state.value.selectedSidebarEntry)
+        composeRule.onNodeWithText("浏览历史测试帖 13").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun probe6b_singlePaneBackHandler_predictiveSequenceAndOverlayPositionStackPriority() {
+        val harness = RealChainHarness(includeImageInFirstFloor = true)
+        val dispatcher = harness.mount(composeRule, DpSize(411.dp, 891.dp))
+        val widthPx = composeRule.containerSizePx().width.toFloat()
+
+        // 1. 列表 -> 帖子 1001 -> 用户资料：在资料页验证 started->progressed->cancelled 复原 与 started->progressed->completed 出栈 1 层
+        composeRule.onNodeWithText("测试帖子标题 1001").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNode(hasContentDescription("楼层作者1，", substring = true)).performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, harness.hostViewModel.state.value.detailDrilldownStack.size)
+
+        composeRule.mainClock.autoAdvance = false
+        composeRule.runOnUiThread {
+            dispatcher.dispatchOnBackStarted(BackEventCompat(0f, 300f, 0f, BackEventCompat.EDGE_LEFT))
+            dispatcher.dispatchOnBackProgressed(BackEventCompat(90f, 300f, 0.30f, BackEventCompat.EDGE_LEFT))
+        }
+        composeRule.pumpFrames(1)
+        assertEquals(widthPx * 0.30f, composeRule.measurePageLayer(composeRule.onNodeWithText("这是用户 1 的真实资料页签名", substring = true)).leftPx, 3f)
+        composeRule.runOnUiThread {
+            dispatcher.dispatchOnBackProgressed(BackEventCompat(180f, 300f, 0.60f, BackEventCompat.EDGE_LEFT))
+        }
+        composeRule.pumpFrames(1)
+        assertEquals(widthPx * 0.60f, composeRule.measurePageLayer(composeRule.onNodeWithText("这是用户 1 的真实资料页签名", substring = true)).leftPx, 3f)
+        assertEquals(-widthPx * 0.40f / 3f, composeRule.measurePageLayer(composeRule.onNodeWithText("帖子 1001 第 1 楼正文内容", substring = true)).leftPx, 3f)
+
+        composeRule.runOnUiThread { dispatcher.dispatchOnBackCancelled() }
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        assertEquals(1, harness.hostViewModel.state.value.detailDrilldownStack.size)
+        assertEquals(0f, composeRule.measurePageLayer(composeRule.onNodeWithText("这是用户 1 的真实资料页签名", substring = true)).leftPx, 0.5f)
+        assertTrue(composeRule.onAllNodesWithText("帖子 1001 第 1 楼正文内容", substring = true).fetchSemanticsNodes().isEmpty())
+
+        // started -> progressed(0.45) -> completed：从 0.45w 顺延退场并仅弹出资料页（1 层），保留底层帖子 1001
+        composeRule.mainClock.autoAdvance = false
+        composeRule.runOnUiThread {
+            dispatcher.dispatchOnBackStarted(BackEventCompat(0f, 300f, 0f, BackEventCompat.EDGE_LEFT))
+            dispatcher.dispatchOnBackProgressed(BackEventCompat(140f, 300f, 0.45f, BackEventCompat.EDGE_LEFT))
+        }
+        composeRule.pumpFrames(1)
+        assertEquals(widthPx * 0.45f, composeRule.measurePageLayer(composeRule.onNodeWithText("这是用户 1 的真实资料页签名", substring = true)).leftPx, 3f)
+
+        composeRule.runOnUiThread { dispatcher.onBackPressed() }
+        composeRule.pumpFrames(2)
+        val midAfterCompleted = composeRule.measurePageLayer(composeRule.onNodeWithText("这是用户 1 的真实资料页签名", substring = true))
+        assertTrue("completed 应从 0.45w 顺延向 w 退场，实际=${midAfterCompleted.leftPx}", midAfterCompleted.leftPx > widthPx * 0.45f && midAfterCompleted.leftPx < widthPx)
+        assertEquals(1f, midAfterCompleted.scaleX, 0.005f)
+
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        assertEquals("completed 应仅出栈资料页 1 层", 0, harness.hostViewModel.state.value.detailDrilldownStack.size)
+        assertEquals("1001", harness.hostViewModel.state.value.selectedThread?.tid)
+        assertEquals(0f, composeRule.measurePageLayer(composeRule.onNodeWithText("帖子 1001 第 1 楼正文内容", substring = true)).leftPx, 0.5f)
+
+        // 2. 帖子跳楼位置栈 PositionStack 优先于 SinglePaneBackHandler（含预测性序列）
+        composeRule.onNode(hasScrollableList()).performScrollToIndex(17)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("帖子 1001 第 18 楼正文内容", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("点按展开楼层跳转", substring = true).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("顶楼").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("帖子 1001 第 1 楼正文内容", substring = true).assertIsDisplayed()
+        assertTrue(composeRule.onAllNodesWithText("帖子 1001 第 18 楼正文内容", substring = true).fetchSemanticsNodes().isEmpty())
+
+        // 位置栈非空时注入 started->progressed(0.50)：不得触发单栏跟手右滑，也不得挂载论坛底层
+        composeRule.mainClock.autoAdvance = false
+        composeRule.runOnUiThread {
+            dispatcher.dispatchOnBackStarted(BackEventCompat(0f, 300f, 0f, BackEventCompat.EDGE_LEFT))
+            dispatcher.dispatchOnBackProgressed(BackEventCompat(150f, 300f, 0.50f, BackEventCompat.EDGE_LEFT))
+        }
+        composeRule.pumpFrames(1)
+        assertEquals("PositionStack 激活时 SinglePaneBackHandler 不得接管拖动", 0f, composeRule.measurePageLayer(composeRule.onNodeWithText("帖子 1001 第 1 楼正文内容", substring = true)).leftPx, 0.5f)
+        assertTrue(composeRule.onAllNodesWithText("测试帖子标题 1002").fetchSemanticsNodes().isEmpty())
+
+        // completed：先弹出位置栈回到第 18 楼附近，帖子不出栈、无微信滑动
+        composeRule.runOnUiThread { dispatcher.onBackPressed() }
+        repeat(3) {
+            composeRule.pumpFrames(1)
+            val anyFloor = composeRule.onAllNodesWithText("帖子 1001", substring = true).fetchSemanticsNodes().first()
+            assertEquals("弹出 PositionStack 期间页面不得横向滑移", 0f, composeRule.measurePageLayer(anyFloor).leftPx, 0.5f)
+        }
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        assertEquals("1001", harness.hostViewModel.state.value.selectedThread?.tid)
+        composeRule.onNodeWithText("帖子 1001 第 18 楼正文内容", substring = true).assertIsDisplayed()
+
+        // 3. 上层浮层（快速回复、完整编辑器、看图浮层）在预测性序列 started->progressed->cancelled/completed 下均优先于单栏返回
+        composeRule.onNode(hasScrollableList()).performScrollToIndex(0)
+        composeRule.waitForIdle()
+        // 3a. 快速回复面板
+        composeRule.onNodeWithText("回复").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("收起回复面板").assertIsDisplayed()
+
+        composeRule.mainClock.autoAdvance = false
+        composeRule.runOnUiThread {
+            dispatcher.dispatchOnBackStarted(BackEventCompat(0f, 300f, 0f, BackEventCompat.EDGE_LEFT))
+            dispatcher.dispatchOnBackProgressed(BackEventCompat(150f, 300f, 0.50f, BackEventCompat.EDGE_LEFT))
+        }
+        composeRule.pumpFrames(1)
+        assertEquals(0f, composeRule.measurePageLayer(composeRule.onNodeWithText("帖子 1001 第 1 楼正文内容", substring = true)).leftPx, 0.5f)
+        composeRule.runOnUiThread { dispatcher.dispatchOnBackCancelled() }
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("收起回复面板").assertIsDisplayed()
+
+        composeRule.mainClock.autoAdvance = false
+        composeRule.runOnUiThread {
+            dispatcher.dispatchOnBackStarted(BackEventCompat(0f, 300f, 0f, BackEventCompat.EDGE_LEFT))
+            dispatcher.dispatchOnBackProgressed(BackEventCompat(150f, 300f, 0.50f, BackEventCompat.EDGE_LEFT))
+            dispatcher.onBackPressed()
+        }
+        repeat(4) {
+            composeRule.pumpFrames(1)
+            assertEquals(0f, composeRule.measurePageLayer(composeRule.onNodeWithText("帖子 1001 第 1 楼正文内容", substring = true)).leftPx, 0.5f)
+        }
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        assertEquals("1001", harness.hostViewModel.state.value.selectedThread?.tid)
+        assertTrue(composeRule.onAllNodesWithContentDescription("收起回复面板").fetchSemanticsNodes().isEmpty())
+
+        // 3b. 完整编辑器
+        composeRule.onNodeWithText("回复").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("展开全屏").performClick()
+        composeRule.waitForIdle()
+        assertTrue(harness.fullEditorViewModel.uiState.value.isOpen)
+        composeRule.runOnUiThread {
+            dispatcher.dispatchOnBackStarted(BackEventCompat(0f, 300f, 0f, BackEventCompat.EDGE_LEFT))
+            dispatcher.dispatchOnBackProgressed(BackEventCompat(150f, 300f, 0.50f, BackEventCompat.EDGE_LEFT))
+            dispatcher.onBackPressed()
+        }
+        composeRule.waitForIdle()
+        assertFalse(harness.fullEditorViewModel.uiState.value.isOpen)
+        assertEquals("1001", harness.hostViewModel.state.value.selectedThread?.tid)
+
+        // 3c. 看图浮层
+        composeRule.onNode(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Image)).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("关闭").assertIsDisplayed()
+        composeRule.mainClock.autoAdvance = false
+        composeRule.runOnUiThread {
+            dispatcher.dispatchOnBackStarted(BackEventCompat(0f, 300f, 0f, BackEventCompat.EDGE_LEFT))
+            dispatcher.dispatchOnBackProgressed(BackEventCompat(150f, 300f, 0.50f, BackEventCompat.EDGE_LEFT))
+            dispatcher.onBackPressed()
+        }
+        repeat(4) {
+            composeRule.pumpFrames(1)
+            assertEquals(0f, composeRule.measurePageLayer(composeRule.onNodeWithText("帖子 1001 第 1 楼正文内容", substring = true)).leftPx, 0.5f)
+        }
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        assertEquals("1001", harness.hostViewModel.state.value.selectedThread?.tid)
+        assertTrue(composeRule.onAllNodesWithContentDescription("关闭").fetchSemanticsNodes().isEmpty())
+
+        // 4. 所有位置栈与浮层清除后，started->progressed(0.40)->completed 正常出栈帖子 1001 回列表
+        composeRule.mainClock.autoAdvance = false
+        composeRule.runOnUiThread {
+            dispatcher.dispatchOnBackStarted(BackEventCompat(0f, 300f, 0f, BackEventCompat.EDGE_LEFT))
+            dispatcher.dispatchOnBackProgressed(BackEventCompat(130f, 300f, 0.40f, BackEventCompat.EDGE_LEFT))
+        }
+        composeRule.pumpFrames(1)
+        assertEquals(widthPx * 0.40f, composeRule.measurePageLayer(composeRule.onNodeWithText("帖子 1001 第 1 楼正文内容", substring = true)).leftPx, 3f)
+        composeRule.runOnUiThread { dispatcher.onBackPressed() }
+        composeRule.pumpFrames(2)
+        val exitMid = composeRule.measurePageLayer(composeRule.onNodeWithText("帖子 1001 第 1 楼正文内容", substring = true)).leftPx
+        assertTrue("清栈后 completed 应继续向 w 退场，实际=$exitMid", exitMid > widthPx * 0.40f && exitMid < widthPx)
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        assertNull(harness.hostViewModel.state.value.selectedThread)
+        assertEquals(ShellDestination.Forum, harness.hostViewModel.state.value.selectedDestination)
+    }
+
+    // -------------------------------------------------------------------------
     // 真实链路测试夹具与离线替身
     // -------------------------------------------------------------------------
 
@@ -1389,6 +1729,7 @@ class SinglePaneWeChatBackVerifyProbesTest {
     private inner class RealChainHarness(
         initialSettings: AppSettings = AppSettings(),
         private val includeImageInFirstFloor: Boolean = false,
+        initialBrowseHistory: List<BrowseHistoryEntity> = emptyList(),
     ) {
         val imageLoader: ImageLoader = createSolidImageLoader()
 
@@ -1409,7 +1750,7 @@ class SinglePaneWeChatBackVerifyProbesTest {
         val smsRepo = ProbeSmsRepository()
         val notifyRepo = ProbeNotifyRepository()
         val favoriteRepo = ProbeFavoriteRepository()
-        val browseHistoryDao = ProbeBrowseHistoryDao()
+        val browseHistoryDao = ProbeBrowseHistoryDao(initialBrowseHistory)
         val blacklistRepo = ProbeBlacklistRepository()
         val userRepo = ProbeUserRepository()
         val notificationScheduler = ProbeNotificationScheduler()
@@ -1456,6 +1797,8 @@ class SinglePaneWeChatBackVerifyProbesTest {
 
         var touchSlopPx: Float = 16f
             private set
+        var mountedDispatcher: OnBackPressedDispatcher? = null
+            private set
 
         fun mount(rule: ComposeContentTestRule, fixedSize: DpSize): OnBackPressedDispatcher =
             mount(rule, mutableStateOf(fixedSize))
@@ -1488,7 +1831,7 @@ class SinglePaneWeChatBackVerifyProbesTest {
                 }
             }
             rule.waitForIdle()
-            return requireNotNull(dispatcher)
+            return requireNotNull(dispatcher).also { mountedDispatcher = it }
         }
     }
 }
@@ -1533,6 +1876,8 @@ private fun ComposeContentTestRule.containerSizePx(): IntSize =
 
 private fun ComposeContentTestRule.pumpFrames(count: Int = 1) {
     repeat(count) {
+        // 先排干 GlobalSnapshotManager 在 Main Looper 上投递的 Snapshot apply 通知，再推进一帧完成重组与绘制
+        ShadowLooper.idleMainLooper()
         mainClock.advanceTimeBy(16L)
         ShadowLooper.idleMainLooper()
     }
@@ -1808,8 +2153,8 @@ private class ProbeFavoriteRepository : FavoriteRepository {
         FavoriteMutationResult.Success(kind, tid, "ok")
 }
 
-private class ProbeBrowseHistoryDao : BrowseHistoryDao {
-    private val rows = MutableStateFlow<List<BrowseHistoryEntity>>(emptyList())
+private class ProbeBrowseHistoryDao(initialItems: List<BrowseHistoryEntity> = emptyList()) : BrowseHistoryDao {
+    private val rows = MutableStateFlow(initialItems)
     override fun observeRecent(limit: Int): Flow<List<BrowseHistoryEntity>> = rows
     override fun observeVisitedTids(): Flow<List<String>> = rows.map { it.map(BrowseHistoryEntity::tid) }
     override suspend fun upsert(entity: BrowseHistoryEntity) = Unit
