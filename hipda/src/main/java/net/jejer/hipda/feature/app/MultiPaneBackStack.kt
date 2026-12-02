@@ -196,61 +196,20 @@ fun resolveEffectiveMiddlePaneWidthDp(
     return anchors[resolveEffectivePaneSplit(persistedSplit, anchors)] ?: paneLayout.middlePaneWidthDp
 }
 
-/** 单栏整屏右滑返回需要避让的应用内浮层状态快照（U29）。 */
-@Immutable
-data class SinglePaneSwipeBackOverlays(
-    val isImageViewerOpen: Boolean = false,
-    val isFullEditorOpen: Boolean = false,
-    val isQuickReplyOpen: Boolean = false,
-    val isModalSidebarOpen: Boolean = false,
-    val isLoginOverlayOpen: Boolean = false,
-    val isChallengeOverlayOpen: Boolean = false,
-    val isInlineJumpBarExpanded: Boolean = false,
-    val isDetailModalOverlayOpen: Boolean = false,
-) {
-    val hasAnyOverlay: Boolean
-        get() = isImageViewerOpen || isFullEditorOpen || isQuickReplyOpen || isModalSidebarOpen ||
-            isLoginOverlayOpen || isChallengeOverlayOpen || isInlineJumpBarExpanded || isDetailModalOverlayOpen
-}
-
 /** 判定布局形态是否属于四种单栏模式之一。 */
-fun ShellPaneLayoutMode.isSinglePaneMode(): Boolean = when (this) {
-    ShellPaneLayoutMode.SidebarSinglePane, ShellPaneLayoutMode.SinglePane,
-    ShellPaneLayoutMode.CompactSinglePane, ShellPaneLayoutMode.HingeFallbackSinglePane,
-    -> true
-    ShellPaneLayoutMode.HingeTwoPane, ShellPaneLayoutMode.CompactThreePane,
-    ShellPaneLayoutMode.ExpandedThreePane,
-    -> false
-}
+fun ShellPaneLayoutMode.isSinglePaneMode(): Boolean =
+    this == ShellPaneLayoutMode.SidebarSinglePane || this == ShellPaneLayoutMode.SinglePane ||
+        this == ShellPaneLayoutMode.CompactSinglePane || this == ShellPaneLayoutMode.HingeFallbackSinglePane
 
 /** 判定返回动作是否属于单栏二级页退回（支持整屏右滑与预测性返回跟手动画）。 */
-fun MultiPaneBackAction.supportsSinglePanePredictiveBack(): Boolean = when (this) {
-    MultiPaneBackAction.PopDetailDrilldown, MultiPaneBackAction.CloseDetailThread,
-    MultiPaneBackAction.CloseSinglePaneSettingsDetail, MultiPaneBackAction.CloseMineSubPageToMenu,
-    -> true
-    MultiPaneBackAction.CloseLoginOverlay, MultiPaneBackAction.ExitFullScreen,
-    MultiPaneBackAction.DemoteHingeMineSubList, MultiPaneBackAction.CloseHingeSettingsToMine,
-    MultiPaneBackAction.ReturnToDefaultForum, MultiPaneBackAction.PassToSystem,
-    -> false
-}
+fun MultiPaneBackAction.supportsSinglePanePredictiveBack(): Boolean =
+    this == MultiPaneBackAction.PopDetailDrilldown || this == MultiPaneBackAction.CloseDetailThread ||
+        this == MultiPaneBackAction.CloseSinglePaneSettingsDetail || this == MultiPaneBackAction.CloseMineSubPageToMenu
 
-/** 纯函数判定当前是否启用单栏整屏右滑返回（按已解析的 [backAction] 判定）。 */
+/** 纯函数判定当前是否启用单栏整屏右滑返回（U29）：单栏模式、二级页返回动作、无应用内浮层且设置开启。 */
 fun isSinglePaneSwipeBackEnabled(
     layoutMode: ShellPaneLayoutMode,
     backAction: MultiPaneBackAction,
     swipeBackEnabled: Boolean,
-    overlays: SinglePaneSwipeBackOverlays = SinglePaneSwipeBackOverlays(),
-): Boolean = swipeBackEnabled && layoutMode.isSinglePaneMode() && !overlays.hasAnyOverlay && backAction.supportsSinglePanePredictiveBack()
-
-/** 纯函数按当前应用状态与布局形态判定是否启用单栏整屏右滑返回（U29）。 */
-fun isSinglePaneSwipeBackEnabled(
-    state: NextAppState,
-    layoutMode: ShellPaneLayoutMode,
-    swipeBackEnabled: Boolean,
-    overlays: SinglePaneSwipeBackOverlays = SinglePaneSwipeBackOverlays(),
-): Boolean = isSinglePaneSwipeBackEnabled(
-    layoutMode = layoutMode,
-    backAction = resolveMultiPaneBackAction(state, layoutMode),
-    swipeBackEnabled = swipeBackEnabled,
-    overlays = if (state.loginOverlayMode != null) overlays.copy(isLoginOverlayOpen = true) else overlays,
-)
+    hasOverlay: Boolean = false,
+): Boolean = swipeBackEnabled && layoutMode.isSinglePaneMode() && !hasOverlay && backAction.supportsSinglePanePredictiveBack()

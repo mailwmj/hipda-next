@@ -345,16 +345,9 @@ fun NextAppRoot(
     val navBarsBottomDp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val imageViewerArgs = activeImageViewerArgs
     val isImageViewerOpen = imageViewerArgs != null && imageViewerRenderer != null
-    val detailOverlaysByTid = remember { mutableStateMapOf<String, Triple<Boolean, Boolean, Boolean>>() }
-    val activeDetailOverlays = appState.selectedThread?.tid?.let { detailOverlaysByTid[it] }
-    val onDetailInlineOverlayChanged: (String, Boolean, Boolean, Boolean) -> Unit = remember {
-        { tid, quickReplyOpen, jumpBarExpanded, detailModalOpen ->
-            if (!quickReplyOpen && !jumpBarExpanded && !detailModalOpen) {
-                detailOverlaysByTid.remove(tid)
-            } else {
-                detailOverlaysByTid[tid] = Triple(quickReplyOpen, jumpBarExpanded, detailModalOpen)
-            }
-        }
+    val detailInlineOverlayTids = remember { mutableStateMapOf<String, Boolean>() }
+    val onDetailInlineOverlayChanged: (String, Boolean) -> Unit = remember {
+        { tid, hasOverlay -> if (hasOverlay) detailInlineOverlayTids[tid] = true else detailInlineOverlayTids.remove(tid) }
     }
     val openManageForums: () -> Unit = {
         hostViewModel.openSettingsGroup(
@@ -461,15 +454,8 @@ fun NextAppRoot(
                         onMiddlePaneWidthChanged = { latestMiddleWidthDp = it },
                         suppressDetailBottomGlass = editorHost.isInRightPane,
                         swipeBackEnabled = settings.swipeBackEnabled,
-                        swipeBackOverlays = SinglePaneSwipeBackOverlays(
-                            isImageViewerOpen = isImageViewerOpen,
-                            isFullEditorOpen = editorHost.isVisible,
-                            isQuickReplyOpen = activeDetailOverlays?.first == true,
-                            isModalSidebarOpen = isModalSidebarOpen,
-                            isLoginOverlayOpen = appState.loginOverlayMode != null,
-                            isInlineJumpBarExpanded = activeDetailOverlays?.second == true,
-                            isDetailModalOverlayOpen = activeDetailOverlays?.third == true,
-                        ),
+                        hasSwipeBackOverlay = isImageViewerOpen || editorHost.isVisible || isModalSidebarOpen ||
+                            (appState.detailDrilldownStack.isEmpty() && appState.selectedThread?.tid?.let { detailInlineOverlayTids[it] } == true),
                         rightPaneOverlay = if (editorHost.isInRightPane) {
                             { editorHost.renderInPlacement(FullEditorPlacement.RightPane, windowDpSize.width.value) }
                         } else null,

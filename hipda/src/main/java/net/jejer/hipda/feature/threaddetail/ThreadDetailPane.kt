@@ -475,7 +475,7 @@ fun ThreadDetailPane(
     onThreadDeleted: (() -> Unit)? = null,
     quickReplyMaxWidthDp: Dp = Dp.Unspecified,
     quickReplyAlignment: Alignment = Alignment.BottomCenter,
-    onInlineOverlayStateChanged: ((tid: String, quickReplyOpen: Boolean, jumpBarExpanded: Boolean, detailModalOpen: Boolean) -> Unit)? = null,
+    onInlineOverlayStateChanged: ((tid: String, hasInlineOverlay: Boolean) -> Unit)? = null,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val latestUiState by rememberUpdatedState(uiState)
@@ -500,10 +500,10 @@ fun ThreadDetailPane(
     var quickReplyOccupiedBottomDp by remember(args.tid) { mutableStateOf(0.dp) }
     var shouldLiftListForQuickReply by remember(args.tid) { mutableStateOf(false) }
     val isQuickReplyOpen = activeReplyTarget != null
-    val hasDetailModalOverlay = activeMenuFloor != null || activeSelectionFloor != null || activeWarningFloor != null || uiState.deleteDialog != null
-    DisposableEffect(onInlineOverlayStateChanged, args.tid, isQuickReplyOpen, isJumpBarExpanded, hasDetailModalOverlay) {
-        onInlineOverlayStateChanged?.invoke(args.tid, isQuickReplyOpen, isJumpBarExpanded, hasDetailModalOverlay)
-        onDispose { onInlineOverlayStateChanged?.invoke(args.tid, false, false, false) }
+    val hasInlineOverlay = isQuickReplyOpen || isJumpBarExpanded || activeMenuFloor != null || activeSelectionFloor != null || activeWarningFloor != null || uiState.deleteDialog != null
+    DisposableEffect(onInlineOverlayStateChanged, args.tid, hasInlineOverlay) {
+        onInlineOverlayStateChanged?.invoke(args.tid, hasInlineOverlay)
+        onDispose { onInlineOverlayStateChanged?.invoke(args.tid, false) }
     }
     val effectiveSuppressBottomGlass = chromeSpec.suppressBottomGlass || isQuickReplyOpen
 

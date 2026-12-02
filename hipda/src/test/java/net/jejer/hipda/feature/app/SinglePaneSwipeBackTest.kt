@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -160,7 +161,7 @@ class SinglePaneSwipeBackTest {
                         layoutMode = mode,
                         backAction = action,
                         swipeBackEnabled = true,
-                        overlays = SinglePaneSwipeBackOverlays(),
+                        hasOverlay = false,
                     ),
                 )
             }
@@ -215,27 +216,19 @@ class SinglePaneSwipeBackTest {
             }
         }
 
-        // 各浮层打开时均为假
-        val overlayCases = listOf(
-            "看图" to SinglePaneSwipeBackOverlays(isImageViewerOpen = true),
-            "完整编辑器" to SinglePaneSwipeBackOverlays(isFullEditorOpen = true),
-            "快速回复面板" to SinglePaneSwipeBackOverlays(isQuickReplyOpen = true),
-            "240dp 侧栏浮层" to SinglePaneSwipeBackOverlays(isModalSidebarOpen = true),
-            "登录/账号浮层" to SinglePaneSwipeBackOverlays(isLoginOverlayOpen = true),
-            "验证面板" to SinglePaneSwipeBackOverlays(isChallengeOverlayOpen = true),
-            "帖子内联跳页条展开" to SinglePaneSwipeBackOverlays(isInlineJumpBarExpanded = true),
-            "详情楼层浮层" to SinglePaneSwipeBackOverlays(isDetailModalOverlayOpen = true),
-        )
-        for ((name, overlays) in overlayCases) {
-            assertFalse(
-                "浮层「$name」打开时必须停用整屏右滑返回",
-                isSinglePaneSwipeBackEnabled(
-                    layoutMode = ShellPaneLayoutMode.SinglePane,
-                    backAction = MultiPaneBackAction.CloseDetailThread,
-                    swipeBackEnabled = true,
-                    overlays = overlays,
-                ),
-            )
+        // 应用内浮层打开时在全部单栏 × 允许动作下均为假
+        for (mode in singlePaneModes) {
+            for (action in allowedActions) {
+                assertFalse(
+                    "应用内浮层打开时 $mode × $action 必须停用整屏右滑返回",
+                    isSinglePaneSwipeBackEnabled(
+                        layoutMode = mode,
+                        backAction = action,
+                        swipeBackEnabled = true,
+                        hasOverlay = true,
+                    ),
+                )
+            }
         }
 
         // 设置开关关闭时均为假
@@ -250,7 +243,7 @@ class SinglePaneSwipeBackTest {
     }
 
     @Test
-    fun enablementMatrix_stateOverload_matchesResolvedBackActionAcrossAllModes() {
+    fun enablementMatrix_withResolveMultiPaneBackAction_matchesExpectedAcrossAllModes() {
         val threadState = NextAppState(selectedThread = ThreadNavArgs("1001", "标题", 2))
         val drilldownState = threadState.copy(detailDrilldownStack = listOf(DetailDrilldownEntry.UserProfile("42", "作者")))
         val settingsDetailState = NextAppState(
@@ -273,28 +266,31 @@ class SinglePaneSwipeBackTest {
         val loginOverlayState = threadState.copy(loginOverlayMode = LoginOverlayMode.Login)
         val fullScreenState = threadState.copy(isFullScreenReading = true)
 
+        fun enabledFor(state: NextAppState, mode: ShellPaneLayoutMode): Boolean =
+            isSinglePaneSwipeBackEnabled(mode, resolveMultiPaneBackAction(state, mode), swipeBackEnabled = true)
+
         for (mode in listOf(
             ShellPaneLayoutMode.SinglePane,
             ShellPaneLayoutMode.CompactSinglePane,
             ShellPaneLayoutMode.HingeFallbackSinglePane,
         )) {
-            assertTrue(isSinglePaneSwipeBackEnabled(threadState, mode, swipeBackEnabled = true))
-            assertTrue(isSinglePaneSwipeBackEnabled(drilldownState, mode, swipeBackEnabled = true))
-            assertTrue(isSinglePaneSwipeBackEnabled(settingsDetailState, mode, swipeBackEnabled = true))
-            assertTrue(isSinglePaneSwipeBackEnabled(mineSubState, mode, swipeBackEnabled = true))
-            assertFalse(isSinglePaneSwipeBackEnabled(rootForumState, mode, swipeBackEnabled = true))
-            assertFalse(isSinglePaneSwipeBackEnabled(defaultForumState, mode, swipeBackEnabled = true))
-            assertFalse(isSinglePaneSwipeBackEnabled(loginOverlayState, mode, swipeBackEnabled = true))
-            assertFalse(isSinglePaneSwipeBackEnabled(fullScreenState, mode, swipeBackEnabled = true))
+            assertTrue(enabledFor(threadState, mode))
+            assertTrue(enabledFor(drilldownState, mode))
+            assertTrue(enabledFor(settingsDetailState, mode))
+            assertTrue(enabledFor(mineSubState, mode))
+            assertFalse(enabledFor(rootForumState, mode))
+            assertFalse(enabledFor(defaultForumState, mode))
+            assertFalse(enabledFor(loginOverlayState, mode))
+            assertFalse(enabledFor(fullScreenState, mode))
         }
 
         // SidebarSinglePane 有常驻左轨，无 MineMenu 回退，但详情/下钻/设置详情均为真
-        assertTrue(isSinglePaneSwipeBackEnabled(threadState, ShellPaneLayoutMode.SidebarSinglePane, swipeBackEnabled = true))
-        assertTrue(isSinglePaneSwipeBackEnabled(drilldownState, ShellPaneLayoutMode.SidebarSinglePane, swipeBackEnabled = true))
-        assertTrue(isSinglePaneSwipeBackEnabled(settingsDetailState, ShellPaneLayoutMode.SidebarSinglePane, swipeBackEnabled = true))
-        assertFalse(isSinglePaneSwipeBackEnabled(mineSubState, ShellPaneLayoutMode.SidebarSinglePane, swipeBackEnabled = true))
-        assertFalse(isSinglePaneSwipeBackEnabled(threadState, ShellPaneLayoutMode.CompactThreePane, swipeBackEnabled = true))
-        assertFalse(isSinglePaneSwipeBackEnabled(threadState, ShellPaneLayoutMode.HingeTwoPane, swipeBackEnabled = true))
+        assertTrue(enabledFor(threadState, ShellPaneLayoutMode.SidebarSinglePane))
+        assertTrue(enabledFor(drilldownState, ShellPaneLayoutMode.SidebarSinglePane))
+        assertTrue(enabledFor(settingsDetailState, ShellPaneLayoutMode.SidebarSinglePane))
+        assertFalse(enabledFor(mineSubState, ShellPaneLayoutMode.SidebarSinglePane))
+        assertFalse(enabledFor(threadState, ShellPaneLayoutMode.CompactThreePane))
+        assertFalse(enabledFor(threadState, ShellPaneLayoutMode.HingeTwoPane))
     }
 
     @Test
@@ -308,14 +304,17 @@ class SinglePaneSwipeBackTest {
         val half = computeSinglePaneBackTransform(scrubProgress = 0.5f, exitProgress = 0f, containerWidthPx = 800f)
         assertEquals(0.95f, half.topScale, 0.001f)
         assertTrue("进度 0.5 应向右平移", half.topTranslationX > 0f)
-        assertTrue("进度 0.5 底层视差应从左向右复位", half.underlayTranslationX < 0f)
+        assertEquals("进度 0.5 阴影比例应为 0.5", 0.5f, half.topShadowFraction, 0.001f)
+        assertEquals("进度 0.5 暗罩应淡出至一半", SINGLE_PANE_UNDERLAY_SCRIM_ALPHA * 0.5f, half.underlayScrimAlpha, 0.001f)
 
         val full = computeSinglePaneBackTransform(scrubProgress = 1.0f, exitProgress = 0f, containerWidthPx = 800f)
         assertEquals(0.90f, full.topScale, 0.001f)
+        assertEquals(0f, full.underlayScrimAlpha, 0.0001f)
 
         val idle = computeSinglePaneBackTransform(scrubProgress = 0f, exitProgress = 0f, containerWidthPx = 800f)
         assertEquals(1.0f, idle.topScale, 0.0001f)
         assertEquals(0f, idle.topTranslationX, 0.0001f)
+        assertEquals(0f, idle.topShadowFraction, 0.0001f)
     }
 
     // ============================================================================================
@@ -1159,5 +1158,110 @@ class SinglePaneSwipeBackTest {
         assertTrue("应弹出资料页回到帖子详情", harness.hostViewModel.state.value.detailDrilldownStack.isEmpty())
         assertEquals("1001", harness.hostViewModel.state.value.selectedThread?.tid)
         assertTrue("底层帖子原有位置栈不得被提前弹出", detailVm.uiState.value.canPopPositionStack)
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun predictiveBackAnimation_duringBottomPillExit_neverExceedsThreeGlassMarkers() {
+        val harness = MultiPaneTestHarness()
+        var dispatcher: OnBackPressedDispatcher? = null
+
+        composeRule.setContent {
+            dispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+            harness.RenderRoot(glassEnvironment = GlassEnvironmentState.RefractionAndBlur)
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(HiShellTestTags.BottomPill).assertIsDisplayed()
+
+        // 冻结时钟：点开帖子后仅推进 2 帧，确保底部导航胶囊仍在退场动画中挂载（1 块玻璃 + 详情顶底 2 块 = 3 块）
+        composeRule.mainClock.autoAdvance = false
+        try {
+            composeRule.onNodeWithText("测试帖子标题 1001").performClick()
+            composeRule.mainClock.advanceTimeByFrame()
+            composeRule.mainClock.advanceTimeByFrame()
+
+            assertTrue(
+                "底栏胶囊退场动画未完时 BottomPill 应仍在组合树中",
+                composeRule.onAllNodesWithTag(HiShellTestTags.BottomPill).fetchSemanticsNodes().isNotEmpty(),
+            )
+            composeRule.assertGlassSurfaceCountAtMost(HiGlassTokens.MaxGlassSurfacesOnScreen)
+
+            // 立即在底栏退场中途发起预测性返回至 0.5 -> 底层 Forum 必须挂起液态玻璃，同屏 HiGlassMarker 严守 ≤ 3
+            val d = requireNotNull(dispatcher)
+            composeRule.runOnUiThread {
+                d.dispatchOnBackStarted(BackEventCompat(0f, 300f, 0f, BackEventCompat.EDGE_LEFT))
+                d.dispatchOnBackProgressed(BackEventCompat(400f, 300f, 0.5f, BackEventCompat.EDGE_LEFT))
+            }
+            repeat(3) {
+                composeRule.mainClock.advanceTimeByFrame()
+                composeRule.assertGlassSurfaceCountAtMost(HiGlassTokens.MaxGlassSurfacesOnScreen)
+            }
+            // 上一层帖子列表已可见，但因底层挂起玻璃，总玻璃数仍 ≤ 3
+            assertTrue(
+                "跟手半程底层帖子列表必须已挂载",
+                composeRule.onAllNodesWithText("测试帖子标题 1002").fetchSemanticsNodes().isNotEmpty(),
+            )
+
+            // 提交返回，逐帧检查退场动画全程（ActiveUnderlay + ExitingTop 均挂起玻璃，底栏胶囊重新入场）≤ 3
+            composeRule.runOnUiThread { d.onBackPressed() }
+            repeat(15) {
+                composeRule.mainClock.advanceTimeByFrame()
+                composeRule.assertGlassSurfaceCountAtMost(HiGlassTokens.MaxGlassSurfacesOnScreen)
+            }
+        } finally {
+            composeRule.mainClock.autoAdvance = true
+        }
+        composeRule.waitForIdle()
+        assertNull("提交返回后应回到帖子列表", harness.hostViewModel.state.value.selectedThread)
+        composeRule.assertGlassSurfaceCountAtMost(HiGlassTokens.MaxGlassSurfacesOnScreen)
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun swipeBackGesture_dispatcherChangesMidDrag_pairsStartAndEndOnOriginalDispatcher() {
+        var startedCount = 0
+        var progressedCount = 0
+        var cancelledCount = 0
+        val firstDispatcher = OnBackPressedDispatcher()
+        firstDispatcher.addCallback(
+            object : androidx.activity.OnBackPressedCallback(true) {
+                override fun handleOnBackStarted(backEvent: BackEventCompat) { startedCount++ }
+                override fun handleOnBackProgressed(backEvent: BackEventCompat) { progressedCount++ }
+                override fun handleOnBackCancelled() { cancelledCount++ }
+                override fun handleOnBackPressed() = Unit
+            },
+        )
+        var currentDispatcher: OnBackPressedDispatcher? = firstDispatcher
+
+        composeRule.setContent {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .singlePaneSwipeBack(
+                        enabled = true,
+                        getDispatcher = { currentDispatcher },
+                        getRootOffsetXPx = { 0f },
+                        getSystemGestureLeftPx = { 0f },
+                    ),
+            )
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onRoot().performTouchInput {
+            down(Offset(width * 0.30f, height * 0.5f))
+            moveBy(Offset(width * 0.15f, 0f), delayMillis = 200L)
+        }
+        assertEquals(1, startedCount)
+        // 锁定手势后宿主 dispatcher 置空，后续 progress 与 cancel 仍必须成对落回首次缓存的 firstDispatcher
+        currentDispatcher = null
+        composeRule.onRoot().performTouchInput {
+            moveBy(Offset(width * 0.10f, 0f), delayMillis = 200L)
+            up()
+        }
+        composeRule.waitForIdle()
+
+        assertEquals(1, startedCount)
+        assertTrue(progressedCount >= 2)
+        assertEquals("Started 与 Cancelled 必须严格成对作用于同一 dispatcher", 1, cancelledCount)
     }
 }
