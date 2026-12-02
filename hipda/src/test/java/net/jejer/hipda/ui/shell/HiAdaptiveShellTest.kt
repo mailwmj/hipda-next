@@ -886,7 +886,9 @@ class HiAdaptiveShellTest {
         var accountClicks by mutableIntStateOf(0)
         var lastSelectedEntry by mutableStateOf<ShellSidebarEntry?>(null)
         var hostBackDispatcher: OnBackPressedDispatcher? = null
+        var hostView: View? = null
         setContent {
+            hostView = LocalView.current
             hostBackDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
             HiTheme(themeMode = HiThemeMode.LIGHT, seed = HiColorPresets.Brand.toSeed()) {
                 HiAdaptiveShell(
@@ -911,7 +913,13 @@ class HiAdaptiveShellTest {
         }
         waitForIdle()
 
-        // 1. 不设左缘右滑手势：从屏幕左缘向右滑动不得打开 240dp 浮层
+        // 1. 系统左缘手势区右滑不得打开 240dp 浮层（U30 修改轮 B1：左缘排除统一按 systemGestures inset 判定）
+        val edgeInsetPx = with(density) { 24.dp.roundToPx() }
+        val gestureInsets = WindowInsetsCompat.Builder()
+            .setInsets(WindowInsetsCompat.Type.systemGestures(), Insets.of(edgeInsetPx, 0, edgeInsetPx, 0))
+            .build()
+        runOnUiThread { ViewCompat.dispatchApplyWindowInsets(requireNotNull(hostView), gestureInsets) }
+        waitForIdle()
         onRoot().performTouchInput {
             down(Offset(4f, center.y))
             moveBy(Offset(260f, 0f), delayMillis = 80L)

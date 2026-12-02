@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
@@ -26,6 +27,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,8 +42,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -184,6 +189,8 @@ fun HiAdaptiveShell(
     hasDetailContent: Boolean = false,
     hideBottomNavigation: Boolean = false,
     allowNarrowModalSidebar: Boolean = false,
+    isSecondaryPage: Boolean = hideBottomNavigation,
+    hasOtherOverlay: Boolean = false,
     messagesUnreadCount: Int = 0,
     managesGlassSource: (ShellDestination) -> Boolean = { false },
     content: @Composable ShellContentScope.(ShellDestination, PaddingValues) -> Unit,
@@ -221,16 +228,16 @@ fun HiAdaptiveShell(
     var isModalDrawerOpen by rememberSaveable { mutableStateOf(false) }
     var mineGroupOverride by rememberSaveable { mutableStateOf<Boolean?>(null) }
     val mineGroupExpanded = mineGroupOverride ?: (heightDp >= SHELL_MINE_GROUP_AUTO_EXPAND_HEIGHT_DP)
-    val canShowModalSidebar = !isFullScreen && (
-        (isSidebar && !paneLayout.canToggleSidebarPermanent) ||
-            (sidebarReplacesBottomPill && !hideBottomNavigation) ||
-            (!isSidebar && paneLayout.hasDetailPane && allowNarrowModalSidebar && selected == ShellDestination.Forum)
-        )
+    val canShowModalSidebar = canShowModalSidebar(paneLayout, selected, allowNarrowModalSidebar, isFullScreen, hideBottomNavigation)
     val modalDrawerVisible = isModalDrawerOpen && canShowModalSidebar
+    val swipeOpenEnabled = isSidebarModalSwipeOpenEnabled(canShowModalSidebar, isModalDrawerOpen, isSecondaryPage, hasOtherOverlay)
+    val latestReducedMotion by rememberUpdatedState(HiTheme.isReducedMotion)
+    val modalDragController = rememberSidebarModalDragController(initialOpen = modalDrawerVisible)
 
     LaunchedEffect(canShowModalSidebar) {
         if (!canShowModalSidebar) {
             isModalDrawerOpen = false
+            modalDragController.settleTo(open = false, reducedMotion = true, velocityProgress = 0f)
         }
     }
     var previousSelected by remember { mutableStateOf(selected) }
@@ -348,6 +355,10 @@ fun HiAdaptiveShell(
         Modifier.windowInsetsPadding(WindowInsets.hiHorizontalSafeInsets)
     }
 
+    var shellRootOffsetXPx by remember { mutableFloatStateOf(0f) }
+    val modalSheetWidthPx by rememberUpdatedState(with(density) { SHELL_SIDEBAR_MODAL_WIDTH_DP.dp.toPx() })
+    val systemGestureLeftPx by rememberUpdatedState(WindowInsets.systemGestures.getLeft(density, LocalLayoutDirection.current).toFloat())
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -357,6 +368,24 @@ fun HiAdaptiveShell(
             modifier = Modifier
                 .fillMaxSize()
                 .then(horizontalSafeInsets)
+                .onGloballyPositioned { shellRootOffsetXPx = it.positionInRoot().x }
+                .interiorRightSwipe(
+                    enabled = swipeOpenEnabled,
+                    getTravelDistancePx = { modalSheetWidthPx },
+                    getRootOffsetXPx = { shellRootOffsetXPx },
+                    getSystemGestureLeftPx = { systemGestureLeftPx },
+                    onStart = { _, _, p -> if (!latestReducedMotion) modalDragController.scrubOpen(p) },
+                    onProgress = { _, _, _, p -> if (!latestReducedMotion) modalDragController.scrubOpen(p) },
+                    onRelease = { _, commit, vx ->
+                        if (commit) {
+                            modalDragController.settleTo(true, latestReducedMotion, vx / modalSheetWidthPx)
+                            isModalDrawerOpen = true
+                        } else {
+                            modalDragController.cancelOpenScrub(latestReducedMotion, vx / modalSheetWidthPx)
+                        }
+                    },
+                    onCancel = { modalDragController.cancelOpenScrub(latestReducedMotion, 0f) },
+                )
                 .then(underlyingInteractionGuard),
         ) {
             Box(
@@ -516,6 +545,7 @@ fun HiAdaptiveShell(
                 onSelectEntry = handleSelectSidebarEntry,
                 onAccountClick = onAccountClick,
                 onManageForumsClick = onManageForumsClick,
+                controller = modalDragController,
             )
         }
     }

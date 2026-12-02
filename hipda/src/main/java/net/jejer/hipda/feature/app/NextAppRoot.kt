@@ -412,6 +412,10 @@ fun NextAppRoot(
             Box(modifier = modifier.fillMaxSize()) {
                 // 全屏看图或单栏全屏编辑器覆盖期间暂停底层液态玻璃与 GPU 离屏采样（V-E14 probeM4 / E6 §4.2）
                 CompositionLocalProvider(LocalHiGlassSuspended provides (isImageViewerOpen || editorHost.isFullScreen)) {
+                val hasShellOtherOverlay = isImageViewerOpen || editorHost.isVisible || appState.loginOverlayMode != null ||
+                    showReleaseNotesPrompt || (appState.detailDrilldownStack.isEmpty() && appState.selectedThread?.tid?.let { detailInlineOverlayTids[it] } == true)
+                val isShellSecondaryPage = currentPaneLayout.layoutMode.isSinglePaneMode() &&
+                    resolveMultiPaneBackAction(appState, currentPaneLayout.layoutMode).supportsSinglePanePredictiveBack()
                 HiAdaptiveShell(
                     selected = appState.selectedDestination,
                     onSelect = { destination ->
@@ -429,6 +433,8 @@ fun NextAppRoot(
                     hasDetailContent = appState.hasDetailContent,
                     hideBottomNavigation = appState.isSinglePaneSecondary,
                     allowNarrowModalSidebar = settings.forumSwitchStyle == ForumSwitchStyle.SIDEBAR,
+                    isSecondaryPage = isShellSecondaryPage,
+                    hasOtherOverlay = hasShellOtherOverlay,
                     messagesUnreadCount = sidebarState.totalUnreadCount,
                     managesGlassSource = { true },
                 ) { destination, contentPadding ->

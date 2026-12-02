@@ -699,8 +699,10 @@ class ForumSidebarSwitchTest {
         var underlyingFocused by mutableStateOf(false)
         var openDrawer: (() -> Unit)? = null
         var backDispatcher: OnBackPressedDispatcher? = null
+        var hostView: View? = null
 
         setContent {
+            hostView = LocalView.current
             backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
             HiTheme(themeMode = HiThemeMode.LIGHT, seed = HiColorPresets.Brand.toSeed()) {
                 HiAdaptiveShell(
@@ -723,7 +725,13 @@ class ForumSidebarSwitchTest {
         }
         waitForIdle()
 
-        // 1. 不响应屏幕左缘右滑打开浮层
+        // 1. 不响应系统左缘手势区右滑打开浮层（U30 修改轮 B1：左缘排除统一按 systemGestures inset 判定）
+        val edgeInsetPx = with(density) { 24.dp.roundToPx() }
+        val gestureInsets = WindowInsetsCompat.Builder()
+            .setInsets(WindowInsetsCompat.Type.systemGestures(), Insets.of(edgeInsetPx, 0, edgeInsetPx, 0))
+            .build()
+        runOnUiThread { ViewCompat.dispatchApplyWindowInsets(requireNotNull(hostView), gestureInsets) }
+        waitForIdle()
         onRoot().performTouchInput {
             down(Offset(4f, center.y))
             moveBy(Offset(260f, 0f), delayMillis = 80L)

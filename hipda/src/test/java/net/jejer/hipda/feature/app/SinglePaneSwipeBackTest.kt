@@ -109,6 +109,7 @@ import net.jejer.hipda.ui.shell.HiShellTestTags
 import net.jejer.hipda.ui.shell.ShellDestination
 import net.jejer.hipda.ui.shell.ShellPaneLayoutMode
 import net.jejer.hipda.ui.shell.ShellSidebarEntry
+import net.jejer.hipda.ui.shell.shouldCommitInteriorRightSwipe
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -295,11 +296,11 @@ class SinglePaneSwipeBackTest {
 
     @Test
     fun pureThresholds_commitAndTransformMath_matchSpec() {
-        assertTrue(shouldCommitSinglePaneSwipeBack(progress = 0.5f, velocityXPxPerSec = 0f, flingVelocityThresholdPxPerSec = 1200f))
-        assertTrue(shouldCommitSinglePaneSwipeBack(progress = 0.15f, velocityXPxPerSec = 1200f, flingVelocityThresholdPxPerSec = 1200f))
-        assertFalse(shouldCommitSinglePaneSwipeBack(progress = 0.30f, velocityXPxPerSec = 400f, flingVelocityThresholdPxPerSec = 1200f))
-        assertFalse(shouldCommitSinglePaneSwipeBack(progress = 0.30f, velocityXPxPerSec = -1500f, flingVelocityThresholdPxPerSec = 1200f))
-        assertFalse(shouldCommitSinglePaneSwipeBack(progress = 0f, velocityXPxPerSec = 2000f, flingVelocityThresholdPxPerSec = 1200f))
+        assertTrue(shouldCommitInteriorRightSwipe(progress = 0.5f, velocityXPxPerSec = 0f, flingVelocityThresholdPxPerSec = 1200f))
+        assertTrue(shouldCommitInteriorRightSwipe(progress = 0.15f, velocityXPxPerSec = 1200f, flingVelocityThresholdPxPerSec = 1200f))
+        assertFalse(shouldCommitInteriorRightSwipe(progress = 0.30f, velocityXPxPerSec = 400f, flingVelocityThresholdPxPerSec = 1200f))
+        assertFalse(shouldCommitInteriorRightSwipe(progress = 0.30f, velocityXPxPerSec = -1500f, flingVelocityThresholdPxPerSec = 1200f))
+        assertFalse(shouldCommitInteriorRightSwipe(progress = 0f, velocityXPxPerSec = 2000f, flingVelocityThresholdPxPerSec = 1200f))
 
         val half = computeSinglePaneBackTransform(scrubProgress = 0.5f, exitProgress = 0f, containerWidthPx = 800f)
         assertEquals(0.95f, half.topScale, 0.001f)
