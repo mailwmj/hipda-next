@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -1876,7 +1877,8 @@ private fun ComposeContentTestRule.containerSizePx(): IntSize =
 
 private fun ComposeContentTestRule.pumpFrames(count: Int = 1) {
     repeat(count) {
-        // 先排干 GlobalSnapshotManager 在 Main Looper 上投递的 Snapshot apply 通知，再推进一帧完成重组与绘制
+        // 跨测试类共用 JVM 后 GlobalSnapshotManager 异步通道可能已脱离当前 Main 时钟，每帧前显式发送应用通知
+        runOnUiThread { Snapshot.sendApplyNotifications() }
         ShadowLooper.idleMainLooper()
         mainClock.advanceTimeBy(16L)
         ShadowLooper.idleMainLooper()
