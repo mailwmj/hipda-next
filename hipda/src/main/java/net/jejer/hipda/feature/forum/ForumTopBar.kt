@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -50,6 +49,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import net.jejer.hipda.R
 import net.jejer.hipda.feature.common.ForumListSource
+import net.jejer.hipda.feature.common.RootSidebarMenuButton
 import net.jejer.hipda.ui.designsystem.HiCappedFontScale
 import net.jejer.hipda.ui.designsystem.HiTheme
 import net.jejer.hipda.ui.designsystem.hiTopSafeBar
@@ -174,6 +174,7 @@ fun ForumTopBar(
     selectedTypeId: String? = null,
     onSelectTypeId: (String?) -> Unit = {},
     onScrollToTop: (() -> Unit)? = null,
+    sidebarUnreadCount: Int = 0,
 ) {
     val showCategoryFilter = source == ForumListSource.Forum(BUY_AND_SELL_FID)
     val latestIsScrolled by rememberUpdatedState(isScrolled)
@@ -199,6 +200,7 @@ fun ForumTopBar(
                             scrollState = scrollState,
                             canScrollToTop = canScrollToTop,
                             onOpenSidebar = onOpenSidebar,
+                            sidebarUnreadCount = sidebarUnreadCount,
                             onSelectTypeId = onSelectTypeId,
                             onNewThreadClick = onNewThreadClick,
                             onSelectSortByPostTime = onSelectSortByPostTime,
@@ -258,6 +260,7 @@ private fun ForumTopBarUpperRow(
     scrollState: ForumTopBarScrollState,
     canScrollToTop: Boolean,
     onOpenSidebar: (() -> Unit)?,
+    sidebarUnreadCount: Int,
     onSelectTypeId: (String?) -> Unit,
     onNewThreadClick: () -> Unit,
     onSelectSortByPostTime: (Boolean) -> Unit,
@@ -299,10 +302,7 @@ private fun ForumTopBarUpperRow(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (onOpenSidebar != null) {
-                    val sidebarInteraction = remember { MutableInteractionSource() }
-                    IconButton(onClick = onOpenSidebar, interactionSource = sidebarInteraction, modifier = Modifier.defaultMinSize(FORUM_TOP_BAR_ACTION_SIZE, FORUM_TOP_BAR_ACTION_SIZE).hiPressScale(sidebarInteraction)) {
-                        Icon(Icons.Rounded.Menu, contentDescription = stringResource(R.string.shell_sidebar_expand), tint = cs.onSurface, modifier = Modifier.size(22.dp))
-                    }
+                    RootSidebarMenuButton(onClick = onOpenSidebar, unreadCount = sidebarUnreadCount, tint = cs.onSurface)
                 }
                 Box(
                     modifier = Modifier

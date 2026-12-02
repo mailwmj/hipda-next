@@ -19,6 +19,9 @@ import androidx.compose.ui.unit.dp
 import net.jejer.hipda.R
 import net.jejer.hipda.data.account.SavedAccount
 import net.jejer.hipda.feature.common.AccountAvatarImage
+import net.jejer.hipda.feature.common.LocalRootSidebarMenuSpec
+import net.jejer.hipda.feature.common.RootSidebarMenuButton
+import net.jejer.hipda.feature.common.RootSidebarMenuSpec
 import net.jejer.hipda.ui.designsystem.HiShapeTokens
 import net.jejer.hipda.ui.designsystem.feedback.*
 import net.jejer.hipda.ui.designsystem.topbar.rememberHiScrollToTopAction
@@ -38,6 +41,7 @@ fun MineMenuScreen(
     account: SavedAccount?, onAccountClick: () -> Unit, onSelectSubEntry: (ShellSidebarEntry) -> Unit,
     modifier: Modifier = Modifier, contentPadding: PaddingValues = PaddingValues(0.dp),
     accountAvatarUrl: String? = null,
+    sidebarMenu: RootSidebarMenuSpec? = LocalRootSidebarMenuSpec.current,
 ) {
     val cs = MaterialTheme.colorScheme; val title = stringResource(R.string.shell_nav_mine)
     val scrollState = rememberScrollState(); val isScrolled by remember(scrollState) { derivedStateOf { scrollState.value > 0 } }
@@ -45,7 +49,14 @@ fun MineMenuScreen(
     val dir = LocalLayoutDirection.current; val displayName = account?.username?.trim()?.takeIf(String::isNotEmpty)
 
     Column(modifier.fillMaxSize().background(cs.surface).semantics { paneTitle = title; isTraversalGroup = true }) {
-        MineSolidTopBar(title, isScrolled, onScrollToTop = scrollToTop)
+        MineSolidTopBar(
+            title = title,
+            isScrolled = isScrolled,
+            onScrollToTop = scrollToTop,
+            leadingAction = sidebarMenu?.let { menu ->
+                { RootSidebarMenuButton(onClick = menu.onOpenSidebar, unreadCount = menu.unreadCount, tint = cs.onSurface) }
+            },
+        )
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(scrollState).padding(contentPadding.calculateStartPadding(dir) + 16.dp, 16.dp, contentPadding.calculateEndPadding(dir) + 16.dp, contentPadding.calculateBottomPadding() + 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),

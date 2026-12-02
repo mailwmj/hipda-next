@@ -166,6 +166,7 @@ internal fun MineSolidTopBar(
     showBack: Boolean = false,
     onBack: (() -> Unit)? = null,
     onScrollToTop: (() -> Unit)? = null,
+    leadingAction: (@Composable RowScope.() -> Unit)? = null,
     trailingAction: (@Composable RowScope.() -> Unit)? = null,
     bottomSlot: (@Composable ColumnScope.() -> Unit)? = null,
 ) = HiSolidTopBar(
@@ -174,6 +175,7 @@ internal fun MineSolidTopBar(
     showBack = showBack,
     onBack = onBack,
     onScrollToTop = onScrollToTop,
+    leadingAction = leadingAction,
     trailingAction = trailingAction,
     bottomSlot = bottomSlot,
 )

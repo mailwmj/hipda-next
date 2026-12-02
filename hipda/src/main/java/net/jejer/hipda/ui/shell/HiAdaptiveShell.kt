@@ -79,6 +79,9 @@ interface ShellContentScope {
 
     val onOpenSidebarDrawer: (() -> Unit)?
 
+    val sidebarUnreadCount: Int
+        get() = 0
+
     val shellGlassState: HiGlassState?
         get() = null
 
@@ -109,6 +112,7 @@ private class ShellGlassSourceClaim {
 private data class ShellContentScopeImpl(
     override val paneLayout: ShellPaneLayout,
     override val onOpenSidebarDrawer: (() -> Unit)?,
+    override val sidebarUnreadCount: Int,
     override val shellGlassState: HiGlassState?,
     override val isModalSidebarOpen: Boolean,
     private val sourceClaim: ShellGlassSourceClaim,
@@ -206,8 +210,9 @@ fun HiAdaptiveShell(
     val mode = paneLayout.navigationMode
     val isSidebar = paneLayout.isSidebar
     val isFullScreen = sidebarState?.isFullScreen == true
+    val sidebarReplacesBottomPill = !isSidebar && !paneLayout.hasDetailPane && allowNarrowModalSidebar
     val bottomPillSuppressed = !isSidebar && (
-        isFullScreen || (hideBottomNavigation && !paneLayout.hasDetailPane)
+        isFullScreen || sidebarReplacesBottomPill || (hideBottomNavigation && !paneLayout.hasDetailPane)
         )
     val showUnselectedLabels = showLabelForUnselected(widthDp)
     val glassState = rememberHiGlassState()
@@ -218,12 +223,20 @@ fun HiAdaptiveShell(
     val mineGroupExpanded = mineGroupOverride ?: (heightDp >= SHELL_MINE_GROUP_AUTO_EXPAND_HEIGHT_DP)
     val canShowModalSidebar = !isFullScreen && (
         (isSidebar && !paneLayout.canToggleSidebarPermanent) ||
-            (!isSidebar && allowNarrowModalSidebar && !bottomPillSuppressed && selected == ShellDestination.Forum)
+            (sidebarReplacesBottomPill && !hideBottomNavigation) ||
+            (!isSidebar && paneLayout.hasDetailPane && allowNarrowModalSidebar && selected == ShellDestination.Forum)
         )
     val modalDrawerVisible = isModalDrawerOpen && canShowModalSidebar
 
     LaunchedEffect(canShowModalSidebar) {
         if (!canShowModalSidebar) {
+            isModalDrawerOpen = false
+        }
+    }
+    var previousSelected by remember { mutableStateOf(selected) }
+    LaunchedEffect(selected) {
+        if (selected != previousSelected) {
+            previousSelected = selected
             isModalDrawerOpen = false
         }
     }
@@ -371,13 +384,30 @@ fun HiAdaptiveShell(
                     val gatedGlassState = if (!isSidebar && !bottomPillSuppressed && isActiveDestination) glassState else null
                     val sourceClaim = remember(destination) { ShellGlassSourceClaim() }
                     val explicitlyManaged = managesGlassSource(destination)
-                    val destinationScope = remember(paneLayout, gatedGlassState, modalDrawerVisible, sourceClaim, explicitlyManaged, isSidebar, canShowModalSidebar, isActiveDestination, destination) {
-                        val openDrawer: (() -> Unit)? = if (!isSidebar && canShowModalSidebar && isActiveDestination && destination == ShellDestination.Forum) {
+                    val destinationScope = remember(
+                        paneLayout,
+                        gatedGlassState,
+                        modalDrawerVisible,
+                        sourceClaim,
+                        explicitlyManaged,
+                        isSidebar,
+                        sidebarReplacesBottomPill,
+                        canShowModalSidebar,
+                        isActiveDestination,
+                        destination,
+                        messagesUnreadCount,
+                    ) {
+                        val canOpenHere = canShowModalSidebar && isActiveDestination && (
+                            sidebarReplacesBottomPill || (!isSidebar && destination == ShellDestination.Forum)
+                            )
+                        val openDrawer: (() -> Unit)? = if (canOpenHere) {
                             { isModalDrawerOpen = true }
                         } else null
+                        val drawerUnread = if (canOpenHere && sidebarReplacesBottomPill) messagesUnreadCount.coerceAtLeast(0) else 0
                         ShellContentScopeImpl(
                             paneLayout = paneLayout,
                             onOpenSidebarDrawer = openDrawer,
+                            sidebarUnreadCount = drawerUnread,
                             shellGlassState = gatedGlassState,
                             isModalSidebarOpen = modalDrawerVisible,
                             sourceClaim = sourceClaim,
@@ -422,7 +452,7 @@ fun HiAdaptiveShell(
                             .width(effectiveSidebarWidthDp),
                     )
                 }
-            } else {
+            } else if (!sidebarReplacesBottomPill) {
                 val anchor = paneLayout.pillAnchor
                 val anchorModifier = if (
                     anchor != null &&

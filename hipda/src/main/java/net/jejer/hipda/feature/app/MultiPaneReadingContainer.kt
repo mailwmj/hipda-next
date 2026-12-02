@@ -77,6 +77,8 @@ import net.jejer.hipda.feature.common.DetailChromeSpec
 import net.jejer.hipda.feature.common.ForumChromeSpec
 import net.jejer.hipda.feature.common.ForumListSource
 import net.jejer.hipda.feature.common.FullScreenToggle
+import net.jejer.hipda.feature.common.LocalRootSidebarMenuSpec
+import net.jejer.hipda.feature.common.RootSidebarMenuSpec
 import net.jejer.hipda.feature.common.SmsConversationArgs
 import net.jejer.hipda.feature.common.ThreadNavArgs
 import net.jejer.hipda.ui.designsystem.HiShapeTokens
@@ -244,6 +246,7 @@ fun MultiPaneReadingContainer(
     forumSwitchStyle: ForumSwitchStyle,
     onOpenSidebarDrawer: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    sidebarUnreadCount: Int = 0,
     destination: ShellDestination = appState.selectedDestination,
     slotHolder: MultiPaneSlotHolder = rememberMultiPaneSlotHolder(hostViewModel),
     shellGlassState: HiGlassState? = null,
@@ -382,12 +385,16 @@ fun MultiPaneReadingContainer(
     }
     val showForumTabs = !paneLayout.isSidebar && forumSwitchStyle == ForumSwitchStyle.TABS
     val openSidebar = if (isActiveDestination && !paneLayout.isSidebar && forumSwitchStyle == ForumSwitchStyle.SIDEBAR) onOpenSidebarDrawer else null
-    val forumChromeSpec = remember(isActiveDestination, paneLayout.isSidebar, paneLayout.layoutMode, shellGlassState, middleGlassState, showForumTabs, openSidebar) {
+    val effectiveSidebarUnread = if (openSidebar != null && !paneLayout.hasDetailPane) sidebarUnreadCount.coerceAtLeast(0) else 0
+    val rootSidebarMenu = remember(openSidebar, effectiveSidebarUnread, paneLayout.hasDetailPane) {
+        if (openSidebar != null && !paneLayout.hasDetailPane) RootSidebarMenuSpec(openSidebar, effectiveSidebarUnread) else null
+    }
+    val forumChromeSpec = remember(isActiveDestination, paneLayout.isSidebar, paneLayout.layoutMode, shellGlassState, middleGlassState, showForumTabs, openSidebar, effectiveSidebarUnread) {
         when {
             !isActiveDestination -> ForumChromeSpec(showForumTabs, useGlassTopBar = false, externalGlassState = null, onOpenSidebar = null)
             paneLayout.layoutMode == ShellPaneLayoutMode.HingeTwoPane -> ForumChromeSpec(showForumTabs, useGlassTopBar = false, externalGlassState = shellGlassState, onOpenSidebar = openSidebar)
             paneLayout.isSidebar -> ForumChromeSpec(false, useGlassTopBar = true, externalGlassState = middleGlassState, onOpenSidebar = null)
-            else -> ForumChromeSpec(showForumTabs, useGlassTopBar = true, externalGlassState = shellGlassState, onOpenSidebar = openSidebar)
+            else -> ForumChromeSpec(showForumTabs, useGlassTopBar = true, externalGlassState = shellGlassState, onOpenSidebar = openSidebar, sidebarUnreadCount = effectiveSidebarUnread)
         }
     }
     val fullScreenToggle = remember(paneLayout.hasDetailPane, branchAppState.isFullScreenReading, hostViewModel) {
@@ -673,21 +680,28 @@ fun MultiPaneReadingContainer(
     fun RenderSingleSlotContent(slotState: NextAppState, applyRootGlass: Boolean) {
         val slotSidebar = slotState.selectedSidebarEntry.takeIf { it.toShellDestination() == destination } ?: branchSidebarEntry
         val rootGlass = if (applyRootGlass && destination != ShellDestination.Forum) listGlassModifier else Modifier
-        Box(Modifier.fillMaxSize().then(rootGlass)) {
-            when {
-                slotState.detailDrilldownStack.isNotEmpty() -> when (val e = slotState.detailDrilldownStack.last()) {
-                    is DetailDrilldownEntry.UserProfile -> currentUserProfile(e, true, hostViewModel::popDetailDrilldown, detailPanePadding)
-                    is DetailDrilldownEntry.SmsConversation -> currentSmsConversation(e.args, true, hostViewModel::popDetailDrilldown, detailPanePadding)
+        val slotIsRoot = slotState.detailDrilldownStack.isEmpty() &&
+            slotState.selectedThread == null &&
+            slotState.selectedSmsConversation == null &&
+            !(slotSidebar == ShellSidebarEntry.Settings && slotState.isSettingsDetailOpen) &&
+            !(destination == ShellDestination.Mine && slotState.activeMineSubPage != null)
+        CompositionLocalProvider(LocalRootSidebarMenuSpec provides if (slotIsRoot) rootSidebarMenu else null) {
+            Box(Modifier.fillMaxSize().then(rootGlass)) {
+                when {
+                    slotState.detailDrilldownStack.isNotEmpty() -> when (val e = slotState.detailDrilldownStack.last()) {
+                        is DetailDrilldownEntry.UserProfile -> currentUserProfile(e, true, hostViewModel::popDetailDrilldown, detailPanePadding)
+                        is DetailDrilldownEntry.SmsConversation -> currentSmsConversation(e.args, true, hostViewModel::popDetailDrilldown, detailPanePadding)
+                    }
+                    slotState.selectedThread != null -> detailMovableFor(slotState.selectedThread.tid)(slotState.selectedThread, rootDetailChrome, detailPanePadding) { hostViewModel.handleBack(paneLayout.layoutMode) }
+                    slotState.selectedSmsConversation != null -> currentSmsConversation(slotState.selectedSmsConversation, true, { hostViewModel.handleBack(paneLayout.layoutMode) }, detailPanePadding)
+                    slotSidebar == ShellSidebarEntry.Settings && slotState.isSettingsDetailOpen -> currentSettingsDetail(detailPanePadding)
+                    destination == ShellDestination.Forum -> forumMovable(slotState.activeForumSource, forumChromeSpec, contentPadding)
+                    destination == ShellDestination.Messages -> secondaryMovableFor(slotState.activeMessageEntry)(slotState.activeMessageEntry, false, null, contentPadding)
+                    destination == ShellDestination.Search -> secondaryMovableFor(ShellSidebarEntry.Search)(ShellSidebarEntry.Search, false, null, contentPadding)
+                    paneLayout.isSidebar -> secondaryMovableFor(slotSidebar)(slotSidebar, false, null, contentPadding)
+                    slotState.activeMineSubPage != null -> secondaryMovableFor(slotState.activeMineSubPage)(slotState.activeMineSubPage, true, { hostViewModel.returnToMineMenu(false) }, contentPadding)
+                    else -> currentMineMenu(contentPadding)
                 }
-                slotState.selectedThread != null -> detailMovableFor(slotState.selectedThread.tid)(slotState.selectedThread, rootDetailChrome, detailPanePadding) { hostViewModel.handleBack(paneLayout.layoutMode) }
-                slotState.selectedSmsConversation != null -> currentSmsConversation(slotState.selectedSmsConversation, true, { hostViewModel.handleBack(paneLayout.layoutMode) }, detailPanePadding)
-                slotSidebar == ShellSidebarEntry.Settings && slotState.isSettingsDetailOpen -> currentSettingsDetail(detailPanePadding)
-                destination == ShellDestination.Forum -> forumMovable(slotState.activeForumSource, forumChromeSpec, contentPadding)
-                destination == ShellDestination.Messages -> secondaryMovableFor(slotState.activeMessageEntry)(slotState.activeMessageEntry, false, null, contentPadding)
-                destination == ShellDestination.Search -> secondaryMovableFor(ShellSidebarEntry.Search)(ShellSidebarEntry.Search, false, null, contentPadding)
-                paneLayout.isSidebar -> secondaryMovableFor(slotSidebar)(slotSidebar, false, null, contentPadding)
-                slotState.activeMineSubPage != null -> secondaryMovableFor(slotState.activeMineSubPage)(slotState.activeMineSubPage, true, { hostViewModel.returnToMineMenu(false) }, contentPadding)
-                else -> currentMineMenu(contentPadding)
             }
         }
     }

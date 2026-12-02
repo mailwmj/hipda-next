@@ -400,7 +400,7 @@ fun NextAppRoot(
         threadListZebra = themeConfig.threadListZebra,
     ) {
         SyncHiEdgeToEdge(darkTheme = HiTheme.state.darkTheme || isImageViewerOpen)
-        val forumTopBarScrollState = rememberForumTopBarScrollState(collapsible = !currentPaneLayout.isSidebar)
+        val forumTopBarScrollState = rememberForumTopBarScrollState(collapsible = !currentPaneLayout.isSidebar && settings.forumSwitchStyle == ForumSwitchStyle.TABS)
         CompositionLocalProvider(
             LocalHiImageLoader provides (imageLoader ?: LocalHiImageLoader.current),
             LocalPaneSnackbarController provides snackbarController,
@@ -448,6 +448,7 @@ fun NextAppRoot(
                         onMiddleWidthChange = { widthDp -> hostViewModel.persistPaneMiddleWidth(isLandscape, widthDp) },
                         forumSwitchStyle = settings.forumSwitchStyle,
                         onOpenSidebarDrawer = onOpenSidebarDrawer,
+                        sidebarUnreadCount = sidebarUnreadCount,
                         destination = destination,
                         slotHolder = slotHolder,
                         shellGlassState = shellGlassState,
@@ -625,7 +626,9 @@ fun NextAppRoot(
                     }
                 }
 
-                val bottomPillVisible = !currentPaneLayout.isSidebar && !appState.isFullScreenReading && (!appState.isSinglePaneSecondary || currentPaneLayout.hasDetailPane)
+                val bottomPillVisible = !currentPaneLayout.isSidebar && !appState.isFullScreenReading &&
+                    (!appState.isSinglePaneSecondary || currentPaneLayout.hasDetailPane) &&
+                    (settings.forumSwitchStyle != ForumSwitchStyle.SIDEBAR || currentPaneLayout.hasDetailPane)
                 val snackbarFullScreen = appState.isFullScreenReading || (isImageViewerOpen && currentPaneLayout.layoutMode != ShellPaneLayoutMode.HingeTwoPane)
                 val detailTopHasBottomBar = when (appState.detailDrilldownStack.lastOrNull()) {
                     is DetailDrilldownEntry.UserProfile -> false
