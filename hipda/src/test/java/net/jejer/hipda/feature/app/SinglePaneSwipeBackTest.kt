@@ -302,20 +302,23 @@ class SinglePaneSwipeBackTest {
         assertFalse(shouldCommitInteriorRightSwipe(progress = 0.30f, velocityXPxPerSec = -1500f, flingVelocityThresholdPxPerSec = 1200f))
         assertFalse(shouldCommitInteriorRightSwipe(progress = 0f, velocityXPxPerSec = 2000f, flingVelocityThresholdPxPerSec = 1200f))
 
-        val half = computeSinglePaneBackTransform(scrubProgress = 0.5f, exitProgress = 0f, containerWidthPx = 800f)
-        assertEquals(0.95f, half.topScale, 0.001f)
-        assertTrue("进度 0.5 应向右平移", half.topTranslationX > 0f)
-        assertEquals("进度 0.5 阴影比例应为 0.5", 0.5f, half.topShadowFraction, 0.001f)
-        assertEquals("进度 0.5 暗罩应淡出至一半", SINGLE_PANE_UNDERLAY_SCRIM_ALPHA * 0.5f, half.underlayScrimAlpha, 0.001f)
-
-        val full = computeSinglePaneBackTransform(scrubProgress = 1.0f, exitProgress = 0f, containerWidthPx = 800f)
-        assertEquals(0.90f, full.topScale, 0.001f)
-        assertEquals(0f, full.underlayScrimAlpha, 0.0001f)
-
-        val idle = computeSinglePaneBackTransform(scrubProgress = 0f, exitProgress = 0f, containerWidthPx = 800f)
-        assertEquals(1.0f, idle.topScale, 0.0001f)
+        val idle = computeSinglePaneBackTransform(progress = 0f, containerWidthPx = 900f)
         assertEquals(0f, idle.topTranslationX, 0.0001f)
-        assertEquals(0f, idle.topShadowFraction, 0.0001f)
+        assertEquals(-300f, idle.underlayTranslationX, 0.001f)
+        assertEquals(0.25f, idle.underlayScrimAlpha, 0.0001f)
+        assertEquals(SINGLE_PANE_EDGE_SHADOW_MAX_ALPHA, idle.topEdgeShadowAlpha, 0.0001f)
+
+        val half = computeSinglePaneBackTransform(progress = 0.5f, containerWidthPx = 900f)
+        assertEquals(450f, half.topTranslationX, 0.001f)
+        assertEquals(-150f, half.underlayTranslationX, 0.001f)
+        assertEquals(0.125f, half.underlayScrimAlpha, 0.0001f)
+        assertEquals(SINGLE_PANE_EDGE_SHADOW_MAX_ALPHA * 0.5f, half.topEdgeShadowAlpha, 0.0001f)
+
+        val full = computeSinglePaneBackTransform(progress = 1.0f, containerWidthPx = 900f)
+        assertEquals(900f, full.topTranslationX, 0.001f)
+        assertEquals(0f, full.underlayTranslationX, 0.0001f)
+        assertEquals(0f, full.underlayScrimAlpha, 0.0001f)
+        assertEquals(0f, full.topEdgeShadowAlpha, 0.0001f)
     }
 
     // ============================================================================================
@@ -959,7 +962,7 @@ class SinglePaneSwipeBackTest {
     }
 
     // ============================================================================================
-    // 验收 4：跟手动画（逐帧：进度 0.5 缩放 0.95±0.01 + 上一层可见、取消回 1.0 零残留、减动效不跟手）
+    // 验收 4：跟手动画（逐帧：进度 0.5 1:1 右移 + 无缩放 + 下层 -w/6 视差、取消回 0 零残留、减动效不跟手）
     // ============================================================================================
 
     @Test
@@ -973,6 +976,8 @@ class SinglePaneSwipeBackTest {
             harness.RenderRoot()
         }
         composeRule.waitForIdle()
+        val rootWidth = composeRule.onRoot().fetchSemanticsNode().boundsInRoot.width
+        val listItemRestX = composeRule.onNodeWithText("测试帖子标题 1002").fetchSemanticsNode().positionInRoot.x
 
         composeRule.onNodeWithText("测试帖子标题 1001").performClick()
         composeRule.waitForIdle()
@@ -988,35 +993,41 @@ class SinglePaneSwipeBackTest {
         composeRule.waitForIdle()
 
         val backNodeHalf = composeRule.onNodeWithContentDescription("返回").fetchSemanticsNode().boundsInRoot
+        val listItemHalfX = composeRule.onNodeWithText("测试帖子标题 1002").fetchSemanticsNode().positionInRoot.x
         val scaleX = backNodeHalf.width / backNodeRest.width
         val scaleY = backNodeHalf.height / backNodeRest.height
-        assertEquals("进度 0.5 时当前页水平缩放必须为 0.95±0.01", 0.95f, scaleX, 0.01f)
-        assertEquals("进度 0.5 时当前页垂直缩放必须为 0.95±0.01", 0.95f, scaleY, 0.01f)
-        assertTrue("进度 0.5 时当前页必须向右平移", backNodeHalf.left > backNodeRest.left + 20f)
+        assertEquals("进度 0.5 时当前页水平缩放恒为 1.0", 1.0f, scaleX, 0.005f)
+        assertEquals("进度 0.5 时当前页垂直缩放恒为 1.0", 1.0f, scaleY, 0.005f)
+        assertEquals("进度 0.5 时当前页必须 1:1 右移半屏", rootWidth * 0.5f, backNodeHalf.left - backNodeRest.left, 1.5f)
+        assertEquals("进度 0.5 时下层页必须位于 -w/6 视差位", -rootWidth / 6f, listItemHalfX - listItemRestX, 1.5f)
         // 上一层帖子列表必须在下方可见
         composeRule.onNodeWithText("测试帖子标题 1002").assertIsDisplayed()
         composeRule.assertGlassSurfaceCountAtMost(HiGlassTokens.MaxGlassSurfacesOnScreen)
 
-        // 2. 取消返回 -> 逐帧验证 HiMotion.spatialSnap() 弹回过程存在中间帧，最终回到 1.0 且零残留位移、底层卸载
+        // 2. 取消返回 -> 逐帧验证 HiMotion.spatialSnap() 弹回过程存在中间帧，最终回到 0 且零残留位移、底层卸载
+        var cancelMidLeft = 0f
         var cancelMidScale = 0f
         composeRule.mainClock.autoAdvance = false
         try {
             composeRule.runOnIdle { requireNotNull(dispatcher).dispatchOnBackCancelled() }
             composeRule.mainClock.advanceTimeByFrame()
             composeRule.mainClock.advanceTimeByFrame()
-            cancelMidScale = composeRule.onNodeWithContentDescription("返回").fetchSemanticsNode().boundsInRoot.width / backNodeRest.width
+            val midBounds = composeRule.onNodeWithContentDescription("返回").fetchSemanticsNode().boundsInRoot
+            cancelMidLeft = midBounds.left
+            cancelMidScale = midBounds.width / backNodeRest.width
         } finally {
             composeRule.mainClock.autoAdvance = true
         }
         composeRule.waitForIdle()
+        assertEquals("取消弹回过程缩放恒为 1.0", 1.0f, cancelMidScale, 0.005f)
         assertTrue(
-            "取消返回应经 HiMotion.spatialSnap() 平滑弹回而非瞬切（midScale=$cancelMidScale）",
-            cancelMidScale > 0.9501f && cancelMidScale < 0.999f,
+            "取消返回应经 HiMotion.spatialSnap() 平滑弹回而非瞬切（midLeft=$cancelMidLeft, rest=${backNodeRest.left}, half=${backNodeHalf.left}）",
+            cancelMidLeft > backNodeRest.left + 1f && cancelMidLeft < backNodeHalf.left - 1f,
         )
 
         val backNodeAfterCancel = composeRule.onNodeWithContentDescription("返回").fetchSemanticsNode().boundsInRoot
         val titleNodeAfterCancel = composeRule.onNodeWithText("测试帖子标题 1001").fetchSemanticsNode().boundsInRoot
-        assertEquals("取消后缩放必须回到 1.0", 1.0f, backNodeAfterCancel.width / backNodeRest.width, 0.005f)
+        assertEquals("取消后缩放必须保持 1.0", 1.0f, backNodeAfterCancel.width / backNodeRest.width, 0.005f)
         assertEquals("取消后水平位置必须零残留位移", backNodeRest.left, backNodeAfterCancel.left, 0.5f)
         assertEquals("取消后垂直位置必须零残留位移", backNodeRest.top, backNodeAfterCancel.top, 0.5f)
         assertEquals("取消后标题位置必须零残留位移", titleNodeRest.left, titleNodeAfterCancel.left, 0.5f)
@@ -1063,6 +1074,8 @@ class SinglePaneSwipeBackTest {
             harness.RenderRoot()
         }
         composeRule.waitForIdle()
+        val rootWidth = composeRule.onRoot().fetchSemanticsNode().boundsInRoot.width
+        val listItemRestX = composeRule.onNodeWithText("测试帖子标题 1002").fetchSemanticsNode().positionInRoot.x
 
         composeRule.onNodeWithText("测试帖子标题 1001").performClick()
         composeRule.waitForIdle()
@@ -1076,7 +1089,10 @@ class SinglePaneSwipeBackTest {
         composeRule.waitForIdle()
 
         val backHalf = composeRule.onNodeWithContentDescription("返回").fetchSemanticsNode().boundsInRoot
-        assertEquals("关闭整屏右滑开关后，系统边缘预测性返回仍须保持 0.95 缩放", 0.95f, backHalf.width / backRest.width, 0.01f)
+        val listItemHalfX = composeRule.onNodeWithText("测试帖子标题 1002").fetchSemanticsNode().positionInRoot.x
+        assertEquals("关闭整屏右滑开关后，系统边缘预测性返回仍须保持 1.0 无缩放", 1.0f, backHalf.width / backRest.width, 0.005f)
+        assertEquals("关闭整屏右滑开关后，系统边缘预测性返回仍须 1:1 右移半屏", rootWidth * 0.5f, backHalf.left - backRest.left, 1.5f)
+        assertEquals("关闭整屏右滑开关后，下层页仍须处于 -w/6 视差位", -rootWidth / 6f, listItemHalfX - listItemRestX, 1.5f)
         composeRule.onNodeWithText("测试帖子标题 1002").assertIsDisplayed()
 
         composeRule.runOnIdle { requireNotNull(dispatcher).onBackPressed() }
