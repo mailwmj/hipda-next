@@ -241,6 +241,44 @@ class QuickReplyViewModelTest {
         assertEquals("2605101", (req as PostSubmitRequest.ReplyThread).tid)
     }
 
+    /** U32 修改轮 B3（ViewModel 侧）：同会话重入 `open(ReplyThread)` 保持已恢复的 `QuotePost` 与编辑文本；进程重建新建 VM 同样恢复 `QuotePost`。 */
+    @Test
+    fun u32_b3_reopenAfterRotationKeepsRestoredQuote_andRecreatedVmRestoresQuote() = runTest(testDispatcher) {
+        val tid = "2605102"
+        val draftKey = DraftKey.reply(tid)
+        val repo = FakePostRepository(
+            initialDrafts = mapOf(
+                draftKey.value to DraftEntity(draftKey.value, content = "半截引用", quotePid = "p9", updatedAt = 1_000L),
+            ),
+        )
+        val authRepo = FakeQuickReplyAuthRepository()
+        val vm = QuickReplyViewModel(repo, authRepo, clockMs = { 10_000L })
+        val replyThreadTarget = QuickReplyTarget(tid = tid, fid = 2, mode = QuickReplyMode.ReplyThread, threadAuthor = "楼主A")
+        val resolver: (String) -> Pair<Int, String>? = { pid -> if (pid == "p9") 9 to "末楼作者" else null }
+
+        // 1. 恢复引用草稿并追加编辑，随后模拟配置变更重复调用 open(ReplyThread)
+        vm.open(replyThreadTarget, resolver)
+        advanceUntilIdle()
+        assertEquals(QuickReplyMode.QuotePost, vm.uiState.value.target.mode)
+        vm.onTextChanged("半截引用 + 追加")
+
+        vm.open(replyThreadTarget, resolver)
+        advanceUntilIdle()
+        assertEquals("B3：配置变更重入 open(ReplyThread) 必须保留 QuotePost 目标", QuickReplyMode.QuotePost, vm.uiState.value.target.mode)
+        assertEquals("p9", vm.uiState.value.target.targetPid)
+        assertEquals("半截引用 + 追加", vm.uiState.value.text)
+
+        // 2. 进程回收重建（onDismissSession(false) 落盘 + 新建 QuickReplyViewModel）同样恢复 QuotePost
+        vm.onDismissSession(emitSavedSnackbar = false)
+        advanceUntilIdle()
+        val recreatedVm = QuickReplyViewModel(repo, authRepo, clockMs = { 10_000L })
+        recreatedVm.open(replyThreadTarget, resolver)
+        advanceUntilIdle()
+        assertEquals(QuickReplyMode.QuotePost, recreatedVm.uiState.value.target.mode)
+        assertEquals("p9", recreatedVm.uiState.value.target.targetPid)
+        assertEquals("半截引用 + 追加", recreatedVm.uiState.value.text)
+    }
+
     @Test
     fun draftAutoSave_blankNoOp_nonEmptySavesAndDiscardDeletes_sameAsLastSubmittedSkips() = runTest(testDispatcher) {
         val draftKey = DraftKey.reply("2605003")

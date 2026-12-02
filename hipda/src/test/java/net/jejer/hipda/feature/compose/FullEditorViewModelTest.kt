@@ -5,7 +5,9 @@ import android.net.Uri
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
@@ -19,6 +21,7 @@ import net.jejer.hipda.data.local.DraftKey
 import net.jejer.hipda.data.post.ImageUploadError
 import net.jejer.hipda.data.post.ImageUploadInput
 import net.jejer.hipda.data.post.ImageUploadProgress
+import net.jejer.hipda.data.post.PostRepository
 import net.jejer.hipda.data.post.PostSubmitRequest
 import net.jejer.hipda.data.post.PostSubmitResult
 import net.jejer.hipda.data.post.PrePostRequest
@@ -351,6 +354,18 @@ class FullEditorViewModelTest {
         val saved = with(FullEditorSavedStateSaver) { allowAll.save(original) }
         val restored = FullEditorSavedStateSaver.restore(requireNotNull(saved))
         assertEquals(original, restored)
+
+        // quoteRestoredFromDraft = true 往返保真（B1）
+        val draftRestoredQuote = original.copy(
+            mode = FullEditorMode.QuotePost("2609001", 2, "502", "alice", 2, "linus_hi", quoteRestoredFromDraft = true),
+        )
+        val savedDraftQuote = with(FullEditorSavedStateSaver) { allowAll.save(draftRestoredQuote) }
+        assertEquals(draftRestoredQuote, FullEditorSavedStateSaver.restore(requireNotNull(savedDraftQuote)))
+
+        // QuickReplyTargetSaver 往返保真 quoteRestoredFromDraft（B1）
+        val qrDraftTarget = QuickReplyTarget("2609001", 2, QuickReplyMode.QuotePost, "502", "alice", 2, "linus_hi", quoteRestoredFromDraft = true)
+        val savedQr = with(QuickReplyTargetSaver) { allowAll.save(qrDraftTarget) }
+        assertEquals(qrDraftTarget, QuickReplyTargetSaver.restore(requireNotNull(savedQr)))
     }
 
     @Test
@@ -549,7 +564,8 @@ class FullEditorViewModelTest {
         assertTrue("交接进入完整编辑器时应处于草稿恢复的 QuotePost", openedMode is FullEditorMode.QuotePost && openedMode.targetPid == "p9")
         assertTrue(editorVm.uiState.value.showDraftRestoredBanner)
 
-        // 2. 点横条「清空」：删除草稿并将模式还原为 ReplyThread，同时重拉 ReplyThread 的 PrePost
+        // 2. 点横条「清空」：删除草稿并将模式还原为 ReplyThread，且不重拉 PrePost（B2）
+        val prePostCountBeforeClear = postRepo.prePostRequests.size
         editorVm.clearRestoredDraft()
         advanceUntilIdle()
         val clearedMode = editorVm.uiState.value.mode
@@ -557,7 +573,7 @@ class FullEditorViewModelTest {
         assertEquals(tid, (clearedMode as FullEditorMode.ReplyThread).tid)
         assertFalse(editorVm.uiState.value.showDraftRestoredBanner)
         assertNull(postRepo.draftFor(replyKey))
-        assertTrue("还原为 ReplyThread 后应拉取 ReplyThread PrePost", postRepo.prePostRequests.last() is PrePostRequest.ReplyThread)
+        assertEquals("B2：清空还原为 ReplyThread 不得增加 PrePost 请求次数", prePostCountBeforeClear, postRepo.prePostRequests.size)
 
         // 3. 重新输入正文并提交：必须捕获 PostSubmitRequest.ReplyThread
         editorVm.onTextBlockChanged(editorVm.uiState.value.body.firstTextBlockId, "清空引用草稿后单独回复主帖", 13, 13)
@@ -585,6 +601,110 @@ class FullEditorViewModelTest {
         advanceUntilIdle()
         val keptMode = editorVm.uiState.value.mode
         assertTrue("非草稿恢复来源的 QuotePost(p5) 清空后应保持 QuotePost(p5)", keptMode is FullEditorMode.QuotePost && keptMode.targetPid == "p5")
+    }
+
+    /** U32 修改轮 B1 反例 1：同楼存有引用草稿后显式长按该楼引用回复 → 展开全屏 → 清空，仍必须保持 QuotePost。 */
+    @Test
+    fun u32_b1_explicitQuoteSameFloorWithSavedQuoteDraft_clearKeepsQuotePost() = runTest(testDispatcher) {
+        val tid = "2608210"
+        val replyKey = DraftKey.reply(tid)
+        val postRepo = FakePostRepository(
+            initialDrafts = mapOf(
+                replyKey.value to DraftEntity(replyKey.value, content = "半截同楼草稿", quotePid = "p5", updatedAt = 1_000L),
+            ),
+        )
+        val authRepo = FakeQuickReplyAuthRepository()
+        val qrVm = QuickReplyViewModel(postRepo, authRepo) { 10_000L }
+        val editorVm = FullEditorViewModel(postRepo, FakeImageUploadRepository(), authRepo, FakeComposeSettingsRepository()) { 10_000L }
+
+        // 显式长按第 5 楼点「引用回复」→ 恢复文本后展开全屏 → 点「清空」
+        qrVm.open(QuickReplyTarget(tid = tid, fid = 2, mode = QuickReplyMode.QuotePost, targetPid = "p5", targetAuthor = "某人", targetFloor = 5, threadAuthor = "楼主A"))
+        advanceUntilIdle()
+        val handoff = qrVm.onHandoffToFullEditor(qrVm.uiState.value.text, 6, 6, openImagePickerImmediately = false)
+        editorVm.open(FullEditorRequest.fromHandoff(handoff))
+        advanceUntilIdle()
+
+        editorVm.clearRestoredDraft()
+        advanceUntilIdle()
+
+        val modeAfterClear = editorVm.uiState.value.mode
+        assertTrue("B1 反例 1：显式引用同楼展开后点清空不得误降级为 ReplyThread，实际：$modeAfterClear", modeAfterClear is FullEditorMode.QuotePost && modeAfterClear.targetPid == "p5")
+        assertNull(postRepo.draftFor(replyKey))
+
+        editorVm.onTextBlockChanged(editorVm.uiState.value.body.firstTextBlockId, "重写对第 5 楼的引用回复", 12, 12)
+        editorVm.submit()
+        advanceUntilIdle()
+        val req = postRepo.submitRequests.single()
+        assertTrue("B1 反例 1 提交必须仍为 QuotePost(p5)，实际：$req", req is PostSubmitRequest.QuotePost && req.pid == "p5")
+    }
+
+    /** U32 修改轮 B1 反例 2：存有回复草稿时显式引用回复、在草稿元数据读取完成前点清空，仍必须保持 QuotePost。 */
+    @Test
+    fun u32_b1_explicitQuoteWithPendingDraftRead_clearBeforeSyncCompletesKeepsQuotePost() = runTest(testDispatcher) {
+        val tid = "2608211"
+        val replyKey = DraftKey.reply(tid)
+        val draftGate = CompletableDeferred<DraftEntity?>()
+        val baseRepo = FakePostRepository(
+            initialDrafts = mapOf(
+                replyKey.value to DraftEntity(replyKey.value, content = "旧整帖回复草稿", quotePid = null, updatedAt = 1_000L),
+            ),
+        )
+        val delayedRepo = object : PostRepository by baseRepo {
+            override fun observeDraft(key: DraftKey): Flow<DraftEntity?> =
+                if (key == replyKey) flow { emit(draftGate.await()) } else baseRepo.observeDraft(key)
+        }
+        val editorVm = FullEditorViewModel(delayedRepo, FakeImageUploadRepository(), FakeQuickReplyAuthRepository(), FakeComposeSettingsRepository()) { 10_000L }
+
+        editorVm.open(
+            FullEditorRequest.fromHandoff(
+                FullEditorHandoff(
+                    tid = tid, fid = 2, text = "旧整帖回复草稿", selectionStart = 7, selectionEnd = 7,
+                    quotePid = "p5", quoteAuthor = "某人", quoteFloor = 5,
+                    hadPersistedDraft = true, showDraftRestoredBanner = true,
+                ),
+            ),
+        )
+        // 在 observeDraft 尚未返回前立即点清空
+        editorVm.clearRestoredDraft()
+        draftGate.complete(baseRepo.draftFor(replyKey))
+        advanceUntilIdle()
+
+        val modeAfterClear = editorVm.uiState.value.mode
+        assertTrue("B1 反例 2：草稿读取未完成前点清空不得将显式 QuotePost 误降级为 ReplyThread，实际：$modeAfterClear", modeAfterClear is FullEditorMode.QuotePost && modeAfterClear.targetPid == "p5")
+        assertNull(baseRepo.draftFor(replyKey))
+    }
+
+    /** U32 修改轮 B2：草稿恢复的 QuotePost 点清空还原为 ReplyThread 时，不置空 prePostInfo 且不增加 PrePost 请求次数。 */
+    @Test
+    fun u32_b2_clearRestoredQuoteDraft_doesNotRefetchPrePost() = runTest(testDispatcher) {
+        val tid = "2608212"
+        val replyKey = DraftKey.reply(tid)
+        val postRepo = FakePostRepository(
+            initialDrafts = mapOf(
+                replyKey.value to DraftEntity(replyKey.value, content = "草稿引用内容", quotePid = "p9", updatedAt = 1_000L),
+            ),
+        )
+        val authRepo = FakeQuickReplyAuthRepository()
+        val qrVm = QuickReplyViewModel(postRepo, authRepo) { 10_000L }
+        val editorVm = FullEditorViewModel(postRepo, FakeImageUploadRepository(), authRepo, FakeComposeSettingsRepository()) { 10_000L }
+
+        qrVm.open(QuickReplyTarget(tid = tid, fid = 2, mode = QuickReplyMode.ReplyThread, threadAuthor = "楼主A"))
+        advanceUntilIdle()
+        val handoff = qrVm.onHandoffToFullEditor(qrVm.uiState.value.text, 6, 6, openImagePickerImmediately = false)
+        editorVm.open(FullEditorRequest.fromHandoff(handoff))
+        advanceUntilIdle()
+
+        val prePostCountBefore = postRepo.prePostRequests.size
+        val prePostInfoBefore = editorVm.uiState.value.prePostInfo
+        assertEquals(1, prePostCountBefore)
+        assertNotNull(prePostInfoBefore)
+
+        editorVm.clearRestoredDraft()
+        advanceUntilIdle()
+
+        assertTrue(editorVm.uiState.value.mode is FullEditorMode.ReplyThread)
+        assertEquals("B2：清空后 PrePost 请求次数不得增加", prePostCountBefore, postRepo.prePostRequests.size)
+        assertEquals("B2：清空后应保留已有 prePostInfo", prePostInfoBefore, editorVm.uiState.value.prePostInfo)
     }
 
     @Test

@@ -111,6 +111,7 @@ class QuickReplyViewModel internal constructor(
             targetAuthor = target.targetAuthor?.trim()?.takeIf { it.isNotEmpty() },
             threadAuthor = target.threadAuthor?.trim()?.takeIf { it.isNotEmpty() },
         )
+        if (isSessionActive && normalized == openedTarget) return
         val tidChanged = _uiState.value.target.tid != cleanTid
         if (tidChanged) lastSubmittedText = null
         openedTarget = normalized
@@ -147,6 +148,7 @@ class QuickReplyViewModel internal constructor(
                             targetPid = draft.quotePid,
                             targetFloor = floorInfo?.first ?: cur.target.targetFloor,
                             targetAuthor = floorInfo?.second ?: cur.target.targetAuthor,
+                            quoteRestoredFromDraft = true,
                         )
                     } else cur.target
                     cur.copy(
@@ -230,6 +232,7 @@ class QuickReplyViewModel internal constructor(
             quoteFloor = target.targetFloor?.takeIf { hasFloorCtx }, openImagePickerImmediately = openImagePickerImmediately,
             replyPid = target.targetPid?.takeIf { isReplyPost }, threadAuthor = target.threadAuthor,
             hadPersistedDraft = snap.hadPersistedDraft, showDraftRestoredBanner = snap.showDraftRestoredBanner && text.isNotBlank(),
+            quoteRestoredFromDraft = isQuote && target.quoteRestoredFromDraft,
         )
     }
 

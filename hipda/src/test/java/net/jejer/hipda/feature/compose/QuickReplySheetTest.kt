@@ -27,6 +27,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -70,6 +71,7 @@ import net.jejer.hipda.ui.designsystem.glass.ProvideGlassEnvironment
 import net.jejer.hipda.ui.designsystem.glass.rememberHiGlassState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -1093,5 +1095,67 @@ class QuickReplySheetTest {
         val submitted = postRepo.submitRequests.single()
         assertTrue("无草稿点底部「回复」必须提交 ReplyThread，实际：$submitted", submitted is PostSubmitRequest.ReplyThread)
         assertEquals("2606195", (submitted as PostSubmitRequest.ReplyThread).tid)
+    }
+
+    /** U32 修改轮 B3：底部「回复」恢复引用草稿后，经 `StateRestorationTester` 模拟旋转/开合折叠屏重建，目标仍须保持草稿恢复的 `QuotePost`，且重建后点「清空」仍可还原 `ReplyThread`。 */
+    @Test
+    fun u32_b3_rotationRestoresDraftQuoteTargetWithoutLosingQuote() {
+        val tid = "2606199"
+        val draftKey = DraftKey.reply(tid)
+        val postRepo = FakePostRepository(
+            initialDrafts = mapOf(
+                draftKey.value to DraftEntity(draftKey.value, content = "半截引用草稿", quotePid = "102", updatedAt = 1_000L),
+            ),
+        )
+        val authRepo = FakeQuickReplyAuthRepository()
+        val qrVm = QuickReplyViewModel(postRepo, authRepo, clockMs = { 10_000L })
+        val detailVm = ThreadDetailViewModel(FakeComposeThreadDetailRepository(totalPages = 1, floorsPerPage = 3), createIdleComposeGateway(), authRepo)
+        val restorationTester = StateRestorationTester(composeRule)
+
+        restorationTester.setContent {
+            HiTheme(themeMode = HiThemeMode.LIGHT, seed = HiColorPresets.Brand.toSeed()) {
+                ProvideGlassEnvironment(state = GlassEnvironmentState.RefractionAndBlur) {
+                    ThreadDetailPane(
+                        args = ThreadNavArgs(tid = tid, title = "旋转保活引用草稿", fid = 2, author = "linus_hi"),
+                        chromeSpec = DetailChromeSpec(showBack = true),
+                        onBack = {},
+                        onOpenLogin = {},
+                        viewModel = detailVm,
+                        quickReplyViewModel = qrVm,
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        // 1. 点底部「回复」恢复草稿 quotePid = "102"（第 2 楼 geek_reader_2）
+        composeRule.onNodeWithText("回复").performClick()
+        composeRule.waitForIdle()
+        assertEquals(QuickReplyMode.QuotePost, qrVm.uiState.value.target.mode)
+        assertEquals("102", qrVm.uiState.value.target.targetPid)
+        composeRule.onNodeWithText("引用第 2 楼 · geek_reader_2").assertIsDisplayed()
+        composeRule.onNodeWithText("已恢复上次草稿").assertIsDisplayed()
+
+        // 2. 模拟屏幕旋转 / 折叠屏开合：rememberSaveable 恢复初始 ReplyThread 并再次触发 LaunchedEffect -> open(ReplyThread)
+        restorationTester.emulateSavedInstanceStateRestore()
+        composeRule.waitForIdle()
+
+        assertEquals("B3：旋转/开合重建后不得丢失草稿恢复的 QuotePost 目标", QuickReplyMode.QuotePost, qrVm.uiState.value.target.mode)
+        assertEquals("102", qrVm.uiState.value.target.targetPid)
+        composeRule.onNodeWithText("引用第 2 楼 · geek_reader_2").assertIsDisplayed()
+        composeRule.onNodeWithText("半截引用草稿").assertIsDisplayed()
+
+        // 3. 重建后点「清空」仍应还原为 ReplyThread 并提交 ReplyThread
+        composeRule.onNodeWithText("清空").performClick()
+        composeRule.waitForIdle()
+        assertEquals(QuickReplyMode.ReplyThread, qrVm.uiState.value.target.mode)
+        assertNull(qrVm.uiState.value.target.targetPid)
+        assertEquals(0, composeRule.onAllNodesWithText("引用第 2 楼 · geek_reader_2").fetchSemanticsNodes().size)
+        composeRule.onNodeWithContentDescription("输入回复内容").performTextInput("旋转清空后整帖回复")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("发送").performClick()
+        composeRule.waitForIdle()
+        val submitted = postRepo.submitRequests.single()
+        assertTrue("旋转清空后提交必须为 ReplyThread，实际：$submitted", submitted is PostSubmitRequest.ReplyThread)
     }
 }

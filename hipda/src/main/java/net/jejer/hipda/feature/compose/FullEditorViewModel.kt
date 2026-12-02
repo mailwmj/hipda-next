@@ -32,7 +32,7 @@ sealed interface FullEditorMode {
     @Immutable sealed interface Reply : FullEditorMode { val tid: String; val fid: Int; val threadAuthor: String? }
     @Immutable data class ReplyThread(override val tid: String, override val fid: Int = 0, override val threadAuthor: String? = null) : Reply
     @Immutable data class ReplyPost(override val tid: String, override val fid: Int = 0, val targetPid: String, val targetAuthor: String? = null, val targetFloor: Int? = null, override val threadAuthor: String? = null) : Reply
-    @Immutable data class QuotePost(override val tid: String, override val fid: Int = 0, val targetPid: String, val targetAuthor: String? = null, val targetFloor: Int? = null, override val threadAuthor: String? = null) : Reply
+    @Immutable data class QuotePost(override val tid: String, override val fid: Int = 0, val targetPid: String, val targetAuthor: String? = null, val targetFloor: Int? = null, override val threadAuthor: String? = null, val quoteRestoredFromDraft: Boolean = false) : Reply
     @Immutable data class EditPost(val fid: Int, val tid: String, val pid: String, val page: Int = 1, val isFirstFloor: Boolean = false, val floorNumber: Int? = null, val author: String? = null) : FullEditorMode
 }
 
@@ -185,7 +185,6 @@ class FullEditorViewModel internal constructor(
     private var restoreSnackbarSeq: Long = 0L
     private var snackbarResetSeq: Long = 0L
     private var activeRestoreUndoToken: RestoreOriginalUndoToken? = null
-    private var restoredDraftQuotePid: String? = null
 
     init {
         viewModelScope.launch {
@@ -258,7 +257,7 @@ class FullEditorViewModel internal constructor(
                 val qPid = h.quotePid?.trim()?.takeIf { it.isNotEmpty() }
                 val rPid = h.replyPid?.trim()?.takeIf { it.isNotEmpty() }
                 val mode = when {
-                    qPid != null -> FullEditorMode.QuotePost(tid, h.fid, qPid, h.quoteAuthor, h.quoteFloor, h.threadAuthor)
+                    qPid != null -> FullEditorMode.QuotePost(tid, h.fid, qPid, h.quoteAuthor, h.quoteFloor, h.threadAuthor, h.quoteRestoredFromDraft)
                     rPid != null -> FullEditorMode.ReplyPost(tid, h.fid, rPid, h.quoteAuthor, h.quoteFloor, h.threadAuthor)
                     else -> FullEditorMode.ReplyThread(tid, h.fid, h.threadAuthor)
                 }
@@ -296,7 +295,6 @@ class FullEditorViewModel internal constructor(
             editOriginal = restoredOrig, isLoadingEditOriginal = saved.mode is FullEditorMode.EditPost && restoredOrig == null,
             requestFocus = false,
         )
-        if (saved.mode is FullEditorMode.Reply && saved.showDraftRestoredBanner) syncReplyDraftMeta(saved.mode.tid, handoffHasContent = false, token = token)
         if (saved.mode is FullEditorMode.EditPost) loadEditPostSession(token, preserveRestoredInput = restoredOrig != null) else prefetchPrePostIfEligible(token)
     }
 
@@ -408,34 +406,25 @@ class FullEditorViewModel internal constructor(
         }
     }
 
-    /** 点横条「清空」：清零表单并显式调用 `deleteDraft`（闭合 R-D6 S2）；草稿恢复的引用回复同步还原为整帖回复。 */
+    /** 点横条「清空」：清零表单并显式调用 `deleteDraft`（闭合 R-D6 S2）；仅草稿恢复的引用回复同步还原为整帖回复。 */
     fun clearRestoredDraft() {
         cancelUploadJobs()
-        val draftSyncPending = openDraftJob?.isActive == true
         openDraftJob?.cancel(); openDraftJob = null
         activeRestoreUndoToken = null
-        val curSnap = _uiState.value
-        val key = currentDraftKey(curSnap)
-        val quoteMode = curSnap.mode as? FullEditorMode.QuotePost
-        val resetQuoteToThread = quoteMode != null &&
-            (restoredDraftQuotePid == quoteMode.targetPid || (curSnap.showDraftRestoredBanner && draftSyncPending))
-        restoredDraftQuotePid = null
-        val nextMode = if (resetQuoteToThread) FullEditorMode.ReplyThread(quoteMode.tid, quoteMode.fid, quoteMode.threadAuthor) else curSnap.mode
-        if (resetQuoteToThread) {
-            prePostJob?.cancel(); prePostJob = null
-        }
+        val key = currentDraftKey()
         val nextReset = ++snackbarResetSeq
         _uiState.update { cur ->
+            val nextMode = (cur.mode as? FullEditorMode.QuotePost)
+                ?.takeIf { it.quoteRestoredFromDraft }
+                ?.let { FullEditorMode.ReplyThread(it.tid, it.fid, it.threadAuthor) }
+                ?: cur.mode
             cur.copy(
                 mode = nextMode, subject = "", selectedTypeId = "0", body = EditorBodyDocument.empty(), bodySyncVersion = cur.bodySyncVersion + 1L,
                 uploads = emptyList(), uploadBatchTotal = 0, uploadBatchCompleted = 0,
-                prePostInfo = if (resetQuoteToThread) null else cur.prePostInfo,
-                isPrefetchingPrePost = if (resetQuoteToThread) false else cur.isPrefetchingPrePost,
                 hadPersistedDraft = false, showDraftRestoredBanner = false, validationError = null, inlineError = null,
                 restoreSnackbarEvent = null, snackbarResetSeq = nextReset,
             )
         }
-        if (resetQuoteToThread) prefetchPrePostIfEligible(sessionToken)
         if (key != null) enqueueDraftMutation { postRepository.deleteDraft(key) }
     }
 
@@ -640,7 +629,6 @@ class FullEditorViewModel internal constructor(
     /** 回复交接以 `handoff.text` 为权威正文（绝不覆盖正文）；仅补齐 `hadPersistedDraft` 与非空交接时的已存附件。 */
     private fun syncReplyDraftMeta(tid: String, handoffHasContent: Boolean, token: Long) = launchDraftRead(safeReplyDraftKey(tid), token) { draft ->
         if (draft.content.isBlank() && draft.attachments.isEmpty()) return@launchDraftRead
-        restoredDraftQuotePid = draft.quotePid?.trim()?.takeIf { it.isNotEmpty() }
         _uiState.update { cur ->
             val extra = if (handoffHasContent) toUploadedItems(draft.attachments.filterNot { it in cur.uploadedImageIds }) else emptyList()
             cur.copy(uploads = cur.uploads + extra, hadPersistedDraft = true)
@@ -700,7 +688,6 @@ class FullEditorViewModel internal constructor(
         editOriginal: EditOriginalSnapshot? = null, isLoadingEditOriginal: Boolean = false, resetSnackbar: Boolean = false,
         requestFocus: Boolean = true,
     ) = _uiState.update { cur ->
-        restoredDraftQuotePid = null
         val nextReset = if (resetSnackbar) ++snackbarResetSeq else cur.snackbarResetSeq
         cur.copy(
             isOpen = isOpen, sessionId = sessionId, mode = mode, selectedFid = selectedFid, typeOptions = emptyMap(), selectedTypeId = selectedTypeId,
