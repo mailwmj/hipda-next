@@ -7,11 +7,11 @@
 - 0.5.1 全部改动已合入 `main`：G3（玻璃采样源底色）、U8（看图上下栏、缩略图垫底、头像居中、引用块、账号入口移到设置首行）、U9–U15b（全应用标签行、输入框、列表行、卡片描边、顶栏与侧栏、通用组件统一）、B1（截图基线统一重录）、应用名改为 HiPDA、新启动图标、版本号 `0.5.1` / `501` 与更新说明。待推 `v0.5.1` tag 发布。
 
 ## 进行中
-- G4 降级态贴边顶栏不画描边（2026-12-02 派发，Neon 实现中；卡与报告在 `hipda-next.wt/_cards/G4.md`、`_reports/G4.md`；完成后 R Carbon）。
+- 已发布 `v0.6.1`（2026-12-02，tag 指向 main `f56e97e`；发版前含模拟器冒烟的完整 CI 46711223482 全绿，Release run 46713315970；APK `versionCode 601`，签名证书 SHA-256 `c2f81599…186b` 与 v0.6.0 一致可覆盖安装；`update.json` 已实测可读，sha256 与 size 与 APK 一致）。内容：G4 降级态（省电等）贴边顶栏不画描边（R-G4 APPROVE @a22be1e）；顺带修复 `MessagesViewModelMockWebServerTest` 的 `isSending` 竞态（回包改为断言后入队）。
 - 已发布 `v0.5.3`（2026-12-01，tag 指向 main `c55befd`；发版前 main CI 46513705891 与模拟器冒烟 46515576593 全绿，Release run 46516458682；APK `versionCode 503`，签名证书 SHA-256 `c2f81599…186b` 与 v0.5.2 一致可覆盖安装）。内容：U21 护眼背景、U22 窄屏侧边栏、U23 字号 30sp、U24 登录失败原因与日志、U25 斑马格、M1 未读同步与短消息头像、M3 版主高亮、T1 截图比对脚本。迭代分支 `iter/0.5.3` 已合回 main。
 - 已发布 `v0.6.0`（2026-12-01，tag 指向 main `e175f4a`；发版前含模拟器冒烟的完整 CI 46583193450 全绿，Release run 46584719043；APK `versionCode 600`，签名证书 SHA-256 `c2f81599…186b` 与 v0.5.3 一致可覆盖安装；`releases/latest/download/update.json` 已实测可读，sha256 与 size 与 APK 一致）。内容：UPD-1/UPD-2 应用内检查更新、U26 帖子列表头像布局 / 斑马格开关 / 通栏选中、U27 中栏下限 160dp（顺带修复 Buy & Sell 选分类双请求的既有问题）、U28 搜索页紧凑化、C1 降彩度配色、M2 中栏连续拖动与论坛重选。
 - 待用户决定：C2「20 个预设精简为 8 个低彩度精选色 + HiPDA 蓝种子色改 `#467A9B`」（方案见 `hipda-next.wt/_reports/RS-COLOR.md` 3.2，R-C1 备忘：暖纸侧栏胶囊微冷、圆点明度一并在 C2 收口）。
-- 待真机确认：应用内更新的真机覆盖安装链路要等 0.6.1 发布后，用 0.6.0 走一遍（检查 → 下载 → 未知来源授权 → 系统确认安装）；0.5.x 用户需手动下载 0.6.0。
+- 待真机确认：应用内更新的真机覆盖安装链路（0.6.1 已发布，可以开始），用 0.6.0 走一遍（检查 → 下载 → 未知来源授权 → 系统确认安装）；0.5.x 用户需手动下载 0.6.0。
 - 已发布 `v0.5.3`（2026-12-01，tag 指向 main `c55befd`；发版前 main CI 46513705891 与模拟器冒烟 46515576593 全绿，Release run 46516458682；APK `versionCode 503`，签名证书 SHA-256 `c2f81599…186b` 与 v0.5.2 一致可覆盖安装）。内容：U21 护眼背景、U22 窄屏侧边栏、U23 字号 30sp、U24 登录失败原因与日志、U25 斑马格、M1 未读同步与短消息头像、M3 版主高亮、T1 截图比对脚本。迭代分支 `iter/0.5.3` 已合回 main。
 - M2 已合入 main（`02459ca`；同步 main 后 CI 46541214658 全绿），随 0.6.0 发布。
 - 0.6.0 进行中（发版已授权，见 `decisions.md` 2026-12-01）。卡片与报告在 `hipda-next.wt/_cards`、`_reports`：
@@ -44,7 +44,6 @@
 
 ## 审查遗留建议（未做，按需开卡）
 - 既有问题（pre-existing）：停用横滑的列表（侧边栏模式、≥600dp 侧栏模式）在单行内横向拖动松手会被判为点击打开帖子（V-U22，`ForumPane.kt:163`）。
-- 既有问题（pre-existing）：`MessagesViewModelMockWebServerTest.kt:349` 偶发竞态（`runCurrent()` 期间真实 IO 线程回包），CI run 46463520648 attempt 2 失败过。
 - R-U23：debug 预览样张文案仍写「五档字号」；R-M3：`ThreadListRow.kt:92,98` 显式 `minContrastRatio` 与默认值相同可省略。
 - 底部胶囊尺寸（R-U20）：`ShellIndicatorLayout.kt:72` 的 `BottomPillLineHeightStyle` 补注释说明 `Mode.Tight` 只用于固定的中文导航短标签；`HiShellScrollAndPressTest.kt:927` 提示文案「64dp」与 `product-design.md:210` 的「72dp」历史论证可同步。
 - 切版块顶栏（R-U19）：`ForumPane` 里一次性对齐标记 `booleanArrayOf(true)` 可换成具名包装，提高可读性。
