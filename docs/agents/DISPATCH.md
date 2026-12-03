@@ -19,6 +19,7 @@
 - 先本地、后 CI（本地测试策略）：实现者本地只跑本卡相关的测试（用 `--tests <包或类>` 指定），外加 `CopyTerminologyScanTest`、`MotionTokenScanTest` 与 `:hipda:assembleDebug`（按下一条方式 `flock` 串行，本机 SDK 路径见 `lesson.md`），本地变绿后才推送或 `gh workflow run`；不拿 CI 调试半成品（失败的运行会给负责人发邮件）。全量 `testDebugUnitTest` 与 Roborazzi `verify` 以 GitHub Actions CI 为准（仓库是公开的，Actions 不计费）。
 - 本地编译必须这样运行：`flock /tmp/hipda-gradle.lock nice -n 10 ionice -c3 ./gradlew <任务> -Dorg.gradle.jvmargs=-Xmx3g -Dorg.gradle.workers.max=4`，结束后执行 `./gradlew --stop`。
 - 实现者并发上限为 **5**（同时运行的代理含只读审查/验证最多 8 个）；本地编译仍按上一条 `flock` 串行。
+- 卡片合入且 CI 绿灯（或验证卡给出结论、临时合并 worktree 用完）后，立即清理不再使用的工作区：删除对应 worktree（`git worktree remove` + `git worktree prune`）及已合入的本地 `card/*` 分支（保留 `verify/*` 探针分支），并在 Paseo 中归档对应工作区（`archive_workspace` / `paseo workspace archive`）及删除仅为该 worktree 注册的 Paseo 项目（`paseo project delete`）。
 
 ## 3. 模型路由
 | 工作类型 | 首选 | 备选 | 思考级别 |
