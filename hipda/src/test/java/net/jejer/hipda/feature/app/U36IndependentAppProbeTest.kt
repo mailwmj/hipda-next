@@ -299,6 +299,43 @@ class U36IndependentAppProbeTest {
     }
 
     @Test
+    fun doubleTappingSearchKeepsFocusAndShowsOncePerExplicitEntry() {
+        ui.setContent { Root() }
+        // 同一帧内连点两次：两个请求号都在首次组合前签发，界面只兑现最后一个，弹一次键盘
+        ui.mainClock.autoAdvance = false
+        tapBottom(ShellDestination.Search)
+        tapBottom(ShellDestination.Search)
+        ui.mainClock.advanceTimeBy(500)
+        ui.mainClock.autoAdvance = true
+        editable().assertIsDisplayed().assertIsFocused()
+        assertShows(1)
+        // 焦点稳定后再点一次：已消费的旧请求号不能挡住新请求，仍聚焦且再弹一次
+        tapBottom(ShellDestination.Search)
+        editable().assertIsFocused()
+        assertShows(2)
+    }
+
+    @Test
+    @Config(qualifiers = "w749dp-h891dp-xhdpi")
+    fun switchingToMessagesDuringDrawerExitDoesNotFocusOrShowSearchKeyboard() {
+        val harness = harness()
+        ui.setContent { Root(harness, messages = MessagesWithInput) }
+        beginSearchDuringDrawerExit(harness)
+
+        ui.runOnUiThread { submit(harness, AppIntentConstants.INTENT_SMS) }
+        ui.mainClock.advanceTimeUntil(timeoutMillis = 450) {
+            ui.onAllNodes(hasTestTag(HiShellTestTags.SidebarModalDrawer)).fetchSemanticsNodes().isEmpty()
+        }
+        val destinationInput = ui.onNodeWithTag(MessageInputTag)
+        destinationInput.assertIsDisplayed().performSemanticsAction(SemanticsActions.RequestFocus)
+        destinationInput.assertIsFocused()
+        ui.mainClock.advanceTimeBy(550)
+        destinationInput.assertIsFocused()
+        ui.onNodeWithText("搜索标题、正文或作者").assertDoesNotExist()
+        assertShows(0)
+    }
+
+    @Test
     fun coldSearchIntentFocusesAndShowsExactlyOnce() {
         val harness = harness()
         submit(harness, AppIntentConstants.INTENT_SEARCH)
