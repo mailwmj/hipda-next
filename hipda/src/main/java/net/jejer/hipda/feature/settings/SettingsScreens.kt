@@ -50,6 +50,8 @@ import net.jejer.hipda.data.settings.*
 import net.jejer.hipda.data.update.UpdateFailure
 import net.jejer.hipda.data.update.UpdateState
 import net.jejer.hipda.feature.common.*
+import net.jejer.hipda.feature.routing.ExternalLinkOpener
+import net.jejer.hipda.feature.update.GITHUB_RELEASES_LATEST_URL
 import net.jejer.hipda.service.hasNotificationPermission
 import net.jejer.hipda.ui.designsystem.*
 import net.jejer.hipda.ui.designsystem.feedback.hiListItemPressIndication
@@ -213,6 +215,7 @@ fun SettingsDetailPane(
     showBack: Boolean,
     onBack: (() -> Unit)?,
     onOpenThread: (ThreadNavArgs) -> Unit,
+    externalLinkOpener: ExternalLinkOpener,
     blacklistContent: @Composable (onBack: () -> Unit, contentPadding: PaddingValues) -> Unit,
     contentPadding: PaddingValues,
     isDynamicColorSupported: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
@@ -318,7 +321,7 @@ fun SettingsDetailPane(
     val clearedFmt = stringResource(R.string.settings_cache_cleared)
     val copiedMsg = stringResource(R.string.settings_copied_content)
     val logsEmptyMsg = stringResource(R.string.settings_error_logs_empty)
-    val releaseTitle = stringResource(R.string.settings_release_thread_title)
+    val releasePageNoBrowserMsg = stringResource(R.string.routing_error_no_browser)
     val logsTitle = stringResource(R.string.settings_error_logs_title)
     fun showContentSnackbar(msg: String) { scope.launch { snackbar.show(msg, PaneSnackbarTarget.ContentArea) } }
     fun withLogs(onNonEmpty: (String) -> Unit) = viewModel.loadErrorLogs { safe -> if (safe.isBlank()) showContentSnackbar(logsEmptyMsg) else onNonEmpty(safe) }
@@ -365,7 +368,9 @@ fun SettingsDetailPane(
                         appVersionName = appVersionName,
                         updateState = updateState,
                         onCheckForUpdates = onCheckForUpdates,
-                        onOpenReleaseThread = { onOpenThread(ThreadNavArgs(tid = CLIENT_RELEASE_TID, title = releaseTitle)) },
+                        onOpenReleasePage = {
+                            if (!externalLinkOpener.open(GITHUB_RELEASES_LATEST_URL)) showContentSnackbar(releasePageNoBrowserMsg)
+                        },
                         onOpenDocument = { activeAboutDocument = it },
                         onViewLogs = { activeDialog = SettingsDialogKind.ErrorLogs; viewModel.loadErrorLogs(null) },
                         onCopyLogs = { withLogs { safe -> runCatching { context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(logsTitle, safe)) }; showContentSnackbar(copiedMsg) } },
@@ -558,7 +563,7 @@ private fun LazyListScope.aboutItems(
     appVersionName: String,
     updateState: UpdateState,
     onCheckForUpdates: () -> Unit,
-    onOpenReleaseThread: () -> Unit,
+    onOpenReleasePage: () -> Unit,
     onOpenDocument: (AboutAssetDocument) -> Unit,
     onViewLogs: () -> Unit,
     onCopyLogs: () -> Unit,
@@ -591,7 +596,7 @@ private fun LazyListScope.aboutItems(
             onClick = onCheckForUpdates,
         )
     }
-    item("release_thread") { ClickableSettingRow(stringResource(R.string.settings_release_thread_title), null, showChevron = true, onClick = onOpenReleaseThread) }
+    item("release_page") { ClickableSettingRow(stringResource(R.string.settings_about_release_page), null, showChevron = true, onClick = onOpenReleasePage) }
     item("release_notes") { ClickableSettingRow(stringResource(R.string.settings_about_release_notes), null, showChevron = true) { onOpenDocument(AboutAssetDocument.ReleaseNotes) } }
     item("donors") { ClickableSettingRow(stringResource(R.string.settings_about_donors), null, showChevron = true) { onOpenDocument(AboutAssetDocument.Donors) } }
     item("license") { ClickableSettingRow(stringResource(R.string.settings_about_license), null, showChevron = true) { onOpenDocument(AboutAssetDocument.License) } }

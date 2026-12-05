@@ -73,6 +73,7 @@ import net.jejer.hipda.feature.common.SettingsGroup
 import net.jejer.hipda.feature.common.SettingsProfilePaneRenderer
 import net.jejer.hipda.feature.common.SmsConversationArgs
 import net.jejer.hipda.feature.common.ThreadNavArgs
+import net.jejer.hipda.feature.routing.ExternalLinkOpener
 import net.jejer.hipda.feature.threaddetail.ThreadDetailViewModel
 import net.jejer.hipda.parser.threaddetail.ContentBlock
 import net.jejer.hipda.parser.threaddetail.InlineSpan
@@ -249,6 +250,8 @@ class FeaturePaneSlotsTest {
                 onOpenLogin: () -> Unit,
                 contentPadding: PaddingValues,
                 listState: LazyListState,
+                searchFocusRequestToken: Long,
+                onConsumeSearchFocusRequest: (Long) -> Unit,
             ) {
                 Column(Modifier.fillMaxSize().padding(contentPadding)) {
                     Text("搜索页主体")
@@ -405,6 +408,7 @@ class FeaturePaneSlotsTest {
                 showBack: Boolean,
                 onBack: (() -> Unit)?,
                 onOpenThread: (ThreadNavArgs) -> Unit,
+                externalLinkOpener: ExternalLinkOpener,
                 onOpenLogin: () -> Unit,
                 contentPadding: PaddingValues,
             ) {
@@ -743,7 +747,9 @@ class FeaturePaneSlotsTest {
                 @Composable
                 override fun SettingsDetailContent(
                     group: SettingsGroup, showBack: Boolean, onBack: (() -> Unit)?,
-                    onOpenThread: (ThreadNavArgs) -> Unit, onOpenLogin: () -> Unit, contentPadding: PaddingValues,
+                    onOpenThread: (ThreadNavArgs) -> Unit,
+                    externalLinkOpener: ExternalLinkOpener,
+                    onOpenLogin: () -> Unit, contentPadding: PaddingValues,
                 ) {
                     Column(Modifier.fillMaxSize().padding(contentPadding)) {
                         Text("铰链设置详情:${group.name}")

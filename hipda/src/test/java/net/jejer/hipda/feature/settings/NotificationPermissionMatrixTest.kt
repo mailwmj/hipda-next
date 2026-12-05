@@ -82,6 +82,7 @@ class NotificationPermissionMatrixTest {
                         onOpenThread = {},
                         blacklistContent = { _, _ -> },
                         contentPadding = PaddingValues(0.dp),
+                        externalLinkOpener = { false },
                     )
                 }
             }
@@ -136,6 +137,7 @@ class NotificationPermissionMatrixTest {
                         onOpenThread = {},
                         blacklistContent = { _, _ -> },
                         contentPadding = PaddingValues(0.dp),
+                        externalLinkOpener = { false },
                     )
                 }
             }
@@ -192,6 +194,7 @@ class NotificationPermissionMatrixTest {
                         onOpenThread = {},
                         blacklistContent = { _, _ -> },
                         contentPadding = PaddingValues(0.dp),
+                        externalLinkOpener = { false },
                     )
                 }
             }
@@ -274,6 +277,7 @@ class NotificationPermissionMatrixTest {
                         onOpenThread = {},
                         blacklistContent = { _, _ -> },
                         contentPadding = PaddingValues(0.dp),
+                        externalLinkOpener = { false },
                     )
                 }
             }

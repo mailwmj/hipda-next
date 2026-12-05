@@ -423,6 +423,7 @@ class U15aChromeVerificationTest {
                     blacklistContent = { _, _ -> },
                     contentPadding = PaddingValues(0.dp),
                     isDynamicColorSupported = true,
+                    externalLinkOpener = { false },
                 )
             }
         }

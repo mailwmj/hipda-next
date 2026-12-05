@@ -469,6 +469,7 @@ class TargetSdk36MediaStoreAndFileProviderTest {
                     onOpenThread = {},
                     blacklistContent = { _, _ -> },
                     contentPadding = PaddingValues(0.dp),
+                    externalLinkOpener = { false },
                 )
             }
         }

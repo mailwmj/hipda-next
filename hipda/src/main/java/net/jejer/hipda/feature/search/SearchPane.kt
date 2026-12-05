@@ -16,10 +16,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextStyle
@@ -33,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 import net.jejer.hipda.R
 import net.jejer.hipda.feature.common.*
 import net.jejer.hipda.feature.compose.ComposeSendCapsuleButton
@@ -56,6 +61,8 @@ fun SearchPane(
     onOpenUserProfile: (uid: String, username: String) -> Unit, onOpenLogin: () -> Unit,
     modifier: Modifier = Modifier, contentPadding: PaddingValues = PaddingValues(0.dp),
     listState: LazyListState = rememberLazyListState(),
+    searchFocusRequestToken: Long = 0L,
+    onConsumeSearchFocusRequest: (Long) -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbar = LocalPaneSnackbarController.current
@@ -74,9 +81,16 @@ fun SearchPane(
             }
         }
     }
-    SearchScreenContent(uiState, modifier, showBack, onBack, contentPadding, listState, viewModel, onOpenThread, onOpenLogin) {
-        viewModel.uiState.value.let { dispatchAllowedForumLink(it.query, it.forumServer, onOpenThread, onOpenForum, onOpenUserProfile) }
-    }
+    SearchScreenContent(
+        uiState = uiState, modifier = modifier, showBack = showBack, onBack = onBack,
+        contentPadding = contentPadding, listState = listState, vm = viewModel,
+        onOpenThread = onOpenThread, onOpenLogin = onOpenLogin,
+        searchFocusRequestToken = searchFocusRequestToken,
+        onConsumeSearchFocusRequest = onConsumeSearchFocusRequest,
+        onOpenResolvedLink = {
+            viewModel.uiState.value.let { dispatchAllowedForumLink(it.query, it.forumServer, onOpenThread, onOpenForum, onOpenUserProfile) }
+        },
+    )
 }
 
 private val SEARCH_WIDE_BREAKPOINT: Dp = 840.dp
@@ -89,6 +103,9 @@ private val SEARCH_TOP_CHIP_MIN_HEIGHT: Dp = 32.dp
 private val SEARCH_TOP_CHIP_BORDER_WIDTH: Dp = 1.dp
 private val SEARCH_ROW_END_FADE_WIDTH: Dp = 32.dp
 
+/** 聚焦请求的重试帧数上限（约 0.5s）：仅用于等窄屏模态侧栏浮层退场，正常情况首帧即成功。 */
+private const val SEARCH_FOCUS_RETRY_FRAMES: Int = 30
+
 @Composable
 internal fun SearchScreenContent(
     uiState: SearchUiState, modifier: Modifier = Modifier,
@@ -97,6 +114,8 @@ internal fun SearchScreenContent(
     listState: LazyListState = rememberLazyListState(),
     vm: SearchViewModel? = null, onOpenThread: (ThreadNavArgs) -> Unit = {},
     onOpenLogin: () -> Unit = {}, onOpenResolvedLink: () -> Unit = {},
+    searchFocusRequestToken: Long = 0L,
+    onConsumeSearchFocusRequest: (Long) -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme; val searchPaneTitle = stringResource(R.string.shell_nav_search)
     val isScrolled by rememberListScrolled(listState)
@@ -105,6 +124,28 @@ internal fun SearchScreenContent(
     val dividerAlpha = animateFloatAsState(if (isScrolled) 1f else 0f, HiMotion.effectsDefault(), label = "SearchTopBarDividerAlpha")
     val clearDesc = stringResource(R.string.search_action_clear_input)
     val openLastPageLabel = stringResource(R.string.common_action_open_last_page)
+    val searchFocusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val focusScope = rememberCoroutineScope()
+    var searchInputHasFocus by remember { mutableStateOf(false) }
+    // 一次性聚焦令牌（主动进入搜索时由壳层递增）：只与令牌为键，先消费再按空输入、未提交、无站内链接决定是否聚焦弹键盘
+    LaunchedEffect(searchFocusRequestToken) {
+        if (searchFocusRequestToken <= 0L) return@LaunchedEffect
+        onConsumeSearchFocusRequest(searchFocusRequestToken)
+        if (uiState.query.isNotEmpty() || uiState.hasSubmitted || uiState.resolvedLink != null) return@LaunchedEffect
+        // 消费令牌会让本效果以新令牌重建，聚焦重试放到组合作用域里完成
+        focusScope.launch {
+            repeat(SEARCH_FOCUS_RETRY_FRAMES) {
+                runCatching { searchFocusRequester.requestFocus() }
+                if (searchInputHasFocus) {
+                    keyboardController?.show()
+                    return@launch
+                }
+                // 窄屏模态侧栏浮层退场期间会拦下焦点外移，等它卸载后再聚焦
+                withFrameNanos { }
+            }
+        }
+    }
 
     BoxWithConstraints(modifier.fillMaxSize().background(cs.surface).semantics { paneTitle = searchPaneTitle; isTraversalGroup = true }) {
         val bodyWidthModifier = if (maxWidth >= SEARCH_WIDE_BREAKPOINT) Modifier.widthIn(max = SEARCH_MAX_BODY_WIDTH).fillMaxWidth() else Modifier.fillMaxWidth()
@@ -126,7 +167,9 @@ internal fun SearchScreenContent(
                             onClear = { vm?.clearQuery() },
                             onSubmit = { vm?.submitSearch() },
                             clearDesc = clearDesc,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f)
+                                .focusRequester(searchFocusRequester)
+                                .onFocusChanged { searchInputHasFocus = it.isFocused },
                         )
                     }
                     SearchFilterCapsulesAndPanel(uiState, clearDesc, vm)

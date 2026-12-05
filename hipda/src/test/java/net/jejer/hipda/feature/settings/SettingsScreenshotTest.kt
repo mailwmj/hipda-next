@@ -198,6 +198,7 @@ class SettingsScreenshotTest {
             onOpenThread = {},
             blacklistContent = { _, _ -> },
             contentPadding = PaddingValues(0.dp),
+            externalLinkOpener = { false },
         )
     }
 
@@ -211,6 +212,7 @@ class SettingsScreenshotTest {
                     group = SettingsGroup.NetworkAndCache, viewModel = vm,
                     onOpenSystemNotificationSettings = { false }, showBack = true, onBack = {},
                     onOpenThread = {}, blacklistContent = { _, _ -> }, contentPadding = PaddingValues(0.dp),
+                    externalLinkOpener = { false },
                 )
             }
         }
@@ -318,6 +320,7 @@ class SettingsScreenshotTest {
             blacklistContent = { _, _ -> },
             contentPadding = PaddingValues(0.dp),
             appVersionName = "5.0.05",
+            externalLinkOpener = { false },
         )
     }
 
@@ -363,6 +366,7 @@ class SettingsScreenshotTest {
                 blacklistContent = { _, _ -> },
                 contentPadding = PaddingValues(0.dp),
                 modifier = Modifier.weight(1f).fillMaxHeight(),
+                externalLinkOpener = { false },
             )
         }
     }

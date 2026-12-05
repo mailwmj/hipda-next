@@ -103,6 +103,7 @@ class C1ThemeSeedSelectorTest {
                     onOpenThread = {},
                     blacklistContent = { _, _ -> },
                     contentPadding = PaddingValues(0.dp),
+                    externalLinkOpener = { false },
                 )
             }
         }
@@ -182,6 +183,7 @@ class C1ThemeSeedSelectorTest {
                     onOpenThread = {},
                     blacklistContent = { _, _ -> },
                     contentPadding = PaddingValues(0.dp),
+                    externalLinkOpener = { false },
                 )
             }
         }
@@ -254,6 +256,7 @@ class C1ThemeSeedSelectorTest {
                     onOpenThread = {},
                     blacklistContent = { _, _ -> },
                     contentPadding = PaddingValues(0.dp),
+                    externalLinkOpener = { false },
                 )
             }
         }

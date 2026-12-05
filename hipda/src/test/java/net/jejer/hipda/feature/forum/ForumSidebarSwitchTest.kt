@@ -267,6 +267,7 @@ class ForumSidebarSwitchTest {
                     onOpenThread = {},
                     blacklistContent = { _, _ -> },
                     contentPadding = PaddingValues(0.dp),
+                    externalLinkOpener = { false },
                 )
             }
         }

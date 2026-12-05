@@ -89,6 +89,7 @@ import net.jejer.hipda.feature.compose.QuickReplyViewModel
 import net.jejer.hipda.feature.imageviewer.ImageViewerMediaActions
 import net.jejer.hipda.feature.imageviewer.ImageViewerOverlay
 import net.jejer.hipda.feature.imageviewer.OriginalImageDownloader
+import net.jejer.hipda.feature.routing.ExternalLinkOpener
 import net.jejer.hipda.feature.settings.SettingsCacheManager
 import net.jejer.hipda.feature.settings.SettingsDetailPane
 import net.jejer.hipda.feature.settings.SettingsErrorLogStore
@@ -486,6 +487,7 @@ class SinglePaneSwipeBackTest {
                 showBack: Boolean,
                 onBack: (() -> Unit)?,
                 onOpenThread: (ThreadNavArgs) -> Unit,
+                externalLinkOpener: ExternalLinkOpener,
                 onOpenLogin: () -> Unit,
                 contentPadding: PaddingValues,
             ) {
@@ -498,6 +500,7 @@ class SinglePaneSwipeBackTest {
                     onOpenThread = onOpenThread,
                     blacklistContent = { _, _ -> },
                     contentPadding = contentPadding,
+                    externalLinkOpener = { false },
                 )
             }
 

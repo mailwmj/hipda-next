@@ -79,7 +79,7 @@
 
     <!-- 关于 -->
     <string name="settings_version_title">版本</string>
-    <string name="settings_release_thread_title">客户端发布帖</string>
+    <string name="settings_about_release_page">发布页</string>
     <string name="settings_about_release_notes">更新记录</string>
     <string name="settings_about_donors">捐助名单</string>
     <string name="settings_about_license">开源许可</string>

@@ -821,6 +821,7 @@ class FontSize30SpLayoutTest {
                                 onOpenThread = {},
                                 blacklistContent = { _, _ -> },
                                 contentPadding = PaddingValues(0.dp),
+                                externalLinkOpener = { false },
                             )
                         }
                         else -> ProvideGlassEnvironment(state = GlassEnvironmentState.RefractionAndBlur) {
@@ -1089,6 +1090,7 @@ class FontSize30SpLayoutTest {
                             onOpenThread = {},
                             blacklistContent = { _, _ -> },
                             contentPadding = PaddingValues(0.dp),
+                            externalLinkOpener = { false },
                         )
                     }
                 }

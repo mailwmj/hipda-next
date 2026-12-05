@@ -132,6 +132,7 @@ import net.jejer.hipda.feature.common.SettingsGroup
 import net.jejer.hipda.feature.common.SettingsProfilePaneRenderer
 import net.jejer.hipda.feature.common.SmsConversationArgs
 import net.jejer.hipda.feature.common.ThreadNavArgs
+import net.jejer.hipda.feature.routing.ExternalLinkOpener
 import net.jejer.hipda.feature.threaddetail.ThreadDetailPane
 import net.jejer.hipda.feature.threaddetail.ThreadDetailViewModel
 import net.jejer.hipda.parser.common.DiscuzPageMeta
@@ -673,7 +674,9 @@ class ThreadBottomToolbarAutoHideTest {
             @androidx.compose.runtime.Composable
             override fun SettingsDetailContent(
                 group: SettingsGroup, showBack: Boolean, onBack: (() -> Unit)?,
-                onOpenThread: (ThreadNavArgs) -> Unit, onOpenLogin: () -> Unit, contentPadding: PaddingValues,
+                onOpenThread: (ThreadNavArgs) -> Unit,
+                externalLinkOpener: ExternalLinkOpener,
+                onOpenLogin: () -> Unit, contentPadding: PaddingValues,
             ) = Unit
 
             @androidx.compose.runtime.Composable

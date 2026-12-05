@@ -23,6 +23,7 @@ import net.jejer.hipda.feature.common.*
 import net.jejer.hipda.feature.profile.UserProfileScreen
 import net.jejer.hipda.feature.profile.UserProfileTab
 import net.jejer.hipda.feature.profile.UserProfileViewModel
+import net.jejer.hipda.feature.routing.ExternalLinkOpener
 import net.jejer.hipda.service.NotificationScheduler
 
 /** [SettingsProfilePaneRenderer] 生产实现：由 `SettingsProfileUiModule` `@Binds @Singleton` 零耦合接入外壳。 */
@@ -69,6 +70,7 @@ class SettingsProfilePaneRendererImpl @Inject constructor(
         showBack: Boolean,
         onBack: (() -> Unit)?,
         onOpenThread: (ThreadNavArgs) -> Unit,
+        externalLinkOpener: ExternalLinkOpener,
         onOpenLogin: () -> Unit,
         contentPadding: PaddingValues,
     ) {
@@ -88,6 +90,7 @@ class SettingsProfilePaneRendererImpl @Inject constructor(
             showBack = showBack,
             onBack = onBack,
             onOpenThread = onOpenThread,
+            externalLinkOpener = externalLinkOpener,
             blacklistContent = { onBlacklistBack, padding -> BlacklistScreen(viewModel(factory = blacklistFactory), onBlacklistBack, onOpenLogin, padding) },
             contentPadding = contentPadding,
             updateState = updateState,

@@ -364,6 +364,7 @@ class UpdateScreenshotTest {
                     contentPadding = PaddingValues(0.dp),
                     appVersionName = "0.5.3",
                     updateState = updateState,
+                    externalLinkOpener = { false },
                 )
             }
         }

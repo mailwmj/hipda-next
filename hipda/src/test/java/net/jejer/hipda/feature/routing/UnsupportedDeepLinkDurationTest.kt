@@ -68,6 +68,7 @@ class UnsupportedDeepLinkDurationTest {
                 showBack: Boolean,
                 onBack: (() -> Unit)?,
                 onOpenThread: (ThreadNavArgs) -> Unit,
+                externalLinkOpener: ExternalLinkOpener,
                 onOpenLogin: () -> Unit,
                 contentPadding: PaddingValues,
             ) = Unit

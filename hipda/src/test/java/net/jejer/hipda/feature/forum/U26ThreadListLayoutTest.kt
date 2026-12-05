@@ -250,6 +250,7 @@ class U26ThreadListLayoutTest {
                         blacklistContent = { _, _ -> },
                         contentPadding = PaddingValues(0.dp),
                         isDynamicColorSupported = false,
+                        externalLinkOpener = { false },
                     )
                 }
             }
@@ -323,6 +324,7 @@ class U26ThreadListLayoutTest {
                     blacklistContent = { _, _ -> },
                     contentPadding = PaddingValues(0.dp),
                     isDynamicColorSupported = false,
+                    externalLinkOpener = { false },
                 )
             }
         }

@@ -29,8 +29,8 @@ class SearchMinePaneRendererImpl @Inject constructor(
 ) : SearchMinePaneRenderer {
 
     @Composable
-    override fun SearchContent(showBack: Boolean, onBack: (() -> Unit)?, onOpenThread: (ThreadNavArgs) -> Unit, onOpenForum: (fid: Int) -> Unit, onOpenUserProfile: (uid: String, username: String) -> Unit, onOpenLogin: () -> Unit, contentPadding: PaddingValues, listState: LazyListState) =
-        SearchPane(rememberVm { SearchViewModel(searchRepository, settingsRepository, authRepository, siteAccessGateway) }, showBack, onBack, onOpenThread, onOpenForum, onOpenUserProfile, onOpenLogin, contentPadding = contentPadding, listState = listState)
+    override fun SearchContent(showBack: Boolean, onBack: (() -> Unit)?, onOpenThread: (ThreadNavArgs) -> Unit, onOpenForum: (fid: Int) -> Unit, onOpenUserProfile: (uid: String, username: String) -> Unit, onOpenLogin: () -> Unit, contentPadding: PaddingValues, listState: LazyListState, searchFocusRequestToken: Long, onConsumeSearchFocusRequest: (Long) -> Unit) =
+        SearchPane(rememberVm { SearchViewModel(searchRepository, settingsRepository, authRepository, siteAccessGateway) }, showBack, onBack, onOpenThread, onOpenForum, onOpenUserProfile, onOpenLogin, contentPadding = contentPadding, listState = listState, searchFocusRequestToken = searchFocusRequestToken, onConsumeSearchFocusRequest = onConsumeSearchFocusRequest)
 
     @Composable
     override fun MineMenuContent(account: SavedAccount?, onAccountClick: () -> Unit, onSelectSubEntry: (ShellSidebarEntry) -> Unit, contentPadding: PaddingValues) =

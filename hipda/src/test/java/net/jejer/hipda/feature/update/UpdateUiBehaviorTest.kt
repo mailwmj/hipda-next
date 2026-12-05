@@ -315,6 +315,7 @@ class UpdateUiBehaviorTest {
                     onOpenThread = {},
                     onOpenLogin = {},
                     contentPadding = PaddingValues(0.dp),
+                    externalLinkOpener = { false },
                 )
             }
         }

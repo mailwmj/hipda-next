@@ -260,6 +260,7 @@ class C1PaletteRepresentativeScreenshotTest {
                     onOpenThread = {},
                     blacklistContent = { _, _ -> },
                     contentPadding = PaddingValues(0.dp),
+                    externalLinkOpener = { false },
                 )
             }
         }

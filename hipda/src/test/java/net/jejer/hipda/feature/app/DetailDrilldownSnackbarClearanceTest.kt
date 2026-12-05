@@ -28,6 +28,7 @@ import net.jejer.hipda.feature.common.SettingsGroup
 import net.jejer.hipda.feature.common.SettingsProfilePaneRenderer
 import net.jejer.hipda.feature.common.SmsConversationArgs
 import net.jejer.hipda.feature.common.ThreadNavArgs
+import net.jejer.hipda.feature.routing.ExternalLinkOpener
 import net.jejer.hipda.ui.designsystem.glass.GlassEnvironmentState
 import net.jejer.hipda.ui.designsystem.glass.ProvideGlassEnvironment
 import net.jejer.hipda.ui.shell.ShellSidebarEntry
@@ -85,6 +86,7 @@ class DetailDrilldownSnackbarClearanceTest {
                 showBack: Boolean,
                 onBack: (() -> Unit)?,
                 onOpenThread: (ThreadNavArgs) -> Unit,
+                externalLinkOpener: ExternalLinkOpener,
                 onOpenLogin: () -> Unit,
                 contentPadding: PaddingValues,
             ) = Unit
