@@ -152,7 +152,10 @@ internal class SinglePanePredictiveBackController(private val scope: CoroutineSc
         if (job.isActive) activeAnimJob = job
     }
 
-    private fun clearToIdle() { phase = SinglePaneBackPhase.Idle; progress = 0f; snapshot = null }
+    // U35：结束帧不把 progress 归零。相位与 progress 是两个快照状态，动画在帧内先收敛到 1（或 0）再清相位；
+    // 若同一帧把 progress 改回 0，而组合还停在过渡相位，这一帧会把整屏旧页画回起点（0.6.3「滑动返回闪一下」）。
+    // 归零由下一次过渡的入口（onScrubStart / commitExit / startEnter）负责。
+    private fun clearToIdle() { phase = SinglePaneBackPhase.Idle; snapshot = null }
 }
 
 /** 同步预测性返回处理器：对齐 `BackHandler` 双调度器与 LIFO 顺序，避免 `PredictiveBackHandler` 异步通道在同批次连按返回时吞键（B3）。 */
@@ -189,43 +192,48 @@ internal fun SinglePaneBackHandler(enabled: Boolean, onProgress: (Float) -> Unit
     }
 }
 
-/** 单栏微信式转场层修饰符：仅在图层/绘制阶段读取 [progressProvider]，动画期间零逐帧重组。 */
+/**
+ * 单栏微信式转场层修饰符：仅在图层/绘制阶段读取 [progressProvider]，动画期间零逐帧重组。
+ *
+ * U35：过渡与静止挂**同一组**修饰符节点，静止时由调用方把进度固定在恒等取值（位移 0、暗层 0、无投影、
+ * 背景透明），消除结束帧 RenderNode 拓扑跳变；顶页/下层页的差异只体现在取值上，不增删节点。
+ */
 internal fun Modifier.singlePaneTransitionLayer(
-    isTransitioning: Boolean,
     isTopCard: Boolean,
     isInteractive: Boolean,
     bgColor: Color,
     scrimColor: Color,
     progressProvider: () -> Float,
 ): Modifier {
-    if (!isTransitioning) return fillMaxSize()
     val touchGuard = if (isInteractive) Modifier else Modifier.pointerInput(Unit) {
         awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() } }
     }
-    return if (isTopCard) {
-        fillMaxSize()
-            .drawWithCache {
-                val shadowW = SINGLE_PANE_EDGE_SHADOW_WIDTH.toPx()
-                val brush = Brush.horizontalGradient(listOf(Color.Transparent, scrimColor), startX = 0f, endX = shadowW)
-                onDrawBehind {
+    return fillMaxSize()
+        .drawWithCache {
+            val shadowW = SINGLE_PANE_EDGE_SHADOW_WIDTH.toPx()
+            val brush = Brush.horizontalGradient(listOf(Color.Transparent, scrimColor), startX = 0f, endX = shadowW)
+            onDrawBehind {
+                if (isTopCard) {
                     val t = computeSinglePaneBackTransform(progressProvider(), size.width)
                     if (t.topTranslationX > 0f && t.topEdgeShadowAlpha > 0f) {
                         translate(left = t.topTranslationX - shadowW) { drawRect(brush, size = Size(shadowW, size.height), alpha = t.topEdgeShadowAlpha) }
                     }
                 }
             }
-            .graphicsLayer { translationX = computeSinglePaneBackTransform(progressProvider(), size.width).topTranslationX }
-            .background(bgColor).then(touchGuard)
-    } else {
-        fillMaxSize()
-            .graphicsLayer { translationX = computeSinglePaneBackTransform(progressProvider(), size.width).underlayTranslationX }
-            .drawWithContent {
-                drawContent()
+        }
+        .graphicsLayer {
+            val t = computeSinglePaneBackTransform(progressProvider(), size.width)
+            translationX = if (isTopCard) t.topTranslationX else t.underlayTranslationX
+        }
+        .background(if (isTopCard) bgColor else Color.Transparent)
+        .drawWithContent {
+            drawContent()
+            if (!isTopCard) {
                 val alpha = computeSinglePaneBackTransform(progressProvider(), size.width).underlayScrimAlpha
                 if (alpha > 0f) drawRect(color = scrimColor, alpha = alpha)
             }
-            .then(touchGuard)
-    }
+        }
+        .then(touchGuard)
 }
 
 /** 供单栏跟手预览底层与退场层隔离返回调度器，防止底层页面（如带 `PositionStack` 的帖子详情）劫持宿主 LIFO 返回栈。 */
