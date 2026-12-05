@@ -59,7 +59,7 @@ interface SearchMinePaneRenderer {
         contentPadding: PaddingValues,
         listState: LazyListState,
         searchFocusRequestToken: Long,
-        onConsumeSearchFocusRequest: (Long) -> Unit,
+        onConsumeSearchFocusRequest: (Long) -> Boolean,
     )
 
     @Composable
@@ -131,7 +131,6 @@ interface SettingsProfilePaneRenderer {
         group: SettingsGroup,
         showBack: Boolean,
         onBack: (() -> Unit)?,
-        onOpenThread: (ThreadNavArgs) -> Unit,
         externalLinkOpener: ExternalLinkOpener,
         onOpenLogin: () -> Unit,
         contentPadding: PaddingValues,

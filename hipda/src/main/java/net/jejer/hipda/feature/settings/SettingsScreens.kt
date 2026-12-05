@@ -214,7 +214,6 @@ fun SettingsDetailPane(
     onOpenSystemNotificationSettings: () -> Boolean,
     showBack: Boolean,
     onBack: (() -> Unit)?,
-    onOpenThread: (ThreadNavArgs) -> Unit,
     externalLinkOpener: ExternalLinkOpener,
     blacklistContent: @Composable (onBack: () -> Unit, contentPadding: PaddingValues) -> Unit,
     contentPadding: PaddingValues,

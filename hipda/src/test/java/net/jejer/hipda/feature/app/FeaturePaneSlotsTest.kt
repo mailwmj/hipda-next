@@ -251,7 +251,7 @@ class FeaturePaneSlotsTest {
                 contentPadding: PaddingValues,
                 listState: LazyListState,
                 searchFocusRequestToken: Long,
-                onConsumeSearchFocusRequest: (Long) -> Unit,
+                onConsumeSearchFocusRequest: (Long) -> Boolean,
             ) {
                 Column(Modifier.fillMaxSize().padding(contentPadding)) {
                     Text("搜索页主体")
@@ -407,7 +407,6 @@ class FeaturePaneSlotsTest {
                 group: SettingsGroup,
                 showBack: Boolean,
                 onBack: (() -> Unit)?,
-                onOpenThread: (ThreadNavArgs) -> Unit,
                 externalLinkOpener: ExternalLinkOpener,
                 onOpenLogin: () -> Unit,
                 contentPadding: PaddingValues,
@@ -714,7 +713,7 @@ class FeaturePaneSlotsTest {
         assertEquals(false, restored.isSettingsDetailOpen)
     }
 
-    /** 闭合 R-E-slots S2：物理铰链双栏下在设置内打开帖子（如关于→客户端发布帖），右栏应展示 ThreadDetail，按返回回到 SettingsDetail。 */
+    /** 闭合 R-E-slots S2：物理铰链双栏下在设置页收到帖子入口（通知/深链），右栏应展示 ThreadDetail，按返回回到 SettingsDetail。 */
     @Test
     @Config(qualifiers = "w749dp-h559dp-xhdpi")
     fun s2_hingeTwoPane_settingsOpeningThread_showsThreadDetailInRightPaneAndBackReturnsToSettingsDetail() {
@@ -723,7 +722,7 @@ class FeaturePaneSlotsTest {
             selectedDestination = ShellDestination.Mine,
             selectedSidebarEntry = ShellSidebarEntry.Settings,
             hingeShowingMineMenu = false,
-            selectedThread = ThreadNavArgs("1005", "客户端发布帖", 2),
+            selectedThread = ThreadNavArgs("1005", "铰链设置开帖", 2),
         )
         val roles = resolveHingeTwoPaneRoles(settingsWithThread)
         assertEquals(HingeLeftPaneRole.SettingsGroups, roles.left)
@@ -747,14 +746,10 @@ class FeaturePaneSlotsTest {
                 @Composable
                 override fun SettingsDetailContent(
                     group: SettingsGroup, showBack: Boolean, onBack: (() -> Unit)?,
-                    onOpenThread: (ThreadNavArgs) -> Unit,
                     externalLinkOpener: ExternalLinkOpener,
                     onOpenLogin: () -> Unit, contentPadding: PaddingValues,
                 ) {
-                    Column(Modifier.fillMaxSize().padding(contentPadding)) {
-                        Text("铰链设置详情:${group.name}")
-                        Button(onClick = { onOpenThread(ThreadNavArgs("1005", "客户端发布帖", 2)) }) { Text("打开客户端发布帖") }
-                    }
+                    Column(Modifier.fillMaxSize().padding(contentPadding)) { Text("铰链设置详情:${group.name}") }
                 }
 
                 @Composable
@@ -787,7 +782,8 @@ class FeaturePaneSlotsTest {
             composeRule.onNodeWithText("铰链设置组:Appearance").assertIsDisplayed()
             composeRule.onNodeWithText("铰链设置详情:Appearance").assertIsDisplayed()
 
-            composeRule.onNodeWithText("打开客户端发布帖").performClick()
+            // 设置详情不再开帖（U36 把关于页旧帖改为发布页外链）；右栏帖子改由通知/深链入口 openThread 进入
+            composeRule.runOnIdle { harness.hostViewModel.openThread(ThreadNavArgs("1005", "铰链设置开帖", 2)) }
             composeRule.waitForIdle()
             composeRule.onNodeWithText("铰链设置组:Appearance").assertIsDisplayed()
             composeRule.onNodeWithText("测试帖子标题 1005").assertIsDisplayed()

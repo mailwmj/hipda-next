@@ -419,7 +419,6 @@ class U15aChromeVerificationTest {
                     onOpenSystemNotificationSettings = { false },
                     showBack = true,
                     onBack = {},
-                    onOpenThread = {},
                     blacklistContent = { _, _ -> },
                     contentPadding = PaddingValues(0.dp),
                     isDynamicColorSupported = true,

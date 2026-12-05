@@ -120,9 +120,13 @@ class NextAppHostViewModel internal constructor(
     private val _pendingIntents = MutableStateFlow<List<Intent>>(emptyList())
     internal val pendingIntents: StateFlow<List<Intent>> = _pendingIntents.asStateFlow()
 
-    /** 主动进入搜索时递增的一次性聚焦令牌，`0L` 表示没有待消费的请求；旋转/返回/跨断点重挂都不会递增。 */
-    private val _pendingSearchFocusToken = MutableStateFlow(0L)
-    val pendingSearchFocusToken: StateFlow<Long> = _pendingSearchFocusToken.asStateFlow()
+    /** 最近签发的搜索聚焦请求号（单调递增、从不复用）与已认领或已作废的最大号。 */
+    private var searchFocusRequestSeq = 0L
+    private var settledSearchFocusRequest = 0L
+    private val _pendingSearchFocusRequest = MutableStateFlow(0L)
+
+    /** 待消费的搜索聚焦请求号，`0L` 表示没有待消费请求；旋转/返回/跨断点重挂都不会签发新请求。 */
+    val pendingSearchFocusRequest: StateFlow<Long> = _pendingSearchFocusRequest.asStateFlow()
 
     private val _deepLinkFeedback = MutableSharedFlow<DeepLinkFeedbackEvent>(
         extraBufferCapacity = 8,
@@ -135,6 +139,10 @@ class NextAppHostViewModel internal constructor(
 
     init {
         updateController?.autoCheckOnLaunch()
+        viewModelScope.launch {
+            // 统一判定：状态一旦显示不了搜索页（切目的地、开帖、下钻、会话等），未消费的聚焦请求立即作废
+            state.collect { next -> if (!next.showsSearchPane()) settleSearchFocusRequest() }
+        }
         notificationScheduler?.let { scheduler ->
             viewModelScope.launch {
                 try {
@@ -255,7 +263,6 @@ class NextAppHostViewModel internal constructor(
     fun openMessagesDestination(smsUnreadCount: Int, notifyUnreadCount: Int) {
         cancelDeepLinkResolve()
         hasMutatedState = true
-        updateSearchFocusRequest(false)
         updateReleasingStaleThreads { cur ->
             val changed = cur.selectedDestination != ShellDestination.Messages
             val targetEntry = if (changed && smsUnreadCount == 0 && notifyUnreadCount > 0) ShellSidebarEntry.Notify else cur.activeMessageEntry
@@ -266,7 +273,7 @@ class NextAppHostViewModel internal constructor(
     fun selectDestination(destination: ShellDestination, layoutMode: ShellPaneLayoutMode = ShellPaneLayoutMode.SinglePane) {
         cancelDeepLinkResolve()
         hasMutatedState = true
-        updateSearchFocusRequest(destination == ShellDestination.Search)
+        if (destination == ShellDestination.Search) requestSearchFocus()
         if (destination == ShellDestination.Forum && _state.value.selectedDestination == ShellDestination.Forum) {
             handleForumReselect(layoutMode)
             return
@@ -292,7 +299,7 @@ class NextAppHostViewModel internal constructor(
     fun selectSidebarEntry(entry: ShellSidebarEntry, layoutMode: ShellPaneLayoutMode = ShellPaneLayoutMode.CompactThreePane) {
         cancelDeepLinkResolve()
         hasMutatedState = true
-        updateSearchFocusRequest(entry == ShellSidebarEntry.Search)
+        if (entry == ShellSidebarEntry.Search) requestSearchFocus()
         val nextSource = entry.toForumListSourceOrNull()
         if (nextSource != null) hasUserSelectedForum = true
         val current = _state.value
@@ -335,7 +342,6 @@ class NextAppHostViewModel internal constructor(
         cancelDeepLinkResolve()
         hasMutatedState = true
         hasUserSelectedForum = true
-        updateSearchFocusRequest(false)
         updateReleasingStaleThreads { cur ->
             val changed = cur.activeForumSource != source || cur.selectedDestination != ShellDestination.Forum
             cur.copy(
@@ -352,7 +358,6 @@ class NextAppHostViewModel internal constructor(
     fun openSettingsGroup(group: SettingsGroup, openDetailInSinglePane: Boolean = false) {
         cancelDeepLinkResolve()
         hasMutatedState = true
-        updateSearchFocusRequest(false)
         updateReleasingStaleThreads { cur ->
             cur.copy(
                 selectedDestination = ShellDestination.Mine,
@@ -373,7 +378,6 @@ class NextAppHostViewModel internal constructor(
     fun returnToMineMenu(keepSubListInRightPane: Boolean = false) {
         cancelDeepLinkResolve()
         hasMutatedState = true
-        updateSearchFocusRequest(false)
         updateReleasingStaleThreads { cur ->
             cur.copy(
                 selectedDestination = ShellDestination.Mine,
@@ -646,15 +650,31 @@ class NextAppHostViewModel internal constructor(
         _state.update { it.copy(isFullScreenReading = false) }
     }
 
-    /** 主动进入搜索时发一个待消费令牌；切到其他目的地时清零，避免返回搜索页、旋转或进程恢复后误弹键盘。 */
-    private fun updateSearchFocusRequest(enteredSearch: Boolean) {
-        _pendingSearchFocusToken.value = if (enteredSearch) _pendingSearchFocusToken.value + 1L else 0L
+    /** 签发一个搜索聚焦请求；请求号单调递增，快速连点两次也不会与已消费的号撞车。 */
+    private fun requestSearchFocus() {
+        _pendingSearchFocusRequest.value = ++searchFocusRequestSeq
     }
 
-    /** 搜索页渲染出令牌后立即消费，令牌不依赖任何界面侧保存状态，因此冷启动恢复时天然为空。 */
-    fun consumeSearchFocusRequest(token: Long) {
-        _pendingSearchFocusToken.compareAndSet(token, 0L)
+    /** 作废当前未消费的请求（不签发新请求）。 */
+    private fun settleSearchFocusRequest() {
+        val pending = _pendingSearchFocusRequest.value
+        if (pending == 0L) return
+        settledSearchFocusRequest = pending
+        _pendingSearchFocusRequest.value = 0L
     }
+
+    /** 认领当前请求：只有仍待消费的请求号能认领成功，旧持有者不会清掉新请求。 */
+    fun consumeSearchFocusRequest(token: Long): Boolean {
+        if (token != _pendingSearchFocusRequest.value || token <= settledSearchFocusRequest) return false
+        settledSearchFocusRequest = token
+        _pendingSearchFocusRequest.value = 0L
+        return true
+    }
+
+    /** 搜索页是否真的在屏幕上：搜索目的地且没有帖子、短消息对话或资料下钻盖住它。 */
+    private fun NextAppState.showsSearchPane(): Boolean =
+        selectedDestination == ShellDestination.Search && selectedThread == null &&
+            selectedSmsConversation == null && detailDrilldownStack.isEmpty()
 
     /** 按 product-design.md §4.2 五级优先级处理返回事件；返回 `false` 表示应交还系统退出。 */
     fun handleBack(layoutMode: ShellPaneLayoutMode): Boolean {

@@ -16,9 +16,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
@@ -37,7 +37,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.launch
 import net.jejer.hipda.R
 import net.jejer.hipda.feature.common.*
 import net.jejer.hipda.feature.compose.ComposeSendCapsuleButton
@@ -52,6 +51,7 @@ import net.jejer.hipda.ui.designsystem.state.HiStateAction
 import net.jejer.hipda.ui.designsystem.topbar.hiTopBarTapToScrollTop
 import net.jejer.hipda.ui.designsystem.topbar.rememberHiScrollToTopAction
 import net.jejer.hipda.ui.shell.ForumMetadataRegistry
+import net.jejer.hipda.ui.shell.LocalSidebarModalDrawerVisible
 
 /** 新版搜索页（product-design.md §3、§7.7；纯色顶栏，零毛玻璃）。 */
 @Composable
@@ -61,8 +61,8 @@ fun SearchPane(
     onOpenUserProfile: (uid: String, username: String) -> Unit, onOpenLogin: () -> Unit,
     modifier: Modifier = Modifier, contentPadding: PaddingValues = PaddingValues(0.dp),
     listState: LazyListState = rememberLazyListState(),
-    searchFocusRequestToken: Long = 0L,
-    onConsumeSearchFocusRequest: (Long) -> Unit = {},
+    searchFocusRequestToken: Long,
+    onConsumeSearchFocusRequest: (Long) -> Boolean,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbar = LocalPaneSnackbarController.current
@@ -103,8 +103,16 @@ private val SEARCH_TOP_CHIP_MIN_HEIGHT: Dp = 32.dp
 private val SEARCH_TOP_CHIP_BORDER_WIDTH: Dp = 1.dp
 private val SEARCH_ROW_END_FADE_WIDTH: Dp = 32.dp
 
-/** 聚焦请求的重试帧数上限（约 0.5s）：仅用于等窄屏模态侧栏浮层退场，正常情况首帧即成功。 */
-private const val SEARCH_FOCUS_RETRY_FRAMES: Int = 30
+/**
+ * 请求搜索框获得焦点；节点可能已随页面卸载（旧组合里仍挂着的请求），此时 `requestFocus` 抛
+ * [IllegalStateException]，只有这一种异常被吃掉，其余异常照常抛出。
+ */
+private fun FocusRequester.requestSearchInputFocus(): Boolean =
+    try {
+        requestFocus(FocusDirection.Enter)
+    } catch (_: IllegalStateException) {
+        false
+    }
 
 @Composable
 internal fun SearchScreenContent(
@@ -115,7 +123,7 @@ internal fun SearchScreenContent(
     vm: SearchViewModel? = null, onOpenThread: (ThreadNavArgs) -> Unit = {},
     onOpenLogin: () -> Unit = {}, onOpenResolvedLink: () -> Unit = {},
     searchFocusRequestToken: Long = 0L,
-    onConsumeSearchFocusRequest: (Long) -> Unit = {},
+    onConsumeSearchFocusRequest: (Long) -> Boolean = { false },
 ) {
     val cs = MaterialTheme.colorScheme; val searchPaneTitle = stringResource(R.string.shell_nav_search)
     val isScrolled by rememberListScrolled(listState)
@@ -126,25 +134,17 @@ internal fun SearchScreenContent(
     val openLastPageLabel = stringResource(R.string.common_action_open_last_page)
     val searchFocusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
-    val focusScope = rememberCoroutineScope()
-    var searchInputHasFocus by remember { mutableStateOf(false) }
-    // 一次性聚焦令牌（主动进入搜索时由壳层递增）：只与令牌为键，先消费再按空输入、未提交、无站内链接决定是否聚焦弹键盘
-    LaunchedEffect(searchFocusRequestToken) {
-        if (searchFocusRequestToken <= 0L) return@LaunchedEffect
-        onConsumeSearchFocusRequest(searchFocusRequestToken)
-        if (uiState.query.isNotEmpty() || uiState.hasSubmitted || uiState.resolvedLink != null) return@LaunchedEffect
-        // 消费令牌会让本效果以新令牌重建，聚焦重试放到组合作用域里完成
-        focusScope.launch {
-            repeat(SEARCH_FOCUS_RETRY_FRAMES) {
-                runCatching { searchFocusRequester.requestFocus() }
-                if (searchInputHasFocus) {
-                    keyboardController?.show()
-                    return@launch
-                }
-                // 窄屏模态侧栏浮层退场期间会拦下焦点外移，等它卸载后再聚焦
-                withFrameNanos { }
-            }
-        }
+    val sidebarModalDrawerVisible = LocalSidebarModalDrawerVisible.current
+    // 一次性聚焦请求（主动进入搜索时由壳层签发）：以「请求号 + 模态侧栏浮层是否仍在屏幕上」为键。
+    // 浮层还在（含退场动画）就先不认领也不抢焦点，等它真正卸载后这次效果会以 false 重跑；
+    // 期间用户切页、开帖会让请求在宿主侧作废（请求号归零），这里就不会再聚焦。
+    LaunchedEffect(searchFocusRequestToken, sidebarModalDrawerVisible) {
+        if (searchFocusRequestToken <= 0L || sidebarModalDrawerVisible) return@LaunchedEffect
+        if (!onConsumeSearchFocusRequest(searchFocusRequestToken)) return@LaunchedEffect
+        // 认领后才读最新状态：用户已开始输入、已提交或已识别出站内链接时不再抢焦点
+        val latest = vm?.uiState?.value ?: uiState
+        if (latest.query.isNotEmpty() || latest.hasSubmitted || latest.resolvedLink != null) return@LaunchedEffect
+        if (searchFocusRequester.requestSearchInputFocus()) keyboardController?.show()
     }
 
     BoxWithConstraints(modifier.fillMaxSize().background(cs.surface).semantics { paneTitle = searchPaneTitle; isTraversalGroup = true }) {
@@ -167,9 +167,7 @@ internal fun SearchScreenContent(
                             onClear = { vm?.clearQuery() },
                             onSubmit = { vm?.submitSearch() },
                             clearDesc = clearDesc,
-                            modifier = Modifier.weight(1f)
-                                .focusRequester(searchFocusRequester)
-                                .onFocusChanged { searchInputHasFocus = it.isFocused },
+                            modifier = Modifier.weight(1f).focusRequester(searchFocusRequester),
                         )
                     }
                     SearchFilterCapsulesAndPanel(uiState, clearDesc, vm)

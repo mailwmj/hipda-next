@@ -674,7 +674,6 @@ class ThreadBottomToolbarAutoHideTest {
             @androidx.compose.runtime.Composable
             override fun SettingsDetailContent(
                 group: SettingsGroup, showBack: Boolean, onBack: (() -> Unit)?,
-                onOpenThread: (ThreadNavArgs) -> Unit,
                 externalLinkOpener: ExternalLinkOpener,
                 onOpenLogin: () -> Unit, contentPadding: PaddingValues,
             ) = Unit

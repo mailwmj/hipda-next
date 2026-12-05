@@ -106,7 +106,7 @@ class LightBackgroundHostWiringTest {
                 contentPadding: PaddingValues,
                 listState: LazyListState,
                 searchFocusRequestToken: Long,
-                onConsumeSearchFocusRequest: (Long) -> Unit,
+                onConsumeSearchFocusRequest: (Long) -> Boolean,
             ) = Unit
 
             @Composable

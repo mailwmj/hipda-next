@@ -647,6 +647,8 @@ class SearchPaneTest {
                         onOpenUserProfile = onOpenUserProfile,
                         onOpenLogin = {},
                         listState = listState,
+                        searchFocusRequestToken = 0L,
+                        onConsumeSearchFocusRequest = { false },
                     )
                     HiSnackbarHost(hostState = snackbarHostState, bottomClearance = 16.dp)
                 }

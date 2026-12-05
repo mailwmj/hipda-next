@@ -67,7 +67,6 @@ class UnsupportedDeepLinkDurationTest {
                 group: SettingsGroup,
                 showBack: Boolean,
                 onBack: (() -> Unit)?,
-                onOpenThread: (ThreadNavArgs) -> Unit,
                 externalLinkOpener: ExternalLinkOpener,
                 onOpenLogin: () -> Unit,
                 contentPadding: PaddingValues,

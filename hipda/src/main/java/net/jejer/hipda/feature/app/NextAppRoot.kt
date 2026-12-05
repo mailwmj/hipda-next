@@ -149,7 +149,7 @@ fun NextAppRoot(
     var savedAppState by rememberSaveable(stateSaver = NextAppStateSaver) { mutableStateOf(hostViewModel.state.value) }
     remember(hostViewModel) { hostViewModel.restoreSavedStateIfFresh(savedAppState); true }
     val appState by hostViewModel.state.collectAsStateWithLifecycle()
-    val searchFocusRequestToken by hostViewModel.pendingSearchFocusToken.collectAsStateWithLifecycle()
+    val searchFocusRequest by hostViewModel.pendingSearchFocusRequest.collectAsStateWithLifecycle()
     val showReleaseNotesPrompt by hostViewModel.showReleaseNotesPrompt.collectAsStateWithLifecycle()
     SideEffect {
         if (savedAppState != appState) savedAppState = appState
@@ -529,7 +529,7 @@ fun NextAppRoot(
                                         showBack, onBack, hostViewModel::openThread,
                                         { fid -> hostViewModel.selectForumSource(ForumListSource.Forum(fid)) },
                                         hostViewModel::pushUserProfile, openLogin, padding, listState,
-                                        searchFocusRequestToken, hostViewModel::consumeSearchFocusRequest,
+                                        searchFocusRequest, hostViewModel::consumeSearchFocusRequest,
                                     )
                                 entry.isMineGroupChild && searchMinePaneRenderer != null ->
                                     searchMinePaneRenderer.MineSubPageContent(
@@ -569,8 +569,7 @@ fun NextAppRoot(
                             val onBack = if (showBack) ({ hostViewModel.handleBack(paneLayout.layoutMode); Unit }) else null
                             if (settingsProfilePaneRenderer != null) {
                                 settingsProfilePaneRenderer.SettingsDetailContent(
-                                    appState.selectedSettingsGroup, showBack, onBack, hostViewModel::openThread,
-                                    resolvedExternalLinkOpener, openLogin, padding,
+                                    appState.selectedSettingsGroup, showBack, onBack, resolvedExternalLinkOpener, openLogin, padding,
                                 )
                             } else {
                                 UnbuiltEntryPlaceholder(stringResource(R.string.shell_sidebar_settings), showBack, onBack, padding)

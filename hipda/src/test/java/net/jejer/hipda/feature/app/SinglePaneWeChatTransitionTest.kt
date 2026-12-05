@@ -471,12 +471,11 @@ class SinglePaneWeChatTransitionTest {
             @Composable
             override fun SettingsDetailContent(
                 group: SettingsGroup, showBack: Boolean, onBack: (() -> Unit)?,
-                onOpenThread: (ThreadNavArgs) -> Unit,
                 externalLinkOpener: ExternalLinkOpener,
                 onOpenLogin: () -> Unit, contentPadding: PaddingValues,
             ) = SettingsDetailPane(
                 group = group, viewModel = settingsVm, onOpenSystemNotificationSettings = { false },
-                showBack = showBack, onBack = onBack, onOpenThread = onOpenThread,
+                showBack = showBack, onBack = onBack,
                 blacklistContent = { _, _ -> }, contentPadding = contentPadding,
                 externalLinkOpener = externalLinkOpener,
             )
@@ -765,7 +764,7 @@ class SinglePaneWeChatTransitionTest {
                 onOpenForum: (Int) -> Unit, onOpenUserProfile: (String, String) -> Unit,
                 onOpenLogin: () -> Unit, contentPadding: PaddingValues, listState: LazyListState,
                 searchFocusRequestToken: Long,
-                onConsumeSearchFocusRequest: (Long) -> Unit,
+                onConsumeSearchFocusRequest: (Long) -> Boolean,
             ) = Box(Modifier.fillMaxSize())
 
             @Composable

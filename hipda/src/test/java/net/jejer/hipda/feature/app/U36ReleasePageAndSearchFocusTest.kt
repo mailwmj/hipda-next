@@ -54,6 +54,7 @@ import net.jejer.hipda.data.user.UserRepository
 import net.jejer.hipda.data.user.UserThreadsResult
 import net.jejer.hipda.feature.common.SearchMinePaneRenderer
 import net.jejer.hipda.feature.common.SettingsGroup
+import net.jejer.hipda.feature.common.ThreadNavArgs
 import net.jejer.hipda.feature.common.SettingsProfilePaneRenderer
 import net.jejer.hipda.feature.mine.SearchMinePaneRendererImpl
 import net.jejer.hipda.feature.routing.DeepLinkTarget
@@ -69,8 +70,11 @@ import net.jejer.hipda.ui.designsystem.glass.GlassEnvironmentState
 import net.jejer.hipda.ui.designsystem.glass.ProvideGlassEnvironment
 import net.jejer.hipda.ui.shell.HiShellTestTags
 import net.jejer.hipda.ui.shell.ShellDestination
+import net.jejer.hipda.ui.shell.ShellPaneLayoutMode
 import net.jejer.hipda.ui.shell.ShellSidebarEntry
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
@@ -373,6 +377,153 @@ class U36ReleasePageAndSearchFocusTest {
         composeRule.onNodeWithText("版块").assertIsDisplayed()
         searchInput().assertIsFocused()
         assertEquals(1, keyboard.showCalls.get())
+    }
+
+    // ---------------- 修改轮 B1：未消费请求在离开搜索页时作废 ----------------
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun b1_unconsumedRequest_isInvalidatedWhenThreadOpensBeforeSearchRenders() {
+        val harness = MultiPaneTestHarness()
+        val keyboard = RecordingKeyboardController()
+        var dispatcher: OnBackPressedDispatcher? = null
+        composeRule.setContent { Root(harness, keyboard, onBackDispatcher = { dispatcher = it }) }
+        composeRule.waitForIdle()
+
+        // 同一批次内先切搜索再开帖：搜索页从未带着请求渲染过，请求必须作废
+        composeRule.runOnIdle {
+            harness.hostViewModel.applyDeepLink(DeepLinkTarget.Search)
+            harness.hostViewModel.openThread(ThreadNavArgs("1001", "测试帖子标题 1001", 2))
+        }
+        composeRule.waitForIdle()
+        assertEquals("1001", harness.hostViewModel.state.value.selectedThread?.tid)
+        assertEquals("开帖后未消费请求必须作废", 0L, harness.hostViewModel.pendingSearchFocusRequest.value)
+
+        composeRule.runOnIdle { requireNotNull(dispatcher).onBackPressed() }
+        composeRule.waitForIdle()
+
+        searchInput().assertIsDisplayed().assertIsNotFocused()
+        assertEquals("返回搜索页不得补弹键盘", 0, keyboard.showCalls.get())
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun b1_unconsumedRequest_isInvalidatedBySmsConversationDeepLink() {
+        val harness = MultiPaneTestHarness()
+        val keyboard = RecordingKeyboardController()
+        composeRule.setContent { Root(harness, keyboard) }
+        composeRule.waitForIdle()
+
+        composeRule.runOnIdle {
+            harness.hostViewModel.applyDeepLink(DeepLinkTarget.Search)
+            harness.hostViewModel.applyDeepLink(DeepLinkTarget.SmsConversation("2001"))
+        }
+        composeRule.waitForIdle()
+        assertEquals(0L, harness.hostViewModel.pendingSearchFocusRequest.value)
+
+        composeRule.runOnIdle { harness.hostViewModel.applyDeepLink(DeepLinkTarget.Search) }
+        composeRule.waitForIdle()
+        // 这一条是新签发的请求：会聚焦一次；旧请求不得让它额外多弹一次
+        searchInput().assertIsFocused()
+        assertEquals(1, keyboard.showCalls.get())
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun b1_unconsumedRequest_isInvalidatedByBackToForum() {
+        val harness = MultiPaneTestHarness()
+        val keyboard = RecordingKeyboardController()
+        composeRule.setContent { Root(harness, keyboard) }
+        composeRule.waitForIdle()
+
+        composeRule.runOnIdle {
+            harness.hostViewModel.applyDeepLink(DeepLinkTarget.Search)
+            harness.hostViewModel.handleBack(ShellPaneLayoutMode.SinglePane)
+        }
+        composeRule.waitForIdle()
+        assertEquals("返回论坛后未消费请求必须作废", 0L, harness.hostViewModel.pendingSearchFocusRequest.value)
+        assertEquals(0, keyboard.showCalls.get())
+
+        composeRule.onNodeWithTag(HiShellTestTags.navItem(ShellDestination.Search)).performClick()
+        composeRule.waitForIdle()
+        searchInput().assertIsFocused()
+        assertEquals(1, keyboard.showCalls.get())
+    }
+
+    // ---------------- 修改轮 B2：单调递增请求号 ----------------
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun b2_rapidDoubleRequest_getsDistinctNumbers_andOldTokenCannotClaimNewRequest() {
+        val harness = MultiPaneTestHarness()
+        val keyboard = RecordingKeyboardController()
+        composeRule.setContent { Root(harness, keyboard) }
+        composeRule.waitForIdle()
+
+        composeRule.runOnIdle {
+            val vm = harness.hostViewModel
+            vm.applyDeepLink(DeepLinkTarget.Search)
+            val first = vm.pendingSearchFocusRequest.value
+            vm.selectSidebarEntry(ShellSidebarEntry.Search)
+            val second = vm.pendingSearchFocusRequest.value
+            assertTrue("两次请求必须拿到不同请求号：$first / $second", second > first)
+            assertFalse("旧请求号不得认领新请求", vm.consumeSearchFocusRequest(first))
+            assertEquals("旧持有者不得清掉新请求", second, vm.pendingSearchFocusRequest.value)
+        }
+        composeRule.waitForIdle()
+
+        searchInput().assertIsFocused()
+        assertEquals("新请求仍要聚焦一次", 1, keyboard.showCalls.get())
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun b2_secondSearchTapOnSamePage_focusesAgainAfterConsume() {
+        val harness = MultiPaneTestHarness()
+        val keyboard = RecordingKeyboardController()
+        composeRule.setContent { Root(harness, keyboard) }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag(HiShellTestTags.navItem(ShellDestination.Search)).performClick()
+        composeRule.waitForIdle()
+        searchInput().assertIsFocused()
+        assertEquals(1, keyboard.showCalls.get())
+
+        // 消费后同一页再点搜索：请求号已递增，不能与上一次撞号而漏掉
+        composeRule.onNodeWithTag(HiShellTestTags.navItem(ShellDestination.Search)).performClick()
+        composeRule.waitForIdle()
+        searchInput().assertIsFocused()
+        assertEquals("同一页再次点搜索要再聚焦一次", 2, keyboard.showCalls.get())
+    }
+
+    // ---------------- 修改轮 B3：抽屉退场期间开帖不得抢焦点（V-U36 探针场景） ----------------
+
+    @Test
+    @Config(qualifiers = "w749dp-h891dp-xhdpi")
+    fun b3_threadOpenedWhileModalDrawerExits_doesNotFocusTheSearchBesideIt() {
+        val harness = MultiPaneTestHarness(AppSettings(forumSwitchStyle = ForumSwitchStyle.SIDEBAR))
+        val keyboard = RecordingKeyboardController()
+        composeRule.setContent { Root(harness, keyboard) }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithContentDescription("展开侧栏", substring = true).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(HiShellTestTags.SidebarModalDrawer).assertIsDisplayed()
+
+        // 冻结帧推进：点侧栏「搜索」后只前进两帧，抽屉仍在退场
+        composeRule.mainClock.autoAdvance = false
+        composeRule.onNodeWithTag(HiShellTestTags.sidebarEntry(ShellSidebarEntry.Search)).performClick()
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.mainClock.advanceTimeByFrame()
+        assertEquals("抽屉还在退场时不得先弹键盘", 0, keyboard.showCalls.get())
+
+        composeRule.runOnIdle { harness.hostViewModel.openThread(ThreadNavArgs("1005", "抽屉退场开帖", 2)) }
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("测试帖子标题 1005").assertIsDisplayed()
+        searchInput().assertIsNotFocused()
+        assertEquals("抽屉退场期间开帖后不得再补弹键盘", 0, keyboard.showCalls.get())
     }
 }
 

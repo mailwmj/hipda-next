@@ -559,6 +559,8 @@ class SearchTopCompactTest {
                         onOpenForum = {},
                         onOpenUserProfile = { _, _ -> },
                         onOpenLogin = {},
+                        searchFocusRequestToken = 0L,
+                        onConsumeSearchFocusRequest = { false },
                     )
                 }
             }

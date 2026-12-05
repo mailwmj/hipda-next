@@ -257,7 +257,6 @@ class C1PaletteRepresentativeScreenshotTest {
                     onOpenSystemNotificationSettings = { false },
                     showBack = true,
                     onBack = {},
-                    onOpenThread = {},
                     blacklistContent = { _, _ -> },
                     contentPadding = PaddingValues(0.dp),
                     externalLinkOpener = { false },
