@@ -392,8 +392,11 @@ class U36ReleasePageAndSearchFocusTest {
 
         // 同一批次内先切搜索再开帖：搜索页从未带着请求渲染过，请求必须作废
         composeRule.runOnIdle {
-            harness.hostViewModel.applyDeepLink(DeepLinkTarget.Search)
-            harness.hostViewModel.openThread(ThreadNavArgs("1001", "测试帖子标题 1001", 2))
+            val vm = harness.hostViewModel
+            vm.applyDeepLink(DeepLinkTarget.Search)
+            val token = vm.pendingSearchFocusRequest.value
+            vm.openThread(ThreadNavArgs("1001", "测试帖子标题 1001", 2))
+            assertFalse("同一批开帖后旧请求必须认领失败", vm.consumeSearchFocusRequest(token))
         }
         composeRule.waitForIdle()
         assertEquals("1001", harness.hostViewModel.state.value.selectedThread?.tid)
@@ -496,6 +499,29 @@ class U36ReleasePageAndSearchFocusTest {
         assertEquals("同一页再次点搜索要再聚焦一次", 2, keyboard.showCalls.get())
     }
 
+    // ---------------- 修改轮 3 B3：首次组合就要把焦点/键盘交到输入框 ----------------
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun r3_firstSearchCompositionWithPendingRequest_stillFocusesAndShowsKeyboardUnderFrameControl() {
+        val harness = MultiPaneTestHarness()
+        val keyboard = RecordingKeyboardController()
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent { Root(harness, keyboard) }
+        // 手动推进首帧：组合 + 布局 + effect 派发都在这里发生，等价于「effect 早于输入框首次测量」的压力构造
+        repeat(2) { composeRule.mainClock.advanceTimeByFrame() }
+
+        composeRule.onNodeWithTag(HiShellTestTags.navItem(ShellDestination.Search)).performClick()
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.mainClock.advanceTimeByFrame()
+
+        assertEquals("首次组合的搜索页必须弹出一次键盘", 1, keyboard.showCalls.get())
+        searchInput().assertIsFocused()
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        assertEquals("后续帧不得再补弹", 1, keyboard.showCalls.get())
+    }
+
     // ---------------- 修改轮 B3：抽屉退场期间开帖不得抢焦点（V-U36 探针场景） ----------------
 
     @Test
@@ -516,6 +542,10 @@ class U36ReleasePageAndSearchFocusTest {
         composeRule.mainClock.advanceTimeByFrame()
         composeRule.mainClock.advanceTimeByFrame()
         assertEquals("抽屉还在退场时不得先弹键盘", 0, keyboard.showCalls.get())
+        assertTrue(
+            "焦点还没拿到时不得提前认领请求（认领即丢失，键盘就不会再弹）",
+            harness.hostViewModel.pendingSearchFocusRequest.value > 0L,
+        )
 
         composeRule.runOnIdle { harness.hostViewModel.openThread(ThreadNavArgs("1005", "抽屉退场开帖", 2)) }
         composeRule.mainClock.autoAdvance = true

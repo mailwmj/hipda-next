@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import net.jejer.hipda.BuildConfig
 import net.jejer.hipda.data.network.access.AccessPriority
@@ -120,12 +121,11 @@ class NextAppHostViewModel internal constructor(
     private val _pendingIntents = MutableStateFlow<List<Intent>>(emptyList())
     internal val pendingIntents: StateFlow<List<Intent>> = _pendingIntents.asStateFlow()
 
-    /** 最近签发的搜索聚焦请求号（单调递增、从不复用）与已认领或已作废的最大号。 */
+    /** 搜索聚焦请求号：单调递增、从不复用，`_pendingSearchFocusRequest` 只保存最后一次签发的号。 */
     private var searchFocusRequestSeq = 0L
-    private var settledSearchFocusRequest = 0L
     private val _pendingSearchFocusRequest = MutableStateFlow(0L)
 
-    /** 待消费的搜索聚焦请求号，`0L` 表示没有待消费请求；旋转/返回/跨断点重挂都不会签发新请求。 */
+    /** 待认领的搜索聚焦请求号，`0L` 表示没有待认领请求；旋转/返回/跨断点重挂都不会签发新请求。 */
     val pendingSearchFocusRequest: StateFlow<Long> = _pendingSearchFocusRequest.asStateFlow()
 
     private val _deepLinkFeedback = MutableSharedFlow<DeepLinkFeedbackEvent>(
@@ -139,10 +139,6 @@ class NextAppHostViewModel internal constructor(
 
     init {
         updateController?.autoCheckOnLaunch()
-        viewModelScope.launch {
-            // 统一判定：状态一旦显示不了搜索页（切目的地、开帖、下钻、会话等），未消费的聚焦请求立即作废
-            state.collect { next -> if (!next.showsSearchPane()) settleSearchFocusRequest() }
-        }
         notificationScheduler?.let { scheduler ->
             viewModelScope.launch {
                 try {
@@ -232,12 +228,12 @@ class NextAppHostViewModel internal constructor(
         hasMutatedState = true
         if (restored.activeForumSource != ForumListSource.Forum(restored.defaultForumFid)) hasUserSelectedForum = true
         restored.detailDrilldownStack.filterIsInstance<DetailDrilldownEntry.UserProfile>().maxOfOrNull { it.navId }?.let { nextUserProfileNavId = maxOf(nextUserProfileNavId, it + 1L) }
-        _state.value = restored
+        commitNavigationState { restored }
     }
 
     fun syncDefaultForum(followedForums: List<Int>) {
         val defaultFid = followedForums.firstOrNull() ?: NextAppState.DEFAULT_FORUM_FID
-        _state.update { cur ->
+        commitNavigationState { cur ->
             val withDefault = if (cur.defaultForumFid == defaultFid) cur else cur.copy(defaultForumFid = defaultFid)
             val preferred = ForumListSource.Forum(defaultFid)
             if (hasUserSelectedForum || withDefault.activeForumSource == preferred) {
@@ -273,7 +269,6 @@ class NextAppHostViewModel internal constructor(
     fun selectDestination(destination: ShellDestination, layoutMode: ShellPaneLayoutMode = ShellPaneLayoutMode.SinglePane) {
         cancelDeepLinkResolve()
         hasMutatedState = true
-        if (destination == ShellDestination.Search) requestSearchFocus()
         if (destination == ShellDestination.Forum && _state.value.selectedDestination == ShellDestination.Forum) {
             handleForumReselect(layoutMode)
             return
@@ -294,12 +289,12 @@ class NextAppHostViewModel internal constructor(
                 hingeShowingMineMenu = destination == ShellDestination.Mine,
             ).clearDetailIf(changed)
         }
+        if (destination == ShellDestination.Search) requestSearchFocus()
     }
 
     fun selectSidebarEntry(entry: ShellSidebarEntry, layoutMode: ShellPaneLayoutMode = ShellPaneLayoutMode.CompactThreePane) {
         cancelDeepLinkResolve()
         hasMutatedState = true
-        if (entry == ShellSidebarEntry.Search) requestSearchFocus()
         val nextSource = entry.toForumListSourceOrNull()
         if (nextSource != null) hasUserSelectedForum = true
         val current = _state.value
@@ -320,6 +315,7 @@ class NextAppHostViewModel internal constructor(
                 hingeShowingMineMenu = false,
             ).clearDetailIf(changed)
         }
+        if (entry == ShellSidebarEntry.Search) requestSearchFocus()
     }
 
     private fun handleForumReselect(layoutMode: ShellPaneLayoutMode) {
@@ -604,13 +600,13 @@ class NextAppHostViewModel internal constructor(
 
     private fun clearOverlayIfOpen() {
         if (_state.value.loginOverlayMode != null) {
-            _state.update { it.copy(loginOverlayMode = null) }
+            commitNavigationState { it.copy(loginOverlayMode = null) }
         }
     }
 
     fun selectSettingsGroup(group: SettingsGroup, openDetailInSinglePane: Boolean = false) {
         hasMutatedState = true
-        _state.update { it.copy(selectedSettingsGroup = group, isSettingsDetailOpen = openDetailInSinglePane) }
+        commitNavigationState { it.copy(selectedSettingsGroup = group, isSettingsDetailOpen = openDetailInSinglePane) }
     }
 
     fun closeThread() {
@@ -622,12 +618,12 @@ class NextAppHostViewModel internal constructor(
     fun pushUserProfile(uid: String, username: String, openThreadsTab: Boolean = false) {
         hasMutatedState = true
         val navId = nextUserProfileNavId++
-        _state.update { it.copy(detailDrilldownStack = it.detailDrilldownStack + DetailDrilldownEntry.UserProfile(uid, username, openThreadsTab, navId)) }
+        commitNavigationState { it.copy(detailDrilldownStack = it.detailDrilldownStack + DetailDrilldownEntry.UserProfile(uid, username, openThreadsTab, navId)) }
     }
 
     fun pushSmsConversation(args: SmsConversationArgs) {
         hasMutatedState = true
-        _state.update { it.copy(detailDrilldownStack = it.detailDrilldownStack + DetailDrilldownEntry.SmsConversation(args)) }
+        commitNavigationState { it.copy(detailDrilldownStack = it.detailDrilldownStack + DetailDrilldownEntry.SmsConversation(args)) }
     }
 
     fun popDetailDrilldown() {
@@ -639,7 +635,7 @@ class NextAppHostViewModel internal constructor(
 
     fun toggleFullScreenReading() {
         hasMutatedState = true
-        _state.update { cur ->
+        commitNavigationState { cur ->
             if (!cur.hasDetailContent) cur.copy(isFullScreenReading = false) else cur.copy(isFullScreenReading = !cur.isFullScreenReading)
         }
     }
@@ -647,34 +643,36 @@ class NextAppHostViewModel internal constructor(
     fun exitFullScreenReading() {
         if (!_state.value.isFullScreenReading) return
         hasMutatedState = true
-        _state.update { it.copy(isFullScreenReading = false) }
-    }
-
-    /** 签发一个搜索聚焦请求；请求号单调递增，快速连点两次也不会与已消费的号撞车。 */
-    private fun requestSearchFocus() {
-        _pendingSearchFocusRequest.value = ++searchFocusRequestSeq
-    }
-
-    /** 作废当前未消费的请求（不签发新请求）。 */
-    private fun settleSearchFocusRequest() {
-        val pending = _pendingSearchFocusRequest.value
-        if (pending == 0L) return
-        settledSearchFocusRequest = pending
-        _pendingSearchFocusRequest.value = 0L
-    }
-
-    /** 认领当前请求：只有仍待消费的请求号能认领成功，旧持有者不会清掉新请求。 */
-    fun consumeSearchFocusRequest(token: Long): Boolean {
-        if (token != _pendingSearchFocusRequest.value || token <= settledSearchFocusRequest) return false
-        settledSearchFocusRequest = token
-        _pendingSearchFocusRequest.value = 0L
-        return true
+        commitNavigationState { it.copy(isFullScreenReading = false) }
     }
 
     /** 搜索页是否真的在屏幕上：搜索目的地且没有帖子、短消息对话或资料下钻盖住它。 */
     private fun NextAppState.showsSearchPane(): Boolean =
         selectedDestination == ShellDestination.Search && selectedThread == null &&
             selectedSmsConversation == null && detailDrilldownStack.isEmpty()
+
+    /**
+     * 所有导航状态写入的唯一出口：写入后若搜索页已不在屏幕上（切目的地、开帖、会话、资料下钻），
+     * 同步作废尚未认领的聚焦请求，避免返回搜索页时补弹键盘；签发和作废因此不会被 StateFlow 合并错过。
+     */
+    private fun commitNavigationState(transform: (NextAppState) -> NextAppState): NextAppState {
+        val next = _state.updateAndGet(transform)
+        if (!next.showsSearchPane()) _pendingSearchFocusRequest.value = 0L
+        return next
+    }
+
+    /** 签发一个聚焦请求：搜索页此刻不在屏幕上就不签发（例如三栏中栏未显示）。 */
+    private fun requestSearchFocus() {
+        if (!_state.value.showsSearchPane()) return
+        _pendingSearchFocusRequest.value = ++searchFocusRequestSeq
+    }
+
+    /** 认领当前请求：只有最后一次签发、且仍待认领的号能认领成功，旧持有者不会清掉新请求。 */
+    fun consumeSearchFocusRequest(token: Long): Boolean {
+        if (token <= 0L || token != _pendingSearchFocusRequest.value) return false
+        _pendingSearchFocusRequest.value = 0L
+        return true
+    }
 
     /** 按 product-design.md §4.2 五级优先级处理返回事件；返回 `false` 表示应交还系统退出。 */
     fun handleBack(layoutMode: ShellPaneLayoutMode): Boolean {
@@ -688,12 +686,12 @@ class NextAppHostViewModel internal constructor(
 
     fun openLoginOverlay(mode: LoginOverlayMode = LoginOverlayMode.Login) {
         hasMutatedState = true
-        _state.update { it.copy(loginOverlayMode = mode) }
+        commitNavigationState { it.copy(loginOverlayMode = mode) }
     }
 
     fun dismissLoginOverlay() {
         hasMutatedState = true
-        _state.update { it.copy(loginOverlayMode = null) }
+        commitNavigationState { it.copy(loginOverlayMode = null) }
     }
 
     fun persistPaneSplit(isLandscape: Boolean, split: PaneSplit) {
@@ -720,7 +718,7 @@ class NextAppHostViewModel internal constructor(
     private fun updateReleasingStaleThreads(transform: (NextAppState) -> NextAppState) {
         lastForumReselectMs = null
         var staleTids: Set<String> = emptySet()
-        _state.update { cur ->
+        commitNavigationState { cur ->
             val next = transform(cur)
             staleTids = cur.activeThreadTids() - next.activeThreadTids()
             next

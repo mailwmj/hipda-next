@@ -460,7 +460,8 @@ fun HiAdaptiveShell(
                             scope = destinationScope,
                             destination = destination,
                             contentPadding = contentPadding,
-                            sidebarModalDrawerVisible = modalDrawerVisible || modalDragController.isMounted,
+                            // 与 :556 的实际挂载条件一致：布局不允许浮层时直接为 false，避免旧 controller.isMounted 残留
+                            sidebarModalDrawerVisible = canShowModalSidebar && (modalDrawerVisible || modalDragController.isMounted),
                             content = content,
                         )
                     }
