@@ -65,19 +65,6 @@ internal enum class SinglePaneBackPhase { Idle, Scrubbing, Cancelling, Committin
 @Immutable
 internal data class SinglePaneBackSnapshot(val anchorSlotKey: String, val companionSlotKey: String, val companionState: NextAppState, val layoutMode: ShellPaneLayoutMode)
 
-/**
- * U35（修改轮 B1）：`onComplete` 已经提交、但组合里的 `appState` 还没落位的一次单栏退场。
- * 由 [SinglePaneSlotTracker] 以普通字段保存：正常返回路径（同帧落位）不会因为读它而多一次重组。
- */
-@Immutable
-internal data class CommittedSinglePaneExit(
-    val exitingKey: String,
-    val landingKey: String,
-    val exitingState: NextAppState,
-    val landingState: NextAppState,
-    val layoutMode: ShellPaneLayoutMode,
-)
-
 internal class SinglePaneSlotTracker {
     var active = false; private set
     var layoutMode: ShellPaneLayoutMode? = null; private set
@@ -85,18 +72,11 @@ internal class SinglePaneSlotTracker {
     var depth = 0; private set
     var state: NextAppState? = null; private set
 
-    /** 已由 `onComplete` 提交、组合可能还没落位的退场；见 [CommittedSinglePaneExit]。 */
-    var committedExit: CommittedSinglePaneExit? = null; private set
-
     fun update(layoutMode: ShellPaneLayoutMode, slotKey: String, depth: Int, state: NextAppState) {
         this.active = true; this.layoutMode = layoutMode; this.slotKey = slotKey; this.depth = depth; this.state = state
     }
 
-    fun markCommittedExit(exit: CommittedSinglePaneExit) { committedExit = exit }
-
-    fun clearCommittedExit() { committedExit = null }
-
-    fun clear() { active = false; layoutMode = null; slotKey = ""; depth = 0; state = null; committedExit = null }
+    fun clear() { active = false; layoutMode = null; slotKey = ""; depth = 0; state = null }
 }
 
 /** 单栏微信式层级转场控制器（跟手、取消弹回、手势/非手势退场与进入二级页共用，遵守 `lesson.md` L45）。 */
@@ -106,8 +86,14 @@ internal class SinglePanePredictiveBackController(private val scope: CoroutineSc
     private var activeAnimJob: Job? = null
     private var animGeneration = 0
     private var pendingSwipeVelocity: Float? = null
+    private var pendingCommitVelocity: Float? = null
 
     var phase by mutableStateOf(SinglePaneBackPhase.Idle); private set
+    /**
+     * U35：松手已提交、等 `appState` 落位。相位与进度保持跟手值（画面就是松手那一刻），
+     * 但不再接受新的跟手进度，退场由落位帧的 `pendingTransition` 从该进度续接。
+     */
+    var commitPending = false; private set
     var progress by mutableFloatStateOf(0f); private set
     var snapshot by mutableStateOf<SinglePaneBackSnapshot?>(null); private set
 
@@ -127,22 +113,38 @@ internal class SinglePanePredictiveBackController(private val scope: CoroutineSc
     }
 
     fun onScrubStart(topKey: String, underlayKey: String, underlayState: NextAppState, layoutMode: ShellPaneLayoutMode, initialProgress: Float) {
-        stopAnimation()
+        stopAnimation(); commitPending = false; pendingCommitVelocity = null
         snapshot = SinglePaneBackSnapshot(topKey, underlayKey, underlayState, layoutMode)
         progress = initialProgress.coerceIn(0f, 1f); phase = SinglePaneBackPhase.Scrubbing
     }
 
-    fun onScrubProgress(newProgress: Float) { if (phase == SinglePaneBackPhase.Scrubbing) progress = newProgress.coerceIn(0f, 1f) }
+    fun onScrubProgress(newProgress: Float) {
+        if (phase == SinglePaneBackPhase.Scrubbing && !commitPending) progress = newProgress.coerceIn(0f, 1f)
+    }
+
+    /**
+     * 松手提交：冻住当前相位与进度（跟手画面/打断进入的画面就是松手那一刻），只留待落位的标记与松手速度，
+     * 退场由 `appState` 落位后的 `pendingTransition` 从该进度续接（`onComplete` 不再直接开退场动画）。
+     */
+    fun onCommitReleased(velocityProgressPerSec: Float) {
+        if (phase == SinglePaneBackPhase.Idle) return
+        stopAnimation()
+        commitPending = true
+        pendingCommitVelocity = velocityProgressPerSec
+    }
+
+    /** 落位帧取用松手速度（取用即清），交给 [commitExit] 续接退场。 */
+    fun consumeCommitVelocity(): Float = (pendingCommitVelocity ?: 0f).also { pendingCommitVelocity = null }
 
     fun cancelScrub(reducedMotion: Boolean, initialVelocity: Float) {
         if (phase != SinglePaneBackPhase.Scrubbing) return
-        val start = progress.coerceIn(0f, 1f); stopAnimation()
+        val start = progress.coerceIn(0f, 1f); stopAnimation(); commitPending = false; pendingCommitVelocity = null
         if (reducedMotion || !scope.isActive || start <= ANIM_VISIBILITY_THRESHOLD) { clearToIdle(); return }
         launchSettle(SinglePaneBackPhase.Cancelling, start, 0f, HiMotion.spatialSnap(visibilityThreshold = ANIM_VISIBILITY_THRESHOLD), initialVelocity.coerceAtMost(0f))
     }
 
     fun commitExit(exitingKey: String, exitingState: NextAppState, targetKey: String, layoutMode: ShellPaneLayoutMode, startProgress: Float, initialVelocity: Float) {
-        val start = startProgress.coerceIn(0f, 1f); stopAnimation()
+        val start = startProgress.coerceIn(0f, 1f); stopAnimation(); commitPending = false; pendingCommitVelocity = null
         if (!scope.isActive || 1f - start <= ANIM_VISIBILITY_THRESHOLD) { clearToIdle(); return }
         snapshot = SinglePaneBackSnapshot(targetKey, exitingKey, exitingState, layoutMode); progress = start
         launchSettle(SinglePaneBackPhase.Committing, start, 1f, HiMotion.exit(HiMotion.spatialDefault(visibilityThreshold = ANIM_VISIBILITY_THRESHOLD)), initialVelocity.coerceAtLeast(0f))
@@ -175,7 +177,10 @@ internal class SinglePanePredictiveBackController(private val scope: CoroutineSc
     // U35：结束帧不把 progress 归零。相位与 progress 是两个快照状态，动画在帧内先收敛到 1（或 0）再清相位；
     // 若同一帧把 progress 改回 0，而组合还停在过渡相位，这一帧会把整屏旧页画回起点（0.6.3「滑动返回闪一下」）。
     // 归零由下一次过渡的入口（onScrubStart / commitExit / startEnter）负责。
-    private fun clearToIdle() { phase = SinglePaneBackPhase.Idle; snapshot = null }
+    private fun clearToIdle() {
+        phase = SinglePaneBackPhase.Idle; snapshot = null
+        commitPending = false; pendingCommitVelocity = null
+    }
 }
 
 /** 同步预测性返回处理器：对齐 `BackHandler` 双调度器与 LIFO 顺序，避免 `PredictiveBackHandler` 异步通道在同批次连按返回时吞键（B3）。 */

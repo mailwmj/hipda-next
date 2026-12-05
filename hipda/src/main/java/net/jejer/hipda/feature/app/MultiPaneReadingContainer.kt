@@ -373,42 +373,24 @@ fun MultiPaneReadingContainer(
             enabled = isActiveDestination && backAction != MultiPaneBackAction.PassToSystem,
             onProgress = { p ->
                 if (reducedMotion) return@SinglePaneBackHandler
-                if (singlePaneBackController.phase == SinglePaneBackPhase.Scrubbing) singlePaneBackController.onScrubProgress(p)
-                else resolveBackTarget(hostViewModel.state.value)?.let { (topKey, underlayKey, underlayState) ->
-                    singlePaneBackController.onScrubStart(topKey, underlayKey, underlayState, paneLayout.layoutMode, p)
+                // U35：已松手待落位的跟手退场不再接受新的跟手进度，新手势重新起手（取实时状态建快照）
+                if (singlePaneBackController.phase == SinglePaneBackPhase.Scrubbing && !singlePaneBackController.commitPending) {
+                    singlePaneBackController.onScrubProgress(p)
+                } else {
+                    resolveBackTarget(hostViewModel.state.value)?.let { (topKey, underlayKey, underlayState) ->
+                        singlePaneBackController.onScrubStart(topKey, underlayKey, underlayState, paneLayout.layoutMode, p)
+                    }
                 }
             },
             onCancel = { singlePaneBackController.cancelScrub(reducedMotion, singlePaneBackController.consumeSwipeVelocity()) },
             onComplete = {
                 val releaseVelocity = singlePaneBackController.consumeSwipeVelocity()
-                val wasScrubbing = singlePaneBackController.phase == SinglePaneBackPhase.Scrubbing
-                val scrubSnap = singlePaneBackController.snapshot; val scrubStart = singlePaneBackController.progress
-                val liveState = hostViewModel.state.value
-                val target = if (!reducedMotion) resolveBackTarget(liveState) else null
-                val matchingScrub = wasScrubbing && target != null && scrubSnap != null &&
-                    scrubSnap.layoutMode == paneLayout.layoutMode && scrubSnap.anchorSlotKey == target.first && scrubSnap.companionSlotKey == target.second
-                val startProgress = when {
-                    matchingScrub -> scrubStart
-                    target != null -> singlePaneBackController.interruptibleProgressFor(
-                        target.first, target.second, paneLayout.layoutMode,
-                        setOf(SinglePaneBackPhase.Entering, SinglePaneBackPhase.Scrubbing, SinglePaneBackPhase.Cancelling), 0f,
-                    )
-                    else -> 0f
-                }
+                val target = if (!reducedMotion) resolveBackTarget(hostViewModel.state.value) else null
                 val handled = hostViewModel.handleBack(paneLayout.layoutMode)
                 if (handled && target != null) {
-                    // U35（B1）：把已提交的退场目标记在非快照状态的槽位跟踪器里，供 appState 晚一帧落位时续画，
-                    // 也让「滑满 1.0 / 快甩先收敛」的提交不会被 pendingTransition 当成新的编程式出栈从 0 重播。
-                    singlePaneSlotTracker.markCommittedExit(
-                        CommittedSinglePaneExit(
-                            exitingKey = target.first,
-                            landingKey = target.second,
-                            exitingState = liveState,
-                            landingState = target.third,
-                            layoutMode = paneLayout.layoutMode,
-                        ),
-                    )
-                    singlePaneBackController.commitExit(target.first, liveState, target.second, paneLayout.layoutMode, startProgress, if (matchingScrub) releaseVelocity else 0f)
+                    // U35：提交只出栈。控制器停在跟手进度（画面就是松手那一刻），落位帧由 pendingTransition 从该进度续接退场，
+                    // 因此提交帧不再需要「先开 Committing、等 appState 追上」的窗口。非手势返回此处相位是 Idle，落位后从 0 起。
+                    singlePaneBackController.onCommitReleased(releaseVelocity)
                 } else if (handled) {
                     singlePaneBackController.resetImmediate()
                 }
@@ -698,18 +680,10 @@ fun MultiPaneReadingContainer(
     val controllerHasValidSnap = backPhase != SinglePaneBackPhase.Idle &&
         backSnap != null && backSnap.layoutMode == paneLayout.layoutMode &&
         backSnap.anchorSlotKey == currentSlotKey && backSnap.companionSlotKey != currentSlotKey
-    // U35（B1/B2）：`onComplete` 已提交、组合可能还停在退场页的那次退场（含拖满 1.0 与快甩先收敛）。
-    // awaitingLanding：组合仍在退场页，本帧要照常画出退场页+落地页；committedPop：本次深度下降已由它负责，不得重播。
-    val committedExit = singlePaneSlotTracker.committedExit
-        ?.takeIf { it.layoutMode == paneLayout.layoutMode }
-    val awaitingLanding = committedExit != null &&
-        committedExit.exitingKey == currentSlotKey && committedExit.landingKey != currentSlotKey
-    val committedPop = committedExit != null &&
-        committedExit.exitingKey == singlePaneSlotTracker.slotKey && committedExit.landingKey == currentSlotKey
     val prevTrackedState = singlePaneSlotTracker.state
     val pendingTransition = if (isActiveDestination && !reducedMotion && singlePaneSlotTracker.active &&
         singlePaneSlotTracker.layoutMode == paneLayout.layoutMode &&
-        singlePaneSlotTracker.slotKey != currentSlotKey && prevTrackedState != null && !committedPop &&
+        singlePaneSlotTracker.slotKey != currentSlotKey && prevTrackedState != null &&
         !(backPhase == SinglePaneBackPhase.Committing && controllerHasValidSnap)
     ) {
         val prevKey = singlePaneSlotTracker.slotKey; val prevDepth = singlePaneSlotTracker.depth
@@ -720,7 +694,8 @@ fun MultiPaneReadingContainer(
                 SinglePaneBackPhase.Entering, SinglePaneBackSnapshot(currentSlotKey, prevKey, prevTrackedState, paneLayout.layoutMode),
                 singlePaneBackController.interruptibleProgressFor(prevKey, currentSlotKey, paneLayout.layoutMode, setOf(SinglePaneBackPhase.Committing), 1f),
             )
-            currentSlotDepth < prevDepth -> PendingSinglePaneTransition(
+            // 连按时深度可能一次跨两级：中间页的状态组合从没拿到过，画它只会把更早的页面拉回屏内，直接硬落位
+            currentSlotDepth == prevDepth - 1 -> PendingSinglePaneTransition(
                 SinglePaneBackPhase.Committing, SinglePaneBackSnapshot(currentSlotKey, prevKey, prevTrackedState, paneLayout.layoutMode),
                 singlePaneBackController.interruptibleProgressFor(prevKey, currentSlotKey, paneLayout.layoutMode, setOf(SinglePaneBackPhase.Entering, SinglePaneBackPhase.Scrubbing, SinglePaneBackPhase.Cancelling), 0f),
             )
@@ -728,25 +703,25 @@ fun MultiPaneReadingContainer(
         }
     } else null
 
-    val awaitingCommitSnapshot = committedExit?.takeIf { awaitingLanding }?.let {
-        SinglePaneBackSnapshot(it.landingKey, it.exitingKey, it.exitingState, it.layoutMode)
-    }
-    val effectivePhase = pendingTransition?.phase ?: when {
-        controllerHasValidSnap -> backPhase
-        awaitingCommitSnapshot != null -> SinglePaneBackPhase.Committing
-        else -> SinglePaneBackPhase.Idle
-    }
-    val effectiveSnap = pendingTransition?.snapshot ?: if (controllerHasValidSnap) backSnap else awaitingCommitSnapshot
+    val effectivePhase = pendingTransition?.phase ?: if (controllerHasValidSnap) backPhase else SinglePaneBackPhase.Idle
+    val effectiveSnap = pendingTransition?.snapshot ?: if (controllerHasValidSnap) backSnap else null
     val isTransitioning = effectiveSnap != null
     SideEffect {
         when (pendingTransition?.phase) {
             SinglePaneBackPhase.Entering -> singlePaneBackController.startEnter(pendingTransition.snapshot.anchorSlotKey, pendingTransition.snapshot.companionSlotKey, pendingTransition.snapshot.companionState, paneLayout.layoutMode, pendingTransition.startProgress)
-            SinglePaneBackPhase.Committing -> singlePaneBackController.commitExit(pendingTransition.snapshot.companionSlotKey, pendingTransition.snapshot.companionState, pendingTransition.snapshot.anchorSlotKey, paneLayout.layoutMode, pendingTransition.startProgress, 0f)
-            else -> if (backPhase != SinglePaneBackPhase.Idle && !controllerHasValidSnap && !awaitingLanding) singlePaneBackController.resetImmediate()
+            // U35：退场从跟手进度续接，并取用控制器里保存的松手速度（取用即清）
+            SinglePaneBackPhase.Committing -> singlePaneBackController.commitExit(
+                pendingTransition.snapshot.companionSlotKey, pendingTransition.snapshot.companionState,
+                pendingTransition.snapshot.anchorSlotKey, paneLayout.layoutMode, pendingTransition.startProgress,
+                singlePaneBackController.consumeCommitVelocity(),
+            )
+            else -> if (backPhase != SinglePaneBackPhase.Idle && !controllerHasValidSnap) singlePaneBackController.resetImmediate()
         }
         if (isActiveDestination) singlePaneSlotTracker.update(paneLayout.layoutMode, currentSlotKey, currentSlotDepth, branchAppState) else singlePaneSlotTracker.clear()
-        // 组合离开退场页（落到落地页或跳去别的页）后这次提交不再需要
-        if (!awaitingLanding) singlePaneSlotTracker.clearCommittedExit()
+        // U35：提交后组合原地不动、实时状态又回到这一页（如提交间隙重开同帖）时，这次提交已无退场可续接，立即收掉
+        if (singlePaneBackController.commitPending &&
+            singlePaneSlotKey(hostViewModel.state.value, destination, branchSidebarEntry, paneLayout.isSidebar) == currentSlotKey
+        ) singlePaneBackController.resetImmediate()
     }
 
     var singlePaneRootLeftPx by remember { mutableFloatStateOf(0f) }
@@ -798,8 +773,7 @@ fun MultiPaneReadingContainer(
 
     val activeLayers = when {
         effectiveSnap != null && effectivePhase == SinglePaneBackPhase.Committing -> listOf(
-            // 等待帧用已提交的落地页状态，appState 落位后同一个 key 无缝接上；正常提交直接用当前分支状态。
-            SinglePaneLayer(effectiveSnap.anchorSlotKey, if (awaitingLanding) committedExit.landingState else branchAppState, isInteractive = true, isTopCard = false),
+            SinglePaneLayer(effectiveSnap.anchorSlotKey, branchAppState, isInteractive = true, isTopCard = false),
             SinglePaneLayer(effectiveSnap.companionSlotKey, effectiveSnap.companionState, isInteractive = false, isTopCard = true),
         )
         effectiveSnap != null -> listOf(
