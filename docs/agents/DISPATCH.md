@@ -25,6 +25,7 @@
 | 工作类型 | 首选 | 备选 | 思考级别 |
 |---|---|---|---|
 | 开发（全部实现卡） | antigravity `gemini-4-neon` | codex `gpt-6.2-sol` | xhigh（备选 high） |
+| 调研与实现（用户指定时） | pi `tb-ds/deepseek-flash` | — | high |
 | 编译与跑测（验证、跑测试） | antigravity `gemini-4-hydrogen`，每张卡开新会话 | antigravity `gemini-4-neon` | xhigh |
 | 调研 | antigravity `gemini-4-neon` | antigravity `gemini-4-hydrogen` | xhigh |
 | 方案与代码独立审查 | antigravity `gemini-4-carbon` | antigravity `gemini-4-neon`（新会话） | high（Neon 用 xhigh） |
