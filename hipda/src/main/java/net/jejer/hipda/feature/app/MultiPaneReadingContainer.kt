@@ -373,10 +373,8 @@ fun MultiPaneReadingContainer(
             enabled = isActiveDestination && backAction != MultiPaneBackAction.PassToSystem,
             onProgress = { p ->
                 if (reducedMotion) return@SinglePaneBackHandler
-                // U35：已松手待落位的跟手退场不再接受新的跟手进度，新手势重新起手（取实时状态建快照）
-                if (singlePaneBackController.phase == SinglePaneBackPhase.Scrubbing && !singlePaneBackController.commitPending) {
-                    singlePaneBackController.onScrubProgress(p)
-                } else {
+                // U35：进度是否继续当前跟手由控制器判定（待落位提交期间返回 false），否则重新起手建快照
+                if (!singlePaneBackController.onScrubProgress(p)) {
                     resolveBackTarget(hostViewModel.state.value)?.let { (topKey, underlayKey, underlayState) ->
                         singlePaneBackController.onScrubStart(topKey, underlayKey, underlayState, paneLayout.layoutMode, p)
                     }
@@ -694,8 +692,10 @@ fun MultiPaneReadingContainer(
                 SinglePaneBackPhase.Entering, SinglePaneBackSnapshot(currentSlotKey, prevKey, prevTrackedState, paneLayout.layoutMode),
                 singlePaneBackController.interruptibleProgressFor(prevKey, currentSlotKey, paneLayout.layoutMode, setOf(SinglePaneBackPhase.Committing), 1f),
             )
-            // 连按时深度可能一次跨两级：中间页的状态组合从没拿到过，画它只会把更早的页面拉回屏内，直接硬落位
-            currentSlotDepth == prevDepth - 1 -> PendingSinglePaneTransition(
+            // 单次多级返回（图标轨单栏点当前版块 2→0）仍要退场动画；只有「跟手已松手待落位、深度还一次跨多级」
+            // （落位前连按）才硬落位：中间页的状态组合从没拿到过，画它只会把更早的页面拉回屏内
+            currentSlotDepth < prevDepth &&
+                !(singlePaneBackController.pendingCommitVelocity != null && prevDepth - currentSlotDepth > 1) -> PendingSinglePaneTransition(
                 SinglePaneBackPhase.Committing, SinglePaneBackSnapshot(currentSlotKey, prevKey, prevTrackedState, paneLayout.layoutMode),
                 singlePaneBackController.interruptibleProgressFor(prevKey, currentSlotKey, paneLayout.layoutMode, setOf(SinglePaneBackPhase.Entering, SinglePaneBackPhase.Scrubbing, SinglePaneBackPhase.Cancelling), 0f),
             )
@@ -719,7 +719,7 @@ fun MultiPaneReadingContainer(
         }
         if (isActiveDestination) singlePaneSlotTracker.update(paneLayout.layoutMode, currentSlotKey, currentSlotDepth, branchAppState) else singlePaneSlotTracker.clear()
         // U35：提交后组合原地不动、实时状态又回到这一页（如提交间隙重开同帖）时，这次提交已无退场可续接，立即收掉
-        if (singlePaneBackController.commitPending &&
+        if (singlePaneBackController.pendingCommitVelocity != null &&
             singlePaneSlotKey(hostViewModel.state.value, destination, branchSidebarEntry, paneLayout.isSidebar) == currentSlotKey
         ) singlePaneBackController.resetImmediate()
     }

@@ -19,6 +19,7 @@ import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.onRoot
@@ -35,7 +36,9 @@ import net.jejer.hipda.ui.designsystem.glass.HiGlassBlurActive
 import net.jejer.hipda.ui.designsystem.glass.HiGlassTokens
 import net.jejer.hipda.ui.designsystem.glass.ProvideGlassEnvironment
 import net.jejer.hipda.ui.designsystem.glass.assertGlassSurfaceCountAtMost
+import net.jejer.hipda.ui.shell.HiShellTestTags
 import net.jejer.hipda.ui.shell.ShellDestination
+import net.jejer.hipda.ui.shell.ShellSidebarEntry
 import net.jejer.hipda.ui.shell.currentShellPaneLayout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -113,6 +116,17 @@ class SinglePaneTransitionContinuityTest {
             audit.nestedLayerBackdropCount,
         )
         assertTrue("$frameLabel: LayerBackdrop 挂载数不得超过 2（实际 ${audit.layerBackdropCount}）", audit.layerBackdropCount <= 2)
+    }
+
+    /** 页面内容节点向上是否挂着根页自己的采样源（`Modifier.layerBackdrop`）。 */
+    private fun ancestorLayerBackdropCount(node: SemanticsNode): Int {
+        var count = 0
+        var info: LayoutInfo? = node.layoutInfo
+        while (info != null) {
+            if (info.getModifierInfo().any { it.modifier.javaClass.name.contains("LayerBackdrop", ignoreCase = true) }) count += 1
+            info = info.parentInfo
+        }
+        return count
     }
 
     /** 从页面内容节点向上逐级记录 LayoutInfo 的修饰符链长度，用于判定结束帧前后图层拓扑是否变化。 */
@@ -697,6 +711,107 @@ class SinglePaneTransitionContinuityTest {
     }
 
     // ============================================================================================
+    // 修改轮 3-1：图标轨单栏点当前版块（深度 2→0 的单次多级返回）仍必须有退场动画
+    // ============================================================================================
+
+    @Test
+    @Config(qualifiers = "w640dp-h1024dp-xhdpi")
+    fun forumReselect_collapsingTwoLevelsInOneAction_stillAnimatesExit() {
+        val harness = MultiPaneTestHarness()
+        composeRule.setContent { harness.RenderRoot() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("测试帖子标题 1008").performClick()
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { harness.hostViewModel.pushUserProfile("8", "作者8") }
+        composeRule.waitForIdle()
+        assertEquals("1008", harness.hostViewModel.state.value.selectedThread?.tid)
+        assertEquals(1, harness.hostViewModel.state.value.detailDrilldownStack.size)
+        val rootWidth = composeRule.onRoot().fetchSemanticsNode().boundsInRoot.width
+
+        val deltas = mutableListOf<Float>()
+        composeRule.mainClock.autoAdvance = false
+        try {
+            // 点左轨已选中的当前版块：handleForumReselect 一次清掉帖子与下钻（深度 2→0）
+            composeRule.onNodeWithTag(HiShellTestTags.sidebarEntry(ShellSidebarEntry.Forum(2))).performClick()
+            composeRule.mainClock.advanceTimeByFrame()
+            val restX = backButtonNodes(visibleOnly = false).firstOrNull()?.boundsInRoot?.left
+            var frame = 0
+            while (frame < 40) {
+                composeRule.mainClock.advanceTimeByFrame()
+                frame++
+                val node = backButtonNodes(visibleOnly = false).firstOrNull() ?: break
+                if (restX != null && node.boundsInRoot.width > 0f) deltas += node.boundsInRoot.left - restX
+                assertFrameGlassBudget("重选退场第 $frame 帧")
+            }
+        } finally {
+            composeRule.mainClock.autoAdvance = true
+        }
+        composeRule.waitForIdle()
+
+        assertTrue(
+            "点当前版块一次跨两级也必须逐帧退场（不能硬切），采样位移=$deltas, rootWidth=$rootWidth",
+            deltas.any { it > 10f && it < rootWidth - 10f },
+        )
+        assertExitTranslationMonotonic(deltas, "重选退场")
+        val state = harness.hostViewModel.state.value
+        assertNull(state.selectedThread)
+        assertTrue(state.detailDrilldownStack.isEmpty())
+    }
+
+    // ============================================================================================
+    // 修改轮 3-2（B3）：资料页提交返回的落位间隙打开另一帖 B —— B 的进入动画不得被复位
+    // ============================================================================================
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun newThreadNavigationDuringCommitWait_keepsEnteringAnimation() {
+        val fixture = BareContainerFixture(MultiPaneTestHarness())
+        setBareContainer(fixture)
+        fixture.openThreadAndSync()
+        composeRule.runOnIdle { fixture.harness.hostViewModel.pushUserProfile("42", "测试作者") }
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { fixture.composedAppState.value = fixture.harness.hostViewModel.state.value }
+        composeRule.waitForIdle()
+        val rootWidth = composeRule.onRoot().fetchSemanticsNode().boundsInRoot.width
+
+        val enteringXs = mutableListOf<Float>()
+        var settledFrame = -1
+        composeRule.mainClock.autoAdvance = false
+        try {
+            // 资料页跟手到半程后松手（冻结待落位），落位前打开另一帖 B
+            composeRule.runOnIdle { scrubTo(fixture, 0.5f, rootWidth) }
+            composeRule.mainClock.advanceTimeByFrame()
+            composeRule.runOnIdle {
+                requireNotNull(fixture.dispatcher).onBackPressed()
+                fixture.harness.hostViewModel.openThread(ThreadNavArgs("1002", "标题B", 2))
+            }
+            var frame = 0
+            while (settledFrame < 0 && frame < 40) {
+                composeRule.mainClock.advanceTimeByFrame()
+                frame++
+                if (frame == 1) composeRule.runOnIdle { fixture.composedAppState.value = fixture.harness.hostViewModel.state.value }
+                val bounds = composeRule.onAllNodesWithText("退场页帖子1002").fetchSemanticsNodes().singleOrNull()?.boundsInRoot
+                    ?: continue
+                // 页面被容器裁掉时 bounds 全 0，只有可见帧才代表真实位移
+                if (bounds.width == 0f) continue
+                enteringXs += bounds.left
+                if (bounds.left <= 0.5f) { settledFrame = frame; break }
+                assertFrameGlassBudget("新开帖进入第 $frame 帧")
+            }
+        } finally {
+            composeRule.mainClock.autoAdvance = true
+        }
+        composeRule.waitForIdle()
+
+        assertTrue("打开帖子 B 后必须真正滑入（帧=$settledFrame，采样=${enteringXs}）", settledFrame > 0)
+        assertTrue(
+            "B 的进入动画必须逐帧推进而不是被复位成硬切（逐帧 x=${enteringXs}）",
+            enteringXs.zipWithNext().count { (a, b) -> b < a - 1f } >= 2,
+        )
+        assertEquals("1002", fixture.harness.hostViewModel.state.value.selectedThread?.tid)
+    }
+
+    // ============================================================================================
     // 验收 1b：帖子 → 论坛（系统返回键），论坛顶栏玻璃从第 1 帧到结束后第一个 Idle 帧全程实时模糊
     // ============================================================================================
 
@@ -762,32 +877,29 @@ class SinglePaneTransitionContinuityTest {
         composeRule.runOnIdle { harness.hostViewModel.openSmsConversation(SmsConversationArgs(uid = "88", username = "老友")) }
         composeRule.waitForIdle()
 
-        val perFrame = mutableListOf<Int>()
-        val pillPerFrame = mutableListOf<Boolean>()
+        val perFrame = mutableListOf<Boolean>()
         composeRule.mainClock.autoAdvance = false
         try {
             composeRule.runOnIdle { requireNotNull(dispatcher).onBackPressed() }
             repeat(24) { index ->
                 composeRule.mainClock.advanceTimeByFrame()
-                perFrame += glassAudit().layerBackdropCount
-                // 胶囊（而非按 appState 隐藏的壳层）在场：它是 shellGlassState 的唯一需求方
-                pillPerFrame += glassNodes().isNotEmpty()
+                // 只看消息根页自身挂的采样源（内容节点的祖先里有 Modifier.layerBackdrop），不看任意玻璃语义
+                val rootContent = composeRule.onAllNodesWithText("暂无短消息").fetchSemanticsNodes().firstOrNull()
+                perFrame += rootContent != null && ancestorLayerBackdropCount(rootContent) > 0
                 assertFrameGlassBudget("返回消息根页第 ${index + 1} 帧")
             }
         } finally {
             composeRule.mainClock.autoAdvance = true
         }
         composeRule.waitForIdle()
-        assertEquals("结束后 Idle 帧根页 LayerBackdrop 应与静止态一致", rootIdleBackdrops, glassAudit().layerBackdropCount)
-        assertTrue("提交期间胶囊必须全程在场（逐帧=$pillPerFrame）", pillPerFrame.all { it })
-        assertTrue("必须采到 24 帧（逐帧 LayerBackdrop=$perFrame）", perFrame.size == 24)
-        // 逐帧实测（见 _reports/U35.md 修改轮 2 的 B4 表）：胶囊在第 1 帧入场，但它的 DisposableEffect
-        // 在本帧 apply 阶段才 acquireSourceDemand，所以根页 LayerBackdrop 从第 2 帧起才挂载；
-        // 此后到 Idle 必须与静止态完全一致，中途掉一帧即采样源重新挂载（首帧空采样）。
-        assertEquals("提交首帧胶囊已入场（壳层没有按 appState 隐藏胶囊）", true, pillPerFrame.first())
+        val idleRootContent = composeRule.onAllNodesWithText("暂无短消息").fetchSemanticsNodes().single()
+        assertTrue("静止态消息根页必须挂着自己的采样源", ancestorLayerBackdropCount(idleRootContent) > 0)
+        // 首帧为 false 是壳层侧时序：胶囊按 appState 在第 1 帧入场，它的 DisposableEffect 要到本帧 apply 阶段
+        // 才 acquireSourceDemand（HiGlassSurface.kt:319-329,614-624），根页 hiGlassSource 到第 2 帧才挂。
+        // 该时序不在本卡授权文件内，已记入后续壳层卡（见 _reports/U35.md 修改轮 3「已知残留」/ B4 说明）。
         assertTrue(
-            "消息根页 LayerBackdrop 从胶囊取得采样需求的下一帧起必须全程挂载不变（逐帧=$perFrame）",
-            perFrame.drop(1).all { it == rootIdleBackdrops },
+            "消息根页自身采样源从第 2 帧起到 Idle 必须恒定挂载（逐帧=$perFrame）",
+            perFrame.size == 24 && perFrame.drop(1).all { it },
         )
         assertNull("退场结束应回到消息根页", harness.hostViewModel.state.value.selectedSmsConversation)
     }

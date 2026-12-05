@@ -86,14 +86,13 @@ internal class SinglePanePredictiveBackController(private val scope: CoroutineSc
     private var activeAnimJob: Job? = null
     private var animGeneration = 0
     private var pendingSwipeVelocity: Float? = null
-    private var pendingCommitVelocity: Float? = null
+    /**
+     * U35：松手已提交、等 `appState` 落位的退场。非空即待提交，值就是松手速度（progress/秒）；
+     * 相位与进度保持跟手值（画面就是松手那一刻），退场由落位帧的 `pendingTransition` 从该进度续接。
+     */
+    var pendingCommitVelocity: Float? = null; private set
 
     var phase by mutableStateOf(SinglePaneBackPhase.Idle); private set
-    /**
-     * U35：松手已提交、等 `appState` 落位。相位与进度保持跟手值（画面就是松手那一刻），
-     * 但不再接受新的跟手进度，退场由落位帧的 `pendingTransition` 从该进度续接。
-     */
-    var commitPending = false; private set
     var progress by mutableFloatStateOf(0f); private set
     var snapshot by mutableStateOf<SinglePaneBackSnapshot?>(null); private set
 
@@ -113,14 +112,20 @@ internal class SinglePanePredictiveBackController(private val scope: CoroutineSc
     }
 
     fun onScrubStart(topKey: String, underlayKey: String, underlayState: NextAppState, layoutMode: ShellPaneLayoutMode, initialProgress: Float) {
-        stopAnimation(); commitPending = false; pendingCommitVelocity = null
+        stopAnimation(); clearPendingCommit()
         snapshot = SinglePaneBackSnapshot(topKey, underlayKey, underlayState, layoutMode)
         progress = initialProgress.coerceIn(0f, 1f); phase = SinglePaneBackPhase.Scrubbing
     }
 
-    fun onScrubProgress(newProgress: Float) {
-        if (phase == SinglePaneBackPhase.Scrubbing && !commitPending) progress = newProgress.coerceIn(0f, 1f)
+    /** 跟手进度只在「正在跟手且没有待落位的提交」时生效；返回 false 表示调用方要重新起手建快照。 */
+    fun onScrubProgress(newProgress: Float): Boolean {
+        if (phase != SinglePaneBackPhase.Scrubbing || pendingCommitVelocity != null) return false
+        progress = newProgress.coerceIn(0f, 1f)
+        return true
     }
+
+    /** 待落位提交的唯一清理点。 */
+    private fun clearPendingCommit() { pendingCommitVelocity = null }
 
     /**
      * 松手提交：冻住当前相位与进度（跟手画面/打断进入的画面就是松手那一刻），只留待落位的标记与松手速度，
@@ -129,29 +134,28 @@ internal class SinglePanePredictiveBackController(private val scope: CoroutineSc
     fun onCommitReleased(velocityProgressPerSec: Float) {
         if (phase == SinglePaneBackPhase.Idle) return
         stopAnimation()
-        commitPending = true
         pendingCommitVelocity = velocityProgressPerSec
     }
 
     /** 落位帧取用松手速度（取用即清），交给 [commitExit] 续接退场。 */
-    fun consumeCommitVelocity(): Float = (pendingCommitVelocity ?: 0f).also { pendingCommitVelocity = null }
+    fun consumeCommitVelocity(): Float = (pendingCommitVelocity ?: 0f).also { clearPendingCommit() }
 
     fun cancelScrub(reducedMotion: Boolean, initialVelocity: Float) {
         if (phase != SinglePaneBackPhase.Scrubbing) return
-        val start = progress.coerceIn(0f, 1f); stopAnimation(); commitPending = false; pendingCommitVelocity = null
+        val start = progress.coerceIn(0f, 1f); stopAnimation()
         if (reducedMotion || !scope.isActive || start <= ANIM_VISIBILITY_THRESHOLD) { clearToIdle(); return }
         launchSettle(SinglePaneBackPhase.Cancelling, start, 0f, HiMotion.spatialSnap(visibilityThreshold = ANIM_VISIBILITY_THRESHOLD), initialVelocity.coerceAtMost(0f))
     }
 
     fun commitExit(exitingKey: String, exitingState: NextAppState, targetKey: String, layoutMode: ShellPaneLayoutMode, startProgress: Float, initialVelocity: Float) {
-        val start = startProgress.coerceIn(0f, 1f); stopAnimation(); commitPending = false; pendingCommitVelocity = null
+        val start = startProgress.coerceIn(0f, 1f); stopAnimation(); clearPendingCommit()
         if (!scope.isActive || 1f - start <= ANIM_VISIBILITY_THRESHOLD) { clearToIdle(); return }
         snapshot = SinglePaneBackSnapshot(targetKey, exitingKey, exitingState, layoutMode); progress = start
         launchSettle(SinglePaneBackPhase.Committing, start, 1f, HiMotion.exit(HiMotion.spatialDefault(visibilityThreshold = ANIM_VISIBILITY_THRESHOLD)), initialVelocity.coerceAtLeast(0f))
     }
 
     fun startEnter(enteringKey: String, underlayKey: String, underlayState: NextAppState, layoutMode: ShellPaneLayoutMode, startProgress: Float) {
-        val start = startProgress.coerceIn(0f, 1f); stopAnimation()
+        val start = startProgress.coerceIn(0f, 1f); stopAnimation(); clearPendingCommit()
         if (!scope.isActive || start <= ANIM_VISIBILITY_THRESHOLD) { clearToIdle(); return }
         snapshot = SinglePaneBackSnapshot(enteringKey, underlayKey, underlayState, layoutMode); progress = start
         launchSettle(SinglePaneBackPhase.Entering, start, 0f, HiMotion.spatialDefault(visibilityThreshold = ANIM_VISIBILITY_THRESHOLD), 0f)
@@ -179,7 +183,7 @@ internal class SinglePanePredictiveBackController(private val scope: CoroutineSc
     // 归零由下一次过渡的入口（onScrubStart / commitExit / startEnter）负责。
     private fun clearToIdle() {
         phase = SinglePaneBackPhase.Idle; snapshot = null
-        commitPending = false; pendingCommitVelocity = null
+        clearPendingCommit()
     }
 }
 
