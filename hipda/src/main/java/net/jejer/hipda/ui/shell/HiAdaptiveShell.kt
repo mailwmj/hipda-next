@@ -21,11 +21,13 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -458,6 +460,8 @@ fun HiAdaptiveShell(
                             scope = destinationScope,
                             destination = destination,
                             contentPadding = contentPadding,
+                            // 与 :556 的实际挂载条件一致：布局不允许浮层时直接为 false，避免旧 controller.isMounted 残留
+                            sidebarModalDrawerVisible = canShowModalSidebar && (modalDrawerVisible || modalDragController.isMounted),
                             content = content,
                         )
                     }
@@ -578,14 +582,23 @@ private fun ShellDestinationHost(
     }
 }
 
+/**
+ * 窄屏模态侧栏浮层当前是否仍挂在屏幕上（含退场动画）：页面在抢焦点前要先等它卸载，
+ * 否则浮层的焦点陷阱会吞掉请求，或者在浮层退场、用户已切页时反过来被抢焦点打断。
+ */
+val LocalSidebarModalDrawerVisible = compositionLocalOf { false }
+
 @Composable
 private fun ShellDestinationContent(
     scope: ShellContentScope,
     destination: ShellDestination,
     contentPadding: PaddingValues,
+    sidebarModalDrawerVisible: Boolean,
     content: @Composable ShellContentScope.(ShellDestination, PaddingValues) -> Unit,
 ) {
-    scope.content(destination, contentPadding)
+    CompositionLocalProvider(LocalSidebarModalDrawerVisible provides sidebarModalDrawerVisible) {
+        scope.content(destination, contentPadding)
+    }
 }
 
 private fun gatedNestedScrollConnection(

@@ -79,9 +79,9 @@ class NotificationPermissionMatrixTest {
                         onOpenSystemNotificationSettings = { true },
                         showBack = false,
                         onBack = null,
-                        onOpenThread = {},
                         blacklistContent = { _, _ -> },
                         contentPadding = PaddingValues(0.dp),
+                        externalLinkOpener = { false },
                     )
                 }
             }
@@ -133,9 +133,9 @@ class NotificationPermissionMatrixTest {
                         onOpenSystemNotificationSettings = { true },
                         showBack = false,
                         onBack = null,
-                        onOpenThread = {},
                         blacklistContent = { _, _ -> },
                         contentPadding = PaddingValues(0.dp),
+                        externalLinkOpener = { false },
                     )
                 }
             }
@@ -189,9 +189,9 @@ class NotificationPermissionMatrixTest {
                         onOpenSystemNotificationSettings = { settingsOpenCount++; true },
                         showBack = false,
                         onBack = null,
-                        onOpenThread = {},
                         blacklistContent = { _, _ -> },
                         contentPadding = PaddingValues(0.dp),
+                        externalLinkOpener = { false },
                     )
                 }
             }
@@ -271,9 +271,9 @@ class NotificationPermissionMatrixTest {
                         },
                         showBack = false,
                         onBack = null,
-                        onOpenThread = {},
                         blacklistContent = { _, _ -> },
                         contentPadding = PaddingValues(0.dp),
+                        externalLinkOpener = { false },
                     )
                 }
             }

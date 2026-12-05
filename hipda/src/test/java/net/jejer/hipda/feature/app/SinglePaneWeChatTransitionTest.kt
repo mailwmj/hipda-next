@@ -42,6 +42,7 @@ import net.jejer.hipda.feature.common.SettingsGroup
 import net.jejer.hipda.feature.common.SettingsProfilePaneRenderer
 import net.jejer.hipda.feature.common.SmsConversationArgs
 import net.jejer.hipda.feature.common.ThreadNavArgs
+import net.jejer.hipda.feature.routing.ExternalLinkOpener
 import net.jejer.hipda.feature.settings.SettingsCacheManager
 import net.jejer.hipda.feature.settings.SettingsDetailPane
 import net.jejer.hipda.feature.settings.SettingsErrorLogStore
@@ -470,11 +471,13 @@ class SinglePaneWeChatTransitionTest {
             @Composable
             override fun SettingsDetailContent(
                 group: SettingsGroup, showBack: Boolean, onBack: (() -> Unit)?,
-                onOpenThread: (ThreadNavArgs) -> Unit, onOpenLogin: () -> Unit, contentPadding: PaddingValues,
+                externalLinkOpener: ExternalLinkOpener,
+                onOpenLogin: () -> Unit, contentPadding: PaddingValues,
             ) = SettingsDetailPane(
                 group = group, viewModel = settingsVm, onOpenSystemNotificationSettings = { false },
-                showBack = showBack, onBack = onBack, onOpenThread = onOpenThread,
+                showBack = showBack, onBack = onBack,
                 blacklistContent = { _, _ -> }, contentPadding = contentPadding,
+                externalLinkOpener = externalLinkOpener,
             )
 
             @Composable
@@ -760,6 +763,8 @@ class SinglePaneWeChatTransitionTest {
                 showBack: Boolean, onBack: (() -> Unit)?, onOpenThread: (ThreadNavArgs) -> Unit,
                 onOpenForum: (Int) -> Unit, onOpenUserProfile: (String, String) -> Unit,
                 onOpenLogin: () -> Unit, contentPadding: PaddingValues, listState: LazyListState,
+                searchFocusRequestToken: Long,
+                onConsumeSearchFocusRequest: (Long) -> Boolean,
             ) = Box(Modifier.fillMaxSize())
 
             @Composable

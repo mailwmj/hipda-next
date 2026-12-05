@@ -312,9 +312,9 @@ class UpdateUiBehaviorTest {
                     group = SettingsGroup.About,
                     showBack = true,
                     onBack = {},
-                    onOpenThread = {},
                     onOpenLogin = {},
                     contentPadding = PaddingValues(0.dp),
+                    externalLinkOpener = { false },
                 )
             }
         }

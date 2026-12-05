@@ -39,6 +39,8 @@ import kotlinx.coroutines.CompletableDeferred
 import net.jejer.hipda.data.settings.*
 import net.jejer.hipda.di.SettingsProfileUiModule
 import net.jejer.hipda.feature.common.*
+import net.jejer.hipda.feature.routing.ExternalLinkOpener
+import net.jejer.hipda.feature.update.GITHUB_RELEASES_LATEST_URL
 import net.jejer.hipda.service.NotificationScheduler
 import net.jejer.hipda.testing.withAnimatorDurationScale
 import net.jejer.hipda.ui.designsystem.HiColorPresets
@@ -96,10 +98,10 @@ class SettingsViewModelAndScreenTest {
                     onOpenSystemNotificationSettings = { true },
                     showBack = true,
                     onBack = {},
-                    onOpenThread = {},
                     blacklistContent = { _, _ -> },
                     contentPadding = PaddingValues(0.dp),
                     modifier = Modifier.focusRequester(focusRequester),
+                    externalLinkOpener = { false },
                 )
             }
         }
@@ -199,10 +201,10 @@ class SettingsViewModelAndScreenTest {
                             onOpenSystemNotificationSettings = { true },
                             showBack = true,
                             onBack = {},
-                            onOpenThread = {},
                             blacklistContent = { _, _ -> },
                             contentPadding = PaddingValues(0.dp),
                             modifier = Modifier.weight(1f),
+                            externalLinkOpener = { false },
                         )
                     }
                 }
@@ -281,7 +283,8 @@ class SettingsViewModelAndScreenTest {
 
         var currentGroup by mutableStateOf(SettingsGroup.ForumAndPost)
         var openedNotificationSettings = 0
-        val openedThreads = mutableListOf<ThreadNavArgs>()
+        val openedUrls = mutableListOf<String>()
+        var openerResolvesToBrowser = true
 
         setContent {
             val snackbarHostState = remember { SnackbarHostState() }
@@ -295,9 +298,9 @@ class SettingsViewModelAndScreenTest {
                             onOpenSystemNotificationSettings = { openedNotificationSettings++; true },
                             showBack = false,
                             onBack = null,
-                            onOpenThread = { openedThreads += it },
                             blacklistContent = { _, _ -> },
                             contentPadding = PaddingValues(0.dp),
+                            externalLinkOpener = { openedUrls += it; openerResolvesToBrowser },
                         )
                         HiSnackbarHost(snackbarHostState, bottomClearance = 16.dp)
                     }
@@ -405,12 +408,19 @@ class SettingsViewModelAndScreenTest {
         mainClock.autoAdvance = true
         waitForIdle()
 
-        // 4. 关于：版本、发布帖回调、错误日志查看 / 复制 / 分享三条路径全脱敏断言
+        // 4. 关于：版本、发布页外链（成功直开 / 无浏览器兜底）、错误日志查看 / 复制 / 分享三条路径全脱敏断言
         currentGroup = SettingsGroup.About
         waitForIdle()
-        onNodeWithText("客户端发布帖").performClick()
+        onNodeWithText("发布页").performClick()
         waitForIdle()
-        assertEquals(CLIENT_RELEASE_TID, openedThreads.single().tid)
+        assertEquals(listOf(GITHUB_RELEASES_LATEST_URL), openedUrls)
+        openerResolvesToBrowser = false
+        onNodeWithText("发布页").performClick()
+        waitForIdle()
+        onNodeWithText("未找到可用的浏览器").assertIsDisplayed()
+        openerResolvesToBrowser = true
+        mainClock.advanceTimeBy(4_500L)
+        waitForIdle()
 
         // 4a. 查看
         onNodeWithText("查看").performClick()
@@ -463,9 +473,9 @@ class SettingsViewModelAndScreenTest {
                             onOpenSystemNotificationSettings = { true },
                             showBack = false,
                             onBack = null,
-                            onOpenThread = {},
                             blacklistContent = { _, _ -> },
                             contentPadding = PaddingValues(0.dp),
+                            externalLinkOpener = { false },
                         )
                     }
                 }
@@ -535,9 +545,9 @@ class SettingsViewModelAndScreenTest {
                             onOpenSystemNotificationSettings = { true },
                             showBack = true,
                             onBack = {},
-                            onOpenThread = {},
                             blacklistContent = { _, _ -> },
                             contentPadding = PaddingValues(0.dp),
+                            externalLinkOpener = { false },
                         )
                     }
                 }
@@ -678,9 +688,9 @@ class SettingsViewModelAndScreenTest {
                         onOpenSystemNotificationSettings = { true },
                         showBack = true,
                         onBack = {},
-                        onOpenThread = {},
                         blacklistContent = { _, _ -> },
                         contentPadding = PaddingValues(0.dp),
+                        externalLinkOpener = { false },
                     )
                 }
             }

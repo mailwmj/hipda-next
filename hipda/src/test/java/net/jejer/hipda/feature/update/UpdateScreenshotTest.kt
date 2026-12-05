@@ -359,11 +359,11 @@ class UpdateScreenshotTest {
                     onOpenSystemNotificationSettings = { false },
                     showBack = true,
                     onBack = {},
-                    onOpenThread = {},
                     blacklistContent = { _, _ -> },
                     contentPadding = PaddingValues(0.dp),
                     appVersionName = "0.5.3",
                     updateState = updateState,
+                    externalLinkOpener = { false },
                 )
             }
         }

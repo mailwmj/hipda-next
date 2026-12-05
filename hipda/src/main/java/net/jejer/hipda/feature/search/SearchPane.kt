@@ -16,10 +16,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextStyle
@@ -47,6 +51,7 @@ import net.jejer.hipda.ui.designsystem.state.HiStateAction
 import net.jejer.hipda.ui.designsystem.topbar.hiTopBarTapToScrollTop
 import net.jejer.hipda.ui.designsystem.topbar.rememberHiScrollToTopAction
 import net.jejer.hipda.ui.shell.ForumMetadataRegistry
+import net.jejer.hipda.ui.shell.LocalSidebarModalDrawerVisible
 
 /** 新版搜索页（product-design.md §3、§7.7；纯色顶栏，零毛玻璃）。 */
 @Composable
@@ -56,7 +61,15 @@ fun SearchPane(
     onOpenUserProfile: (uid: String, username: String) -> Unit, onOpenLogin: () -> Unit,
     modifier: Modifier = Modifier, contentPadding: PaddingValues = PaddingValues(0.dp),
     listState: LazyListState = rememberLazyListState(),
+    searchFocusRequestToken: Long,
+    onConsumeSearchFocusRequest: (Long) -> Boolean,
 ) {
+    // 只有待认领的请求（正号）才是一个真正的请求；`0L` 表示没有请求，不构造对象也就不会去抢焦点
+    val searchFocusRequest = if (searchFocusRequestToken > 0L) {
+        SearchFocusRequest(searchFocusRequestToken) { onConsumeSearchFocusRequest(searchFocusRequestToken) }
+    } else {
+        null
+    }
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbar = LocalPaneSnackbarController.current
     val resources = LocalResources.current
@@ -74,9 +87,15 @@ fun SearchPane(
             }
         }
     }
-    SearchScreenContent(uiState, modifier, showBack, onBack, contentPadding, listState, viewModel, onOpenThread, onOpenLogin) {
-        viewModel.uiState.value.let { dispatchAllowedForumLink(it.query, it.forumServer, onOpenThread, onOpenForum, onOpenUserProfile) }
-    }
+    SearchScreenContent(
+        uiState = uiState, modifier = modifier, showBack = showBack, onBack = onBack,
+        contentPadding = contentPadding, listState = listState, vm = viewModel,
+        onOpenThread = onOpenThread, onOpenLogin = onOpenLogin,
+        searchFocusRequest = searchFocusRequest,
+        onOpenResolvedLink = {
+            viewModel.uiState.value.let { dispatchAllowedForumLink(it.query, it.forumServer, onOpenThread, onOpenForum, onOpenUserProfile) }
+        },
+    )
 }
 
 private val SEARCH_WIDE_BREAKPOINT: Dp = 840.dp
@@ -89,6 +108,25 @@ private val SEARCH_TOP_CHIP_MIN_HEIGHT: Dp = 32.dp
 private val SEARCH_TOP_CHIP_BORDER_WIDTH: Dp = 1.dp
 private val SEARCH_ROW_END_FADE_WIDTH: Dp = 32.dp
 
+/**
+ * 一次性搜索聚焦请求：请求号与认领动作绑在一起，不可能出现「有号无回调」的组合。
+ * [claim] 返回是否认领成功（请求仍待认领且号匹配）。
+ */
+@Immutable
+class SearchFocusRequest(val token: Long, val claim: () -> Boolean)
+
+/**
+ * 请求搜索框获得焦点。只有 FocusRequester 还没挂到节点上（输入框尚未组合/已随页面卸载）这一种
+ * 情况会被吃掉：此时 `requestFocus` 抛 [IllegalStateException]，返回 `false` 让调用方等下一次重组；
+ * 其他异常照常抛出。
+ */
+private fun FocusRequester.requestSearchInputFocus(): Boolean =
+    try {
+        requestFocus(FocusDirection.Enter)
+    } catch (_: IllegalStateException) {
+        false
+    }
+
 @Composable
 internal fun SearchScreenContent(
     uiState: SearchUiState, modifier: Modifier = Modifier,
@@ -97,6 +135,7 @@ internal fun SearchScreenContent(
     listState: LazyListState = rememberLazyListState(),
     vm: SearchViewModel? = null, onOpenThread: (ThreadNavArgs) -> Unit = {},
     onOpenLogin: () -> Unit = {}, onOpenResolvedLink: () -> Unit = {},
+    searchFocusRequest: SearchFocusRequest? = null,
 ) {
     val cs = MaterialTheme.colorScheme; val searchPaneTitle = stringResource(R.string.shell_nav_search)
     val isScrolled by rememberListScrolled(listState)
@@ -105,6 +144,11 @@ internal fun SearchScreenContent(
     val dividerAlpha = animateFloatAsState(if (isScrolled) 1f else 0f, HiMotion.effectsDefault(), label = "SearchTopBarDividerAlpha")
     val clearDesc = stringResource(R.string.search_action_clear_input)
     val openLastPageLabel = stringResource(R.string.common_action_open_last_page)
+    // 认领请求前读最新搜索状态：用户已开始输入、已提交或已识别出站内链接时不再抢焦点
+    val isSearchFocusEligible: () -> Boolean = {
+        val latest = vm?.uiState?.value ?: uiState
+        latest.query.isEmpty() && !latest.hasSubmitted && latest.resolvedLink == null
+    }
 
     BoxWithConstraints(modifier.fillMaxSize().background(cs.surface).semantics { paneTitle = searchPaneTitle; isTraversalGroup = true }) {
         val bodyWidthModifier = if (maxWidth >= SEARCH_WIDE_BREAKPOINT) Modifier.widthIn(max = SEARCH_MAX_BODY_WIDTH).fillMaxWidth() else Modifier.fillMaxWidth()
@@ -126,6 +170,8 @@ internal fun SearchScreenContent(
                             onClear = { vm?.clearQuery() },
                             onSubmit = { vm?.submitSearch() },
                             clearDesc = clearDesc,
+                            searchFocusRequest = searchFocusRequest,
+                            isFocusEligible = isSearchFocusEligible,
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -207,9 +253,14 @@ private fun SearchFilterCapsule(label: String, selected: Boolean, onClick: () ->
 @Composable
 private fun SearchCompactInput(
     query: String, onQueryChange: (String) -> Unit, onClear: () -> Unit,
-    onSubmit: () -> Unit, clearDesc: String, modifier: Modifier = Modifier,
+    onSubmit: () -> Unit, clearDesc: String,
+    searchFocusRequest: SearchFocusRequest?, isFocusEligible: () -> Boolean,
+    modifier: Modifier = Modifier,
 ) {
     val cs = MaterialTheme.colorScheme
+    val focusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val sidebarModalDrawerVisible = LocalSidebarModalDrawerVisible.current
     val searchHint = stringResource(R.string.common_search_hint)
     val inputStyle = remember(cs.onSurface) { SEARCH_INPUT_STYLE.copy(color = cs.onSurface) }
     HiCappedFontScale {
@@ -218,7 +269,7 @@ private fun SearchCompactInput(
             textStyle = inputStyle, cursorBrush = SolidColor(cs.primary),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
-            modifier = modifier.defaultMinSize(minHeight = SEARCH_INPUT_TOUCH_HEIGHT),
+            modifier = modifier.focusRequester(focusRequester).defaultMinSize(minHeight = SEARCH_INPUT_TOUCH_HEIGHT),
             decorationBox = { innerTextField ->
                 Box(Modifier.fillMaxWidth().heightIn(min = SEARCH_INPUT_TOUCH_HEIGHT), contentAlignment = Alignment.CenterStart) {
                     Box(Modifier.fillMaxWidth().height(SEARCH_INPUT_VISUAL_HEIGHT).clip(HiShapeTokens.Full).background(cs.surfaceContainerHigh))
@@ -239,6 +290,21 @@ private fun SearchCompactInput(
                 }
             },
         )
+        // 聚焦效果放在输入框所在的子组合、且紧跟 BasicTextField：此时 focusRequester 已挂到节点上，
+        // 不会出现「外层先认领、输入框还没组合」导致焦点失败又没弹键盘。以「请求号 + 模态侧栏浮层挂载态」为键：
+        // 浮层还在（含退场动画）就先不认领，等它真正卸载后本效果以 false 重跑；requestFocus 失败时不认领，
+        // 等下一次重组或条件变化再试（不写帧数重试）。
+        LaunchedEffect(searchFocusRequest?.token, sidebarModalDrawerVisible) {
+            val request = searchFocusRequest ?: return@LaunchedEffect
+            if (sidebarModalDrawerVisible) return@LaunchedEffect
+            if (!isFocusEligible()) {
+                // 用户已输入 / 已提交 / 已识别站内链接：认领并丢弃请求，避免清空输入后又突然弹键盘
+                request.claim()
+                return@LaunchedEffect
+            }
+            if (!focusRequester.requestSearchInputFocus()) return@LaunchedEffect
+            if (request.claim()) keyboardController?.show()
+        }
     }
 }
 

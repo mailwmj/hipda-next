@@ -56,10 +56,10 @@ class AboutAssetDocumentsTest {
                     onOpenSystemNotificationSettings = { true },
                     showBack = true,
                     onBack = {},
-                    onOpenThread = {},
                     blacklistContent = { _, _ -> },
                     contentPadding = PaddingValues(0.dp),
                     appVersionName = "5.0.05",
+                    externalLinkOpener = { false },
                 )
             }
         }

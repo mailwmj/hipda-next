@@ -12,6 +12,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.positionInWindow
 import net.jejer.hipda.data.account.SavedAccount
+import net.jejer.hipda.feature.routing.ExternalLinkOpener
 import net.jejer.hipda.ui.shell.ShellSidebarEntry
 
 /** 零耦合消息面板插槽：由 `AppShellBindingModule` `@BindsOptionalOf` 暴露，供 `E8` 绑定短消息列表、提醒列表与短消息对话。 */
@@ -57,6 +58,8 @@ interface SearchMinePaneRenderer {
         onOpenLogin: () -> Unit,
         contentPadding: PaddingValues,
         listState: LazyListState,
+        searchFocusRequestToken: Long,
+        onConsumeSearchFocusRequest: (Long) -> Boolean,
     )
 
     @Composable
@@ -128,7 +131,7 @@ interface SettingsProfilePaneRenderer {
         group: SettingsGroup,
         showBack: Boolean,
         onBack: (() -> Unit)?,
-        onOpenThread: (ThreadNavArgs) -> Unit,
+        externalLinkOpener: ExternalLinkOpener,
         onOpenLogin: () -> Unit,
         contentPadding: PaddingValues,
     )

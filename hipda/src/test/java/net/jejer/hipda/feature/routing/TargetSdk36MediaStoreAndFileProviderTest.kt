@@ -466,9 +466,9 @@ class TargetSdk36MediaStoreAndFileProviderTest {
                     onOpenSystemNotificationSettings = { true },
                     showBack = false,
                     onBack = null,
-                    onOpenThread = {},
                     blacklistContent = { _, _ -> },
                     contentPadding = PaddingValues(0.dp),
+                    externalLinkOpener = { false },
                 )
             }
         }

@@ -323,7 +323,7 @@ class U10TabsAndFiltersTest {
 
         setContent {
             HiTheme(themeMode = HiThemeMode.LIGHT, seed = HiColorPresets.Brand.toSeed()) {
-                SearchPane(vm, showBack = false, onBack = null, onOpenThread = {}, onOpenForum = {}, onOpenUserProfile = { _, _ -> }, onOpenLogin = {})
+                SearchPane(vm, showBack = false, onBack = null, onOpenThread = {}, onOpenForum = {}, onOpenUserProfile = { _, _ -> }, onOpenLogin = {}, searchFocusRequestToken = 0L, onConsumeSearchFocusRequest = { false })
             }
         }
         waitForIdle()
