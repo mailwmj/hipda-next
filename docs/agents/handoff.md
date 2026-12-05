@@ -7,6 +7,10 @@
 - 0.5.1 全部改动已合入 `main`：G3（玻璃采样源底色）、U8（看图上下栏、缩略图垫底、头像居中、引用块、账号入口移到设置首行）、U9–U15b（全应用标签行、输入框、列表行、卡片描边、顶栏与侧栏、通用组件统一）、B1（截图基线统一重录）、应用名改为 HiPDA、新启动图标、版本号 `0.5.1` / `501` 与更新说明。待推 `v0.5.1` tag 发布。
 
 ## 进行中
+- 0.6.3 用户反馈批次（2026-12-05，决定见 `decisions.md`）已合入 main：U35 单栏返回/进入结束帧闪回旧页（主因：退场收敛帧 `clearToIdle()` 把 progress 归零而组合仍在过渡相位；另修 `appState` 晚一帧、玻璃挂起翻转、修饰符链拓扑跳变；R 由 Carbon→Sol 三轮 + 负责人 fixcheck @ad2bcad，V PASS 19/19，BASE 上同探针复现帧 16 位移 820.97→0；合入 `2a8f83f`）；U36 关于页 `发布页` 改开 GitHub Releases + 主动进入搜索自动弹键盘（R Sol 两轮 + 负责人 fixcheck @9ae7496，V PASS 19/19；合入 `c7b3295`）。待发版决定（用户未答复：正式 0.6.4 由反馈用户真机确认 / 先装调试包）。
+- 本批接受的残留风险：U35 落位那一帧内的第二次输入（新手势起手、再按返回、等值深链重开）；落位前连按两次跨两级时硬切（无旧页回屏）。U36 三栏右栏已有帖子时再点已选中「搜索」不聚焦。
+- 后续卡（未开）：壳层玻璃时序——短消息→消息根页首帧根页 `LayerBackdrop` 缺失（胶囊按 appState 隐藏 + `DisposableEffect` 需求登记在帧末）、松手提交时退场顶页实时→挂起与论坛顶栏玻璃源切换（需真机 120fps 复核）、三栏/铰链同级淡入淡出瞬时采样源 3 / 标记峰值 5（V-U35 观察，0.6.3 即如此）；测试偶发：`MinePagesBehaviorTest.rM6PolishS1_…`（`FavoritesViewModel` 撤销竞态）、`HiSegmentedControlTest`。
+- 模型配额：antigravity Carbon/Hydrogen/Neon 当日配额用尽时审查改 Sol、验证本批临时改用 DeepSeek 新会话（与实现会话独立，探针沿用 Sol 所写）。
 - 已发布 `v0.6.3`（2026-12-02，tag 指向 main `08a2234`；发版前含模拟器冒烟的完整 CI 46902563695 全绿，Release run 46904936082；APK `versionCode 603`，签名证书 SHA-256 `c2f81599…186b` 与 v0.6.2 一致可覆盖安装；`update.json` 已实测可读，sha256 与 size 与 APK 一致）。内容：U32、U33、U34。
 - 0.6.3 批次（2026-12-02）已全部合入 main：U32 回复整帖去人名占位 + 草稿恢复引用可清空（R-U32 APPROVE @3ae69b6，合入 `83a3df9`）；U34 微信式单栏返回与进入动画（R-U34 APPROVE、V-U34 PASS @a3ed36c，合入 `1b7e4c3`）；U33 详情工具条随滚隐显（R-U33 APPROVE @ba479b6、V-U33 PASS @a7a1439，合入 `5ae7aeb`）。探针分支 `verify/U33-probes`、`verify/U34-probes` 保留。随 0.6.3 发布。待真机确认：微信式返回手感、工具条随滚隐显。
 - 已发布 `v0.6.2`（2026-12-02，tag 指向 main `dcebb15`；发版前含模拟器冒烟的完整 CI 46835999730 全绿，Release run 46838013587；APK `versionCode 602`，签名证书 SHA-256 `c2f81599…186b` 与 v0.6.1 一致可覆盖安装；`update.json` 已实测可读，sha256 与 size 与 APK 一致）。内容：U29 单栏整屏右滑返回（设置开关默认开）+ 单栏返回跟手动画（R-U29 APPROVE @60b6520，V-U29 PASS）；U31 侧边栏模式去底部胶囊、四个根页菜单按钮与未读角标、顶栏不收起（R-U31 APPROVE @63df53f）；U30 根页右滑跟手拉出侧栏、与 U29 共用手势判定（R-U30 APPROVE @45d8007，V-U30 PASS）。独立探针分支 `verify/U29-probes`、`verify/U30-probes` 保留。
