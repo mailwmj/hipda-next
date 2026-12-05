@@ -1,6 +1,7 @@
 package net.jejer.hipda.feature.app
 
 import android.app.Application
+import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.layout.Box
@@ -137,6 +138,118 @@ class SinglePaneTransitionContinuityTest {
     }
 
     // ============================================================================================
+    // 裸容器夹具：组合读 composedAppState，宿主状态先落位、组合可晚一帧落位（复现 NextAppRoot 里 StateFlow 的一跳）
+    // ============================================================================================
+
+    private class BareContainerFixture(val harness: MultiPaneTestHarness) {
+        val composedAppState = mutableStateOf(harness.hostViewModel.state.value)
+        var dispatcher: OnBackPressedDispatcher? = null
+    }
+
+    private fun setBareContainer(fixture: BareContainerFixture) {
+        composeRule.setContent {
+            fixture.dispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+            HiTheme {
+                ProvideGlassEnvironment(state = GlassEnvironmentState.RefractionAndBlur) {
+                    CompositionLocalProvider(LocalViewModelStoreOwner provides fixture.harness.parentOwner) {
+                        val appState = fixture.composedAppState.value
+                        MultiPaneReadingContainer(
+                            paneLayout = currentShellPaneLayout(leftCollapsedPref = false, hasDetailContent = appState.hasDetailContent),
+                            appState = appState,
+                            hostViewModel = fixture.harness.hostViewModel,
+                            contentPadding = PaddingValues(),
+                            persistedPaneSplit = PaneSplit.DEFAULT,
+                            persistedMiddleWidthDp = null,
+                            onPaneSplitChange = {},
+                            onMiddleWidthChange = {},
+                            forumSwitchStyle = ForumSwitchStyle.TABS,
+                            onOpenSidebarDrawer = null,
+                            slotHolder = rememberMultiPaneSlotHolder(fixture.harness.hostViewModel),
+                            forumContent = { _, _, _ -> Box(Modifier.fillMaxSize()) { Text("落地页论坛列表") } },
+                            detailContent = { args, _, _, _, _ -> Box(Modifier.fillMaxSize()) { Text("退场页帖子${args.tid}") } },
+                        )
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+    }
+
+    /** 打开帖子并让组合追上宿主状态，停在二级页静止态。 */
+    private fun BareContainerFixture.openThreadAndSync() {
+        composeRule.runOnIdle { harness.hostViewModel.openThread(ThreadNavArgs("1001", "标题", 2)) }
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { composedAppState.value = harness.hostViewModel.state.value }
+        composeRule.waitForIdle()
+    }
+
+    /** 跟手到 [progress]（与系统预测性返回手势同一条通道；松手初速度由 `SinglePaneWeChatTransitionTest` 的控制器用例覆盖）。 */
+    private fun scrubTo(fixture: BareContainerFixture, progress: Float, rootWidth: Float) {
+        val dispatcher = requireNotNull(fixture.dispatcher)
+        dispatcher.dispatchOnBackStarted(BackEventCompat(0f, 300f, 0f, BackEventCompat.EDGE_LEFT))
+        dispatcher.dispatchOnBackProgressed(BackEventCompat(progress * rootWidth, 300f, progress, BackEventCompat.EDGE_LEFT))
+    }
+
+    private data class ExitTrace(
+        val rootWidth: Float,
+        val exitXs: List<Float>,
+        val underlayPerFrame: List<Int>,
+        val idleFrame: Int,
+    )
+
+    /**
+     * 逐帧推进一次退场并采样：退场页可见位移（restX 归零后）、落地页层数、结束帧。
+     *
+     * [scrubProgress] 非空时先跟手到该进度并**推进一帧**（真机手势必然逐帧渲染；不推进的话组合相位根本没变，
+     * 采样只会看到跟手前的静止画面），随后松手提交。
+     * [landAppStateAfterFrame] 非空时在该帧之后才让组合落位 appState（A2 晚一帧）。
+     */
+    private fun collectExitFrames(
+        fixture: BareContainerFixture,
+        landAppStateAfterFrame: Int?,
+        scrubProgress: Float? = null,
+        release: () -> Unit,
+    ): ExitTrace {
+        val restX = composeRule.onNodeWithText("退场页帖子1001").fetchSemanticsNode().boundsInRoot.left
+        val rootWidth = composeRule.onRoot().fetchSemanticsNode().boundsInRoot.width
+        val exitXs = mutableListOf<Float>()
+        val underlayPerFrame = mutableListOf<Int>()
+        var idleFrame = -1
+        composeRule.mainClock.autoAdvance = false
+        try {
+            if (scrubProgress != null) {
+                composeRule.runOnIdle { scrubTo(fixture, scrubProgress, rootWidth) }
+                composeRule.mainClock.advanceTimeByFrame()
+            }
+            composeRule.runOnIdle { release() }
+            var frame = 0
+            while (idleFrame < 0 && frame < 40) {
+                composeRule.mainClock.advanceTimeByFrame()
+                frame++
+                if (landAppStateAfterFrame != null && frame == landAppStateAfterFrame) {
+                    composeRule.runOnIdle { fixture.composedAppState.value = fixture.harness.hostViewModel.state.value }
+                }
+                val exitNodes = composeRule.onAllNodesWithText("退场页帖子1001").fetchSemanticsNodes()
+                if (exitNodes.isEmpty()) {
+                    idleFrame = frame
+                    assertTrue(
+                        "退场结束帧必须已挂载落地页",
+                        composeRule.onAllNodesWithText("落地页论坛列表").fetchSemanticsNodes().isNotEmpty(),
+                    )
+                    break
+                }
+                exitNodes.singleOrNull()?.takeIf { it.boundsInRoot.width > 0f }?.let { exitXs += it.boundsInRoot.left - restX }
+                underlayPerFrame += composeRule.onAllNodesWithText("落地页论坛列表").fetchSemanticsNodes().size
+                assertFrameGlassBudget("提交第 $frame 帧")
+            }
+        } finally {
+            composeRule.mainClock.autoAdvance = true
+        }
+        composeRule.waitForIdle()
+        return ExitTrace(rootWidth, exitXs, underlayPerFrame, idleFrame)
+    }
+
+    // ============================================================================================
     // 验收 1a（主路径）：系统返回键退场，退场页位移逐帧单调不减，不闪回旧页，出栈恰好 1 层
     // ============================================================================================
 
@@ -193,82 +306,136 @@ class SinglePaneTransitionContinuityTest {
     @Test
     @Config(qualifiers = "w411dp-h891dp-xhdpi")
     fun committingFrame_appStateLandsOneFrameLate_keepsExitFrameAndNeverFlashesBack() {
+        val fixture = BareContainerFixture(MultiPaneTestHarness())
+        setBareContainer(fixture)
+        fixture.openThreadAndSync()
+        val trace = collectExitFrames(fixture, landAppStateAfterFrame = 1, release = { requireNotNull(fixture.dispatcher).onBackPressed() })
+
+        assertTrue("退场必须在 40 帧内结束（已采样 ${trace.exitXs.size} 帧）", trace.idleFrame > 0)
+        assertTrue(
+            "等待帧与整个退场期间必须同时挂载落地页（出现只有一层的帧即整屏闪回旧页），逐帧落地页层数=${trace.underlayPerFrame}",
+            trace.underlayPerFrame.isNotEmpty() && trace.underlayPerFrame.all { it == 1 },
+        )
+        assertExitTranslationMonotonic(trace.exitXs, "appState 晚一帧落位的退场")
+        assertTrue("退场必须推进到接近整屏宽（rootWidth=${trace.rootWidth}, 逐帧位移=${trace.exitXs}）", trace.exitXs.last() > trace.rootWidth * 0.9f)
+        assertNull("退场结束应恰好出栈 1 层", fixture.harness.hostViewModel.state.value.selectedThread)
+        assertEquals(ShellDestination.Forum, fixture.harness.hostViewModel.state.value.selectedDestination)
+    }
+
+    // ============================================================================================
+    // 修改轮 B2-1：跟手半程（0.5）松手 + appState 晚一帧 —— 起始进度保留，不得从 0 重播
+    // ============================================================================================
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun scrubReleaseAtHalf_withLaggedAppState_keepsReleasedProgressAndNeverReplays() {
+        val fixture = BareContainerFixture(MultiPaneTestHarness())
+        setBareContainer(fixture)
+        fixture.openThreadAndSync()
+        val trace = collectExitFrames(
+            fixture,
+            landAppStateAfterFrame = 2,
+            scrubProgress = 0.5f,
+            release = { requireNotNull(fixture.dispatcher).onBackPressed() },
+        )
+        val rootWidth = trace.rootWidth
+
+        assertTrue("退场必须在 40 帧内结束（已采样 ${trace.exitXs.size} 帧）", trace.idleFrame > 0)
+        assertTrue("跟手半程松手后必须有可见的退场帧（采样=${trace.exitXs}）", trace.exitXs.isNotEmpty())
+        assertTrue(
+            "首帧位移必须不小于松手时的 0.5 屏宽（掉回 0 即 resetImmediate/从 0 重播），采样=${trace.exitXs}",
+            trace.exitXs.first() >= rootWidth * 0.5f - 2f,
+        )
+        assertExitTranslationMonotonic(trace.exitXs, "跟手半程松手")
+        assertTrue(
+            "等待帧与整个退场期间必须同时挂载落地页，逐帧落地页层数=${trace.underlayPerFrame}",
+            trace.underlayPerFrame.isNotEmpty() && trace.underlayPerFrame.all { it == 1 },
+        )
+        assertTrue("退场必须推进到接近整屏宽（逐帧位移=${trace.exitXs}）", trace.exitXs.last() > rootWidth * 0.9f)
+        assertNull("退场结束应恰好出栈 1 层", fixture.harness.hostViewModel.state.value.selectedThread)
+    }
+
+    // ============================================================================================
+    // 修改轮 B1：跟手拖满 1.0 再松手，退场页已在屏外，绝不能被 pendingTransition 拉回屏内重播
+    // ============================================================================================
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun scrubReleaseAtFullProgress_withSyncedAppState_neverPullsExitingPageBackOnScreen() {
         val harness = MultiPaneTestHarness()
-        // 测试侧状态中转：组合读 composedAppState，宿主状态先落位、组合晚一帧落位（复现 NextAppRoot 里 StateFlow 多的一跳）
-        val composedAppState = mutableStateOf(harness.hostViewModel.state.value)
         var dispatcher: OnBackPressedDispatcher? = null
         composeRule.setContent {
             dispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
-            HiTheme {
-                ProvideGlassEnvironment(state = GlassEnvironmentState.RefractionAndBlur) {
-                    CompositionLocalProvider(LocalViewModelStoreOwner provides harness.parentOwner) {
-                        val appState = composedAppState.value
-                        MultiPaneReadingContainer(
-                            paneLayout = currentShellPaneLayout(leftCollapsedPref = false, hasDetailContent = appState.hasDetailContent),
-                            appState = appState,
-                            hostViewModel = harness.hostViewModel,
-                            contentPadding = PaddingValues(),
-                            persistedPaneSplit = PaneSplit.DEFAULT,
-                            persistedMiddleWidthDp = null,
-                            onPaneSplitChange = {},
-                            onMiddleWidthChange = {},
-                            forumSwitchStyle = ForumSwitchStyle.TABS,
-                            onOpenSidebarDrawer = null,
-                            slotHolder = rememberMultiPaneSlotHolder(harness.hostViewModel),
-                            forumContent = { _, _, _ -> Box(Modifier.fillMaxSize()) { Text("落地页论坛列表") } },
-                            detailContent = { args, _, _, _, _ -> Box(Modifier.fillMaxSize()) { Text("退场页帖子${args.tid}") } },
-                        )
-                    }
-                }
-            }
+            harness.RenderRoot()
         }
         composeRule.waitForIdle()
-        composeRule.runOnIdle { harness.hostViewModel.openThread(ThreadNavArgs("1001", "标题", 2)) }
+        composeRule.onNodeWithText("测试帖子标题 1001").performClick()
         composeRule.waitForIdle()
-        composeRule.runOnIdle { composedAppState.value = harness.hostViewModel.state.value }
-        composeRule.waitForIdle()
-        val restX = composeRule.onNodeWithText("退场页帖子1001").fetchSemanticsNode().boundsInRoot.left
+        val restX = backButtonNodes().single().boundsInRoot.left
         val rootWidth = composeRule.onRoot().fetchSemanticsNode().boundsInRoot.width
 
-        val exitXs = mutableListOf<Float>()
-        val underlayLayers = mutableListOf<Int>()
+        val visibleExitXs = mutableListOf<Float>()
         var idleFrame = -1
         composeRule.mainClock.autoAdvance = false
         try {
+            composeRule.runOnIdle {
+                val d = requireNotNull(dispatcher)
+                d.dispatchOnBackStarted(BackEventCompat(0f, 300f, 0f, BackEventCompat.EDGE_LEFT))
+                d.dispatchOnBackProgressed(BackEventCompat(rootWidth, 300f, 1f, BackEventCompat.EDGE_LEFT))
+            }
+            // 跟手相位先真正渲染一帧（真机手势必然逐帧），再松手
+            composeRule.mainClock.advanceTimeByFrame()
             composeRule.runOnIdle { requireNotNull(dispatcher).onBackPressed() }
             var frame = 0
             while (idleFrame < 0 && frame < 40) {
                 composeRule.mainClock.advanceTimeByFrame()
                 frame++
-                // 只在第一个推进帧之后放行 appState，让提交首帧必然是「组合仍停在退场页」的等待帧
-                if (frame == 1) composeRule.runOnIdle { composedAppState.value = harness.hostViewModel.state.value }
-                val exitNodes = composeRule.onAllNodesWithText("退场页帖子1001").fetchSemanticsNodes()
-                if (exitNodes.isEmpty()) {
+                if (!exitingThreadPageMounted()) {
                     idleFrame = frame
-                    assertTrue(
-                        "退场结束帧必须已挂载落地页",
-                        composeRule.onAllNodesWithText("落地页论坛列表").fetchSemanticsNodes().isNotEmpty(),
-                    )
                     break
                 }
-                exitNodes.singleOrNull()?.takeIf { it.boundsInRoot.width > 0f }?.let { exitXs += it.boundsInRoot.left - restX }
-                underlayLayers += composeRule.onAllNodesWithText("落地页论坛列表").fetchSemanticsNodes().size
-                assertFrameGlassBudget("提交第 $frame 帧")
+                backButtonNodes().firstOrNull()?.let { visibleExitXs += it.boundsInRoot.left - restX }
+                assertFrameGlassBudget("拖满松手第 $frame 帧")
             }
         } finally {
             composeRule.mainClock.autoAdvance = true
         }
         composeRule.waitForIdle()
 
-        assertTrue("退场必须在 40 帧内结束（已采样 ${exitXs.size} 帧）", idleFrame > 0)
+        assertTrue("退场必须在 40 帧内结束（帧=$idleFrame）", idleFrame > 0)
         assertTrue(
-            "等待帧与整个退场期间必须同时挂载落地页（出现只有一层的帧即整屏闪回旧页），逐帧落地页层数=$underlayLayers",
-            underlayLayers.isNotEmpty() && underlayLayers.all { it == 1 },
+            "拖满 1.0 松手后退场页必须一直留在屏外，任何可见帧都说明被从 0 拉回重播（采样=$visibleExitXs, rootWidth=$rootWidth）",
+            visibleExitXs.none { it < rootWidth * 0.9f },
         )
-        assertExitTranslationMonotonic(exitXs, "appState 晚一帧落位的退场")
-        assertTrue("退场必须推进到接近整屏宽（rootWidth=$rootWidth, 逐帧位移=$exitXs）", exitXs.last() > rootWidth * 0.9f)
         assertNull("退场结束应恰好出栈 1 层", harness.hostViewModel.state.value.selectedThread)
         assertEquals(ShellDestination.Forum, harness.hostViewModel.state.value.selectedDestination)
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun scrubReleaseAtFullProgress_withLaggedAppState_neverPullsExitingPageBackOnScreen() {
+        val fixture = BareContainerFixture(MultiPaneTestHarness())
+        setBareContainer(fixture)
+        fixture.openThreadAndSync()
+        val trace = collectExitFrames(
+            fixture,
+            landAppStateAfterFrame = 2,
+            scrubProgress = 1f,
+            release = { requireNotNull(fixture.dispatcher).onBackPressed() },
+        )
+        val rootWidth = trace.rootWidth
+
+        assertTrue("退场必须在 40 帧内结束（帧=${trace.idleFrame}）", trace.idleFrame > 0)
+        assertTrue(
+            "拖满 1.0 松手后（appState 晚一帧）退场页必须一直留在屏外，任何可见帧都说明被从 0 拉回重播" +
+                "（采样=${trace.exitXs}, rootWidth=${trace.rootWidth}）",
+            trace.exitXs.none { it < trace.rootWidth * 0.9f },
+        )
+        assertTrue(
+            "落地页必须全程挂载，逐帧层数=${trace.underlayPerFrame}",
+            trace.underlayPerFrame.isNotEmpty() && trace.underlayPerFrame.all { it == 1 },
+        )
+        assertNull("退场结束应恰好出栈 1 层", fixture.harness.hostViewModel.state.value.selectedThread)
     }
 
     // ============================================================================================

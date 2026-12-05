@@ -65,6 +65,19 @@ internal enum class SinglePaneBackPhase { Idle, Scrubbing, Cancelling, Committin
 @Immutable
 internal data class SinglePaneBackSnapshot(val anchorSlotKey: String, val companionSlotKey: String, val companionState: NextAppState, val layoutMode: ShellPaneLayoutMode)
 
+/**
+ * U35（修改轮 B1）：`onComplete` 已经提交、但组合里的 `appState` 还没落位的一次单栏退场。
+ * 由 [SinglePaneSlotTracker] 以普通字段保存：正常返回路径（同帧落位）不会因为读它而多一次重组。
+ */
+@Immutable
+internal data class CommittedSinglePaneExit(
+    val exitingKey: String,
+    val landingKey: String,
+    val exitingState: NextAppState,
+    val landingState: NextAppState,
+    val layoutMode: ShellPaneLayoutMode,
+)
+
 internal class SinglePaneSlotTracker {
     var active = false; private set
     var layoutMode: ShellPaneLayoutMode? = null; private set
@@ -72,11 +85,18 @@ internal class SinglePaneSlotTracker {
     var depth = 0; private set
     var state: NextAppState? = null; private set
 
+    /** 已由 `onComplete` 提交、组合可能还没落位的退场；见 [CommittedSinglePaneExit]。 */
+    var committedExit: CommittedSinglePaneExit? = null; private set
+
     fun update(layoutMode: ShellPaneLayoutMode, slotKey: String, depth: Int, state: NextAppState) {
         this.active = true; this.layoutMode = layoutMode; this.slotKey = slotKey; this.depth = depth; this.state = state
     }
 
-    fun clear() { active = false; layoutMode = null; slotKey = ""; depth = 0; state = null }
+    fun markCommittedExit(exit: CommittedSinglePaneExit) { committedExit = exit }
+
+    fun clearCommittedExit() { committedExit = null }
+
+    fun clear() { active = false; layoutMode = null; slotKey = ""; depth = 0; state = null; committedExit = null }
 }
 
 /** 单栏微信式层级转场控制器（跟手、取消弹回、手势/非手势退场与进入二级页共用，遵守 `lesson.md` L45）。 */

@@ -347,8 +347,6 @@ fun MultiPaneReadingContainer(
     val singlePaneMotionScope = rememberHiMotionCoroutineScope()
     val singlePaneBackController = remember(singlePaneMotionScope) { SinglePanePredictiveBackController(singlePaneMotionScope) }
     val singlePaneSlotTracker = remember { SinglePaneSlotTracker() }
-    // U35-A2：返回提交那一帧的落地页状态（handleBack 前即由 resolveBackTarget 算好），供 appState 晚一帧落位时照常画两层退场。
-    var awaitingCommitState by remember { mutableStateOf<NextAppState?>(null) }
     LaunchedEffect(isSinglePane, paneLayout.layoutMode, isActiveDestination, reducedMotion) {
         if (!isSinglePane || !isActiveDestination || reducedMotion ||
             singlePaneBackController.snapshot?.let { it.layoutMode != paneLayout.layoutMode } == true
@@ -399,7 +397,17 @@ fun MultiPaneReadingContainer(
                 }
                 val handled = hostViewModel.handleBack(paneLayout.layoutMode)
                 if (handled && target != null) {
-                    awaitingCommitState = target.third
+                    // U35（B1）：把已提交的退场目标记在非快照状态的槽位跟踪器里，供 appState 晚一帧落位时续画，
+                    // 也让「滑满 1.0 / 快甩先收敛」的提交不会被 pendingTransition 当成新的编程式出栈从 0 重播。
+                    singlePaneSlotTracker.markCommittedExit(
+                        CommittedSinglePaneExit(
+                            exitingKey = target.first,
+                            landingKey = target.second,
+                            exitingState = liveState,
+                            landingState = target.third,
+                            layoutMode = paneLayout.layoutMode,
+                        ),
+                    )
                     singlePaneBackController.commitExit(target.first, liveState, target.second, paneLayout.layoutMode, startProgress, if (matchingScrub) releaseVelocity else 0f)
                 } else if (handled) {
                     singlePaneBackController.resetImmediate()
@@ -690,16 +698,19 @@ fun MultiPaneReadingContainer(
     val controllerHasValidSnap = backPhase != SinglePaneBackPhase.Idle &&
         backSnap != null && backSnap.layoutMode == paneLayout.layoutMode &&
         backSnap.anchorSlotKey == currentSlotKey && backSnap.companionSlotKey != currentSlotKey
-    // U35-A2：commitExit 与 appState 落位不同帧（NextAppRoot 经 StateFlow 多一跳）。组合侧仍停在退场页
-    // （currentSlotKey == companionSlotKey）时不算失效：保持这一段退场等 appState 落位后续接，不清控制器。
-    val awaitingCommitLanding = backPhase == SinglePaneBackPhase.Committing &&
-        backSnap != null && backSnap.layoutMode == paneLayout.layoutMode &&
-        backSnap.companionSlotKey == currentSlotKey && backSnap.anchorSlotKey != currentSlotKey
+    // U35（B1/B2）：`onComplete` 已提交、组合可能还停在退场页的那次退场（含拖满 1.0 与快甩先收敛）。
+    // awaitingLanding：组合仍在退场页，本帧要照常画出退场页+落地页；committedPop：本次深度下降已由它负责，不得重播。
+    val committedExit = singlePaneSlotTracker.committedExit
+        ?.takeIf { it.layoutMode == paneLayout.layoutMode }
+    val awaitingLanding = committedExit != null &&
+        committedExit.exitingKey == currentSlotKey && committedExit.landingKey != currentSlotKey
+    val committedPop = committedExit != null &&
+        committedExit.exitingKey == singlePaneSlotTracker.slotKey && committedExit.landingKey == currentSlotKey
     val prevTrackedState = singlePaneSlotTracker.state
     val pendingTransition = if (isActiveDestination && !reducedMotion && singlePaneSlotTracker.active &&
         singlePaneSlotTracker.layoutMode == paneLayout.layoutMode &&
-        singlePaneSlotTracker.slotKey != currentSlotKey && prevTrackedState != null &&
-        !(backPhase == SinglePaneBackPhase.Committing && (controllerHasValidSnap || awaitingCommitLanding))
+        singlePaneSlotTracker.slotKey != currentSlotKey && prevTrackedState != null && !committedPop &&
+        !(backPhase == SinglePaneBackPhase.Committing && controllerHasValidSnap)
     ) {
         val prevKey = singlePaneSlotTracker.slotKey; val prevDepth = singlePaneSlotTracker.depth
         val forwardFromDrilldown = prevTrackedState.detailDrilldownStack.isNotEmpty() &&
@@ -717,18 +728,25 @@ fun MultiPaneReadingContainer(
         }
     } else null
 
-    val awaitingCommit = awaitingCommitLanding && awaitingCommitState != null
-    val effectivePhase = pendingTransition?.phase ?: if (controllerHasValidSnap) backPhase else SinglePaneBackPhase.Idle
-    val effectiveSnap = pendingTransition?.snapshot ?: if (controllerHasValidSnap || awaitingCommit) backSnap else null
-    val isTransitioning = effectiveSnap != null && (effectivePhase != SinglePaneBackPhase.Idle || awaitingCommit)
+    val awaitingCommitSnapshot = committedExit?.takeIf { awaitingLanding }?.let {
+        SinglePaneBackSnapshot(it.landingKey, it.exitingKey, it.exitingState, it.layoutMode)
+    }
+    val effectivePhase = pendingTransition?.phase ?: when {
+        controllerHasValidSnap -> backPhase
+        awaitingCommitSnapshot != null -> SinglePaneBackPhase.Committing
+        else -> SinglePaneBackPhase.Idle
+    }
+    val effectiveSnap = pendingTransition?.snapshot ?: if (controllerHasValidSnap) backSnap else awaitingCommitSnapshot
+    val isTransitioning = effectiveSnap != null
     SideEffect {
         when (pendingTransition?.phase) {
             SinglePaneBackPhase.Entering -> singlePaneBackController.startEnter(pendingTransition.snapshot.anchorSlotKey, pendingTransition.snapshot.companionSlotKey, pendingTransition.snapshot.companionState, paneLayout.layoutMode, pendingTransition.startProgress)
             SinglePaneBackPhase.Committing -> singlePaneBackController.commitExit(pendingTransition.snapshot.companionSlotKey, pendingTransition.snapshot.companionState, pendingTransition.snapshot.anchorSlotKey, paneLayout.layoutMode, pendingTransition.startProgress, 0f)
-            else -> if (backPhase != SinglePaneBackPhase.Idle && !controllerHasValidSnap && !awaitingCommitLanding) singlePaneBackController.resetImmediate()
+            else -> if (backPhase != SinglePaneBackPhase.Idle && !controllerHasValidSnap && !awaitingLanding) singlePaneBackController.resetImmediate()
         }
         if (isActiveDestination) singlePaneSlotTracker.update(paneLayout.layoutMode, currentSlotKey, currentSlotDepth, branchAppState) else singlePaneSlotTracker.clear()
-        if (backPhase == SinglePaneBackPhase.Idle || controllerHasValidSnap || !awaitingCommitLanding) awaitingCommitState = null
+        // 组合离开退场页（落到落地页或跳去别的页）后这次提交不再需要
+        if (!awaitingLanding) singlePaneSlotTracker.clearCommittedExit()
     }
 
     var singlePaneRootLeftPx by remember { mutableFloatStateOf(0f) }
@@ -779,15 +797,14 @@ fun MultiPaneReadingContainer(
     }
 
     val activeLayers = when {
-        effectiveSnap != null && (effectivePhase == SinglePaneBackPhase.Scrubbing ||
-            effectivePhase == SinglePaneBackPhase.Cancelling || effectivePhase == SinglePaneBackPhase.Entering) -> listOf(
+        effectiveSnap != null && effectivePhase == SinglePaneBackPhase.Committing -> listOf(
+            // 等待帧用已提交的落地页状态，appState 落位后同一个 key 无缝接上；正常提交直接用当前分支状态。
+            SinglePaneLayer(effectiveSnap.anchorSlotKey, if (awaitingLanding) committedExit.landingState else branchAppState, isInteractive = true, isTopCard = false),
+            SinglePaneLayer(effectiveSnap.companionSlotKey, effectiveSnap.companionState, isInteractive = false, isTopCard = true),
+        )
+        effectiveSnap != null -> listOf(
             SinglePaneLayer(effectiveSnap.companionSlotKey, effectiveSnap.companionState, isInteractive = false, isTopCard = false),
             SinglePaneLayer(currentSlotKey, branchAppState, isInteractive = true, isTopCard = true),
-        )
-        effectiveSnap != null && (effectivePhase == SinglePaneBackPhase.Committing || awaitingCommit) -> listOf(
-            // 等待帧用 anchorSlotKey + 已算好的落地页状态，appState 落位后同一个 key 无缝接上。
-            SinglePaneLayer(effectiveSnap.anchorSlotKey, awaitingCommitState ?: branchAppState, isInteractive = true, isTopCard = false),
-            SinglePaneLayer(effectiveSnap.companionSlotKey, effectiveSnap.companionState, isInteractive = false, isTopCard = true),
         )
         else -> listOf(SinglePaneLayer(currentSlotKey, branchAppState, isInteractive = true, isTopCard = false))
     }
