@@ -48,6 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
@@ -154,6 +155,15 @@ private fun singlePaneSlotDepth(state: NextAppState, destination: ShellDestinati
     if (sidebarEntry == ShellSidebarEntry.Settings && state.isSettingsDetailOpen) depth += 1
     if (state.selectedThread != null || state.selectedSmsConversation != null) depth += 1
     return depth
+}
+
+/** 满栈 10→10 裁底后退回同一下层页面（10→9）时按页面身份续接进度，非满栈保持原槽位键精确匹配。 */
+private fun SinglePanePredictiveBackController.interruptibleBackProgressMatchingUnderlay(
+    anchorKey: String, underlayKey: String, underlayState: NextAppState, layoutMode: ShellPaneLayoutMode, phases: Set<SinglePaneBackPhase>,
+): Float {
+    val snap = snapshot
+    val companionKey = if (snap != null && isCappedDrilldownBackToSameUnderlay(snap.companionState, underlayState)) snap.companionSlotKey else underlayKey
+    return interruptibleProgressFor(anchorKey, companionKey, layoutMode, phases, 0f)
 }
 
 internal const val MAX_SAVED_DETAIL_STATES: Int = 20
@@ -384,19 +394,24 @@ fun MultiPaneReadingContainer(
             val nextKey = singlePaneSlotKey(nextState, destination, nextSidebar, paneLayout.isSidebar)
             return if (topKey != nextKey) Triple(topKey, nextKey, nextState) else null
         }
+        val scrubBaseProgress = remember(singlePaneBackController) { floatArrayOf(0f) }
         SinglePaneBackHandler(
             enabled = isActiveDestination && backAction != MultiPaneBackAction.PassToSystem,
             onProgress = { p ->
                 if (reducedMotion) return@SinglePaneBackHandler
                 // U35：进度是否继续当前跟手由控制器判定（待落位提交期间返回 false），否则重新起手建快照
-                if (!singlePaneBackController.onScrubProgress(p)) {
-                    resolveBackTarget(hostViewModel.state.value)?.let { (topKey, underlayKey, underlayState) ->
-                        singlePaneBackController.onScrubStart(topKey, underlayKey, underlayState, paneLayout.layoutMode, p)
-                    }
+                if (singlePaneBackController.phase == SinglePaneBackPhase.Scrubbing &&
+                    singlePaneBackController.onScrubProgress((scrubBaseProgress[0] + p).coerceIn(0f, 1f))
+                ) return@SinglePaneBackHandler
+                resolveBackTarget(hostViewModel.state.value)?.let { (topKey, underlayKey, underlayState) ->
+                    val base = singlePaneBackController.interruptibleBackProgressMatchingUnderlay(topKey, underlayKey, underlayState, paneLayout.layoutMode, setOf(SinglePaneBackPhase.Entering))
+                    scrubBaseProgress[0] = base
+                    singlePaneBackController.onScrubStart(topKey, underlayKey, underlayState, paneLayout.layoutMode, (base + p).coerceIn(0f, 1f))
                 }
             },
-            onCancel = { singlePaneBackController.cancelScrub(reducedMotion, singlePaneBackController.consumeSwipeVelocity()) },
+            onCancel = { scrubBaseProgress[0] = 0f; singlePaneBackController.cancelScrub(reducedMotion, singlePaneBackController.consumeSwipeVelocity()) },
             onComplete = {
+                scrubBaseProgress[0] = 0f
                 val releaseVelocity = singlePaneBackController.consumeSwipeVelocity()
                 val target = if (!reducedMotion) resolveBackTarget(hostViewModel.state.value) else null
                 val handled = hostViewModel.handleBack(paneLayout.layoutMode)
@@ -732,7 +747,7 @@ fun MultiPaneReadingContainer(
             currentSlotDepth < prevDepth &&
                 !(singlePaneBackController.pendingCommitVelocity != null && prevDepth - currentSlotDepth > 1) -> PendingSinglePaneTransition(
                 SinglePaneBackPhase.Committing, SinglePaneBackSnapshot(currentSlotKey, prevKey, prevTrackedState, paneLayout.layoutMode),
-                singlePaneBackController.interruptibleProgressFor(prevKey, currentSlotKey, paneLayout.layoutMode, setOf(SinglePaneBackPhase.Entering, SinglePaneBackPhase.Scrubbing, SinglePaneBackPhase.Cancelling), 0f),
+                singlePaneBackController.interruptibleBackProgressMatchingUnderlay(prevKey, currentSlotKey, branchAppState, paneLayout.layoutMode, setOf(SinglePaneBackPhase.Entering, SinglePaneBackPhase.Scrubbing, SinglePaneBackPhase.Cancelling)),
             )
             else -> null
         }
@@ -783,10 +798,11 @@ fun MultiPaneReadingContainer(
             slotState.selectedSmsConversation == null &&
             !(slotSidebar == ShellSidebarEntry.Settings && slotState.isSettingsDetailOpen) &&
             !(destination == ShellDestination.Mine && slotState.activeMineSubPage != null)
-        // U35：根玻璃只挂在可交互层上（无论是否正在过渡），与这页静止时的挂载完全一致。
+        // U35：根玻璃只挂在可交互层上（无论是否正在过渡），与这页静止时的挂载完全一致；二级页补非消费型 hit-test 拦截防止进入期顶页触摸穿透到底层 touchGuard
         val rootGlass = if (applyRootGlass && slotIsRoot && destination != ShellDestination.Forum) listGlassModifier else Modifier
+        val hitTestBlocker = if (slotIsRoot) Modifier else Modifier.pointerInput(Unit) {}
         CompositionLocalProvider(LocalRootSidebarMenuSpec provides if (slotIsRoot) rootSidebarMenu else null) {
-            Box(Modifier.fillMaxSize().then(rootGlass)) {
+            Box(Modifier.fillMaxSize().then(rootGlass).then(hitTestBlocker)) {
                 when {
                     slotState.detailDrilldownStack.isNotEmpty() -> when (val e = slotState.detailDrilldownStack.last()) {
                         is DetailDrilldownEntry.UserProfile -> currentUserProfile(e, true, onDrilldownBack, detailPanePadding)
@@ -838,7 +854,14 @@ fun MultiPaneReadingContainer(
             key(layer.slotKey) {
                 val latestLayerInteractive by rememberUpdatedState(layer.isInteractive)
                 val handleSingleBack = remember(hostViewModel, paneLayout.layoutMode) { { if (latestLayerInteractive) { hostViewModel.handleBack(paneLayout.layoutMode) } } }
-                val handleDrilldownBack = remember(hostViewModel) { { if (latestLayerInteractive) hostViewModel.popDetailDrilldown() } }
+                val handleDrilldownBack = remember(hostViewModel, singlePaneBackController) {
+                    {
+                        if (latestLayerInteractive && hostViewModel.state.value.detailDrilldownStack.isNotEmpty()) {
+                            hostViewModel.popDetailDrilldown()
+                            if (singlePaneBackController.phase == SinglePaneBackPhase.Entering) singlePaneBackController.onCommitReleased(0f)
+                        }
+                    }
+                }
                 val handleMineSubBack = remember(hostViewModel) { { if (latestLayerInteractive) hostViewModel.returnToMineMenu(false) } }
                 Box(
                     modifier = Modifier.singlePaneTransitionLayer(

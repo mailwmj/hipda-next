@@ -1405,6 +1405,380 @@ class ThreadDrilldownNavigationTest {
         assertEquals("满栈返回一级结束后下层短消息必须精确归零", smsRestLeft, smsFinalLeft, 0.5f)
     }
 
+    // ============================================================================================
+    // R-U37 B3：单栏 411dp 满栈(10→10)进入中途被打断（返回键 / 顶栏返回 / 右滑起手），顶页必须从当前位置连续退场不跳回 0
+    // ============================================================================================
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun reviewB3_singlePane411_interruptCappedEnteringWithBackKey_profileSmsAndThreadKeepContinuousExit() {
+        val env = createDrilldownEnv()
+        var dispatcher: OnBackPressedDispatcher? = null
+        composeRule.setContent {
+            dispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+            ProvideGlassEnvironment(state = GlassEnvironmentState.RefractionAndBlur) {
+                CompositionLocalProvider(LocalViewModelStoreOwner provides env.owner) {
+                    NextAppRoot(
+                        settingsFlow = env.harness.settingsRepo.settings,
+                        currentAccountFlow = env.harness.authRepo.currentAccount,
+                        smsUnreadCountFlow = env.harness.smsUnread.asStateFlow(),
+                        notifyUnreadCountFlow = env.harness.notifyUnread.asStateFlow(),
+                        imageLoader = OfflineTestImageLoader,
+                        messagesPaneRenderer = createMessagesRenderer(),
+                        settingsProfilePaneRenderer = createProfileRenderer(),
+                        hostViewModel = env.hostVm,
+                        forumViewModel = env.harness.forumViewModel,
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        val rootWidth = composeRule.onRoot().fetchSemanticsNode().boundsInRoot.width
+        val back = requireNotNull(dispatcher)
+
+        fun assertGlassBudget(label: String) {
+            composeRule.assertGlassSurfaceCountAtMost(HiGlassTokens.MaxGlassSurfacesOnScreen)
+            val audit = auditGlassModifiers(composeRule.onRoot().fetchSemanticsNode().layoutInfo)
+            assertEquals("$label: 不得出现嵌套 LayerBackdrop", 0, audit.nestedLayerBackdropCount)
+            assertTrue("$label: LayerBackdrop 数量不得超 2（实际=${audit.layerBackdropCount}）", audit.layerBackdropCount <= 2)
+        }
+
+        fun assertCappedEnterInterruptContinuous(
+            label: String,
+            enteringText: String,
+            enteringSubstring: Boolean,
+            restLeft: Float,
+            expectedUnderlayTid: String,
+            triggerCappedPush: () -> Unit,
+        ) {
+            assertEquals("$label: 触发前必须处于满栈 10 层", MAX_DETAIL_DRILLDOWN_DEPTH, env.hostVm.state.value.detailDrilldownStack.size)
+            val enterDeltas = mutableListOf<Float>()
+            val afterDeltas = mutableListOf<Float>()
+            var idleFrame = -1
+            composeRule.mainClock.autoAdvance = false
+            try {
+                composeRule.runOnIdle { triggerCappedPush() }
+                repeat(5) { frame ->
+                    composeRule.mainClock.advanceTimeByFrame()
+                    composeRule.onAllNodesWithText(enteringText, substring = enteringSubstring).fetchSemanticsNodes().firstOrNull()?.let { node ->
+                        if (node.boundsInRoot.width > 0f) enterDeltas += node.boundsInRoot.left - restLeft
+                    }
+                    assertGlassBudget("$label 进入第 $frame 帧")
+                }
+                assertTrue("$label: 进入 5 帧应采样到横向位移（enterDeltas=$enterDeltas）", enterDeltas.size >= 2)
+                val beforeDelta = enterDeltas.last()
+                val enteringStep = abs(enterDeltas[enterDeltas.lastIndex - 1] - beforeDelta)
+                assertTrue(
+                    "$label: 打断前顶页应位于进入中途 (0.15w, 0.85w)（before=$beforeDelta, w=$rootWidth, enterDeltas=$enterDeltas）",
+                    beforeDelta > rootWidth * 0.15f && beforeDelta < rootWidth * 0.85f,
+                )
+
+                // 第 5 帧按系统返回键打断满栈进入
+                composeRule.runOnIdle { back.onBackPressed() }
+                var frame = 0
+                while (idleFrame < 0 && frame < 40) {
+                    composeRule.mainClock.advanceTimeByFrame()
+                    frame++
+                    val nodes = composeRule.onAllNodesWithText(enteringText, substring = enteringSubstring).fetchSemanticsNodes()
+                    if (nodes.isEmpty()) {
+                        idleFrame = frame
+                        break
+                    }
+                    val node = nodes.first()
+                    if (node.boundsInRoot.width > 0f) {
+                        afterDeltas += node.boundsInRoot.left - restLeft
+                    }
+                    assertGlassBudget("$label 打断退场第 $frame 帧")
+                }
+                composeRule.mainClock.advanceTimeByFrame()
+
+                assertTrue("$label: 打断退场必须在 40 帧内结束（afterDeltas=$afterDeltas）", idleFrame > 0)
+                assertTrue("$label: 打断退场必须采样到连续退出帧（before=$beforeDelta, after=$afterDeltas）", afterDeltas.isNotEmpty())
+                val firstAfter = afterDeltas.first()
+                assertTrue(
+                    "$label: 打断满栈进入首帧不得跳回 0（before=$beforeDelta, after=$afterDeltas）",
+                    firstAfter >= beforeDelta - 1f,
+                )
+                val maxStep = maxOf(enteringStep * 1.5f, rootWidth * 0.25f)
+                assertTrue(
+                    "$label: 打断后首帧步进不得异常跳变（before=$beforeDelta, firstAfter=$firstAfter, maxStep=$maxStep, after=$afterDeltas）",
+                    firstAfter - beforeDelta <= maxStep,
+                )
+                for (i in 1 until afterDeltas.size) {
+                    assertTrue(
+                        "$label: 打断退场位移必须单调不减：${afterDeltas[i - 1]} -> ${afterDeltas[i]}，全部=$afterDeltas",
+                        afterDeltas[i] >= afterDeltas[i - 1] - 0.5f,
+                    )
+                }
+                assertTrue(
+                    "$label: 打断退场不得出现回跳至打断位置之前的帧（before=$beforeDelta, after=$afterDeltas）",
+                    afterDeltas.none { it < beforeDelta - 1f },
+                )
+                assertTrue(
+                    "$label: 打断退场末帧应推进接近整屏宽（rootWidth=$rootWidth, after=$afterDeltas）",
+                    afterDeltas.last() > rootWidth * 0.85f,
+                )
+            } finally {
+                composeRule.mainClock.autoAdvance = true
+            }
+            composeRule.waitForIdle()
+            assertEquals("$label: 打断后栈长应退为 9", MAX_DETAIL_DRILLDOWN_DEPTH - 1, env.hostVm.state.value.detailDrilldownStack.size)
+            assertEquals("$label: 打断后应回到进入前旧帖 $expectedUnderlayTid", expectedUnderlayTid, env.hostVm.state.value.visibleThread?.tid)
+            composeRule.onNodeWithText("pid=${expectedUnderlayTid}_1", substring = true).assertIsDisplayed()
+        }
+
+        // 建立根帖 1000 + 满栈 10 篇详情内帖子 [2001..2010]
+        composeRule.runOnIdle {
+            env.hostVm.openThread(ThreadNavArgs("1000", "根帖1000", 2))
+            for (i in 1..MAX_DETAIL_DRILLDOWN_DEPTH) {
+                val tid = (2000 + i).toString()
+                env.hostVm.openThreadInDetail(ThreadNavArgs(tid, "测试帖子标题 $tid", 2))
+            }
+        }
+        composeRule.waitForIdle()
+        val threadRestLeft = composeRule.onNodeWithText("pid=2010_1", substring = true).fetchSemanticsNode().boundsInRoot.left
+
+        // 1. 满栈推资料页 (10→10) 中途按系统返回键打断
+        assertCappedEnterInterruptContinuous(
+            label = "返回键打断满栈推资料页",
+            enteringText = "资料页:楼层作者42",
+            enteringSubstring = false,
+            restLeft = 0f,
+            expectedUnderlayTid = "2010",
+        ) {
+            env.hostVm.pushUserProfile("42", "楼层作者42")
+        }
+
+        // 补回满栈 10 层：[2002..2010, 2011]
+        composeRule.runOnIdle { env.hostVm.openThreadInDetail(ThreadNavArgs("2011", "测试帖子标题 2011", 2)) }
+        composeRule.waitForIdle()
+
+        // 2. 满栈推短消息 (10→10) 中途按系统返回键打断
+        assertCappedEnterInterruptContinuous(
+            label = "返回键打断满栈推短消息",
+            enteringText = "短消息对话:77",
+            enteringSubstring = false,
+            restLeft = 0f,
+            expectedUnderlayTid = "2011",
+        ) {
+            env.hostVm.pushSmsConversation(SmsConversationArgs("77", "好友77"))
+        }
+
+        // 补回满栈 10 层：[2003..2011, 2012]
+        composeRule.runOnIdle { env.hostVm.openThreadInDetail(ThreadNavArgs("2012", "测试帖子标题 2012", 2)) }
+        composeRule.waitForIdle()
+
+        // 3. 满栈详情内开新帖 2013 (10→10) 中途按系统返回键打断
+        assertCappedEnterInterruptContinuous(
+            label = "返回键打断满栈开新帖",
+            enteringText = "pid=2013_1",
+            enteringSubstring = true,
+            restLeft = threadRestLeft,
+            expectedUnderlayTid = "2012",
+        ) {
+            env.hostVm.openThreadInDetail(ThreadNavArgs("2013", "测试帖子标题 2013", 2))
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun reviewB3_singlePane411_interruptCappedEnteringWithTopBarBackAndRightSwipe_keepsContinuousExit() {
+        val env = createDrilldownEnv()
+        var touchSlop = 0f
+        composeRule.setContent {
+            touchSlop = LocalViewConfiguration.current.touchSlop
+            ProvideGlassEnvironment(state = GlassEnvironmentState.RefractionAndBlur) {
+                CompositionLocalProvider(LocalViewModelStoreOwner provides env.owner) {
+                    NextAppRoot(
+                        settingsFlow = env.harness.settingsRepo.settings,
+                        currentAccountFlow = env.harness.authRepo.currentAccount,
+                        smsUnreadCountFlow = env.harness.smsUnread.asStateFlow(),
+                        notifyUnreadCountFlow = env.harness.notifyUnread.asStateFlow(),
+                        imageLoader = OfflineTestImageLoader,
+                        messagesPaneRenderer = createMessagesRenderer(),
+                        settingsProfilePaneRenderer = createProfileRenderer(),
+                        hostViewModel = env.hostVm,
+                        forumViewModel = env.harness.forumViewModel,
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        val rootWidth = composeRule.onRoot().fetchSemanticsNode().boundsInRoot.width
+
+        // 建立根帖 1000 + 满栈 10 篇详情内帖子 [2001..2010]
+        composeRule.runOnIdle {
+            env.hostVm.openThread(ThreadNavArgs("1000", "根帖1000", 2))
+            for (i in 1..MAX_DETAIL_DRILLDOWN_DEPTH) {
+                val tid = (2000 + i).toString()
+                env.hostVm.openThreadInDetail(ThreadNavArgs(tid, "测试帖子标题 $tid", 2))
+            }
+        }
+        composeRule.waitForIdle()
+        val threadRestLeft = composeRule.onNodeWithText("pid=2010_1", substring = true).fetchSemanticsNode().boundsInRoot.left
+
+        // 1. 顶栏返回按钮打断满栈开新帖 2011 进入
+        run {
+            val enterDeltas = mutableListOf<Float>()
+            val afterDeltas = mutableListOf<Float>()
+            var idleFrame = -1
+            composeRule.mainClock.autoAdvance = false
+            try {
+                composeRule.runOnIdle { env.hostVm.openThreadInDetail(ThreadNavArgs("2011", "测试帖子标题 2011", 2)) }
+                repeat(5) {
+                    composeRule.mainClock.advanceTimeByFrame()
+                    composeRule.onAllNodesWithText("pid=2011_1", substring = true).fetchSemanticsNodes().firstOrNull()?.let { node ->
+                        if (node.boundsInRoot.width > 0f) enterDeltas += node.boundsInRoot.left - threadRestLeft
+                    }
+                }
+                val beforeDelta = enterDeltas.last()
+                val enteringStep = abs(enterDeltas[enterDeltas.lastIndex - 1] - beforeDelta)
+                assertTrue("顶栏打断前应处于进入中途（before=$beforeDelta）", beforeDelta > rootWidth * 0.15f && beforeDelta < rootWidth * 0.85f)
+
+                val backMatcher = SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("返回"))
+                val backNodes = composeRule.onAllNodes(backMatcher).fetchSemanticsNodes()
+                val topBackIdx = backNodes.indices.maxBy { backNodes[it].boundsInRoot.left }
+                composeRule.onAllNodes(backMatcher)[topBackIdx].performSemanticsAction(SemanticsActions.OnClick)
+
+                var frame = 0
+                while (idleFrame < 0 && frame < 40) {
+                    composeRule.mainClock.advanceTimeByFrame()
+                    frame++
+                    val nodes = composeRule.onAllNodesWithText("pid=2011_1", substring = true).fetchSemanticsNodes()
+                    if (nodes.isEmpty()) {
+                        idleFrame = frame
+                        break
+                    }
+                    val node = nodes.first()
+                    if (node.boundsInRoot.width > 0f) afterDeltas += node.boundsInRoot.left - threadRestLeft
+                }
+                composeRule.mainClock.advanceTimeByFrame()
+
+                assertTrue("顶栏返回打断应在 40 帧内完成退场", idleFrame > 0)
+                assertTrue("顶栏返回打断首帧不得跳回 0（before=$beforeDelta, after=$afterDeltas）", afterDeltas.first() >= beforeDelta - 1f)
+                assertTrue(
+                    "顶栏返回打断首帧步进应平滑（before=$beforeDelta, after=$afterDeltas）",
+                    afterDeltas.first() - beforeDelta <= maxOf(enteringStep * 1.5f, rootWidth * 0.25f),
+                )
+                for (i in 1 until afterDeltas.size) {
+                    assertTrue("顶栏返回打断退场必须单调不减（after=$afterDeltas）", afterDeltas[i] >= afterDeltas[i - 1] - 0.5f)
+                }
+                assertTrue("顶栏返回打断末帧应推进接近屏宽（after=$afterDeltas）", afterDeltas.last() > rootWidth * 0.85f)
+            } finally {
+                composeRule.mainClock.autoAdvance = true
+            }
+            composeRule.waitForIdle()
+            assertEquals(MAX_DETAIL_DRILLDOWN_DEPTH - 1, env.hostVm.state.value.detailDrilldownStack.size)
+            assertEquals("2010", env.hostVm.state.value.visibleThread?.tid)
+        }
+
+        // 2. 右滑起手打断满栈推资料页进入（并验证短消息满栈右滑起手同样连续）
+        fun assertRightSwipeInterruptsCappedEnterContinuously(
+            label: String,
+            enteringText: String,
+            expectedUnderlayTid: String,
+            triggerCappedPush: () -> Unit,
+        ) {
+            assertEquals(MAX_DETAIL_DRILLDOWN_DEPTH, env.hostVm.state.value.detailDrilldownStack.size)
+            val enterDeltas = mutableListOf<Float>()
+            val afterDeltas = mutableListOf<Float>()
+            var idleFrame = -1
+            composeRule.mainClock.autoAdvance = false
+            try {
+                composeRule.runOnIdle { triggerCappedPush() }
+                repeat(5) {
+                    composeRule.mainClock.advanceTimeByFrame()
+                    composeRule.onAllNodesWithText(enteringText).fetchSemanticsNodes().firstOrNull()?.let { node ->
+                        if (node.boundsInRoot.width > 0f) enterDeltas += node.boundsInRoot.left
+                    }
+                }
+                val beforeDelta = enterDeltas.last()
+                assertTrue("$label: 打断前应处于进入中途（before=$beforeDelta）", beforeDelta > rootWidth * 0.15f && beforeDelta < rootWidth * 0.85f)
+
+                // 在进入中的顶页表面右滑起手越过 touchSlop -> 跟手继续右滑 -> 快甩松手提交
+                composeRule.onRoot().performTouchInput {
+                    down(Offset(beforeDelta + 20f, height * 0.50f))
+                    moveBy(Offset(touchSlop + 20f, 0f), delayMillis = 1L)
+                }
+                composeRule.mainClock.advanceTimeByFrame()
+                val scrubStartDelta = composeRule.onNodeWithText(enteringText).fetchSemanticsNode().boundsInRoot.left
+                afterDeltas += scrubStartDelta
+                assertTrue(
+                    "$label: 右滑起手首帧不得跳回 0（before=$beforeDelta, scrubStart=$scrubStartDelta）",
+                    scrubStartDelta >= beforeDelta - 1f,
+                )
+                assertTrue(
+                    "$label: 右滑起手首帧位移增量应与手指拖拽匹配（before=$beforeDelta, scrubStart=$scrubStartDelta）",
+                    scrubStartDelta - beforeDelta <= rootWidth * 0.25f,
+                )
+
+                composeRule.onRoot().performTouchInput {
+                    moveBy(Offset(width * 0.14f, 0f), delayMillis = 16L)
+                }
+                composeRule.mainClock.advanceTimeByFrame()
+                val scrubMidDelta = composeRule.onNodeWithText(enteringText).fetchSemanticsNode().boundsInRoot.left
+                afterDeltas += scrubMidDelta
+                assertTrue("$label: 右滑跟手应单调向右（start=$scrubStartDelta, mid=$scrubMidDelta）", scrubMidDelta >= scrubStartDelta - 0.5f)
+
+                composeRule.onRoot().performTouchInput {
+                    moveBy(Offset(width * 0.15f, 0f), delayMillis = 16L)
+                    up()
+                }
+                var frame = 0
+                while (idleFrame < 0 && frame < 40) {
+                    composeRule.mainClock.advanceTimeByFrame()
+                    frame++
+                    val nodes = composeRule.onAllNodesWithText(enteringText).fetchSemanticsNodes()
+                    if (nodes.isEmpty()) {
+                        idleFrame = frame
+                        break
+                    }
+                    val node = nodes.first()
+                    if (node.boundsInRoot.width > 0f) afterDeltas += node.boundsInRoot.left
+                }
+                composeRule.mainClock.advanceTimeByFrame()
+
+                assertTrue("$label: 右滑提交后应在 40 帧内完成退场（after=$afterDeltas）", idleFrame > 0)
+                for (i in 1 until afterDeltas.size) {
+                    assertTrue(
+                        "$label: 右滑起手至退场全程位移必须单调不减（${afterDeltas[i - 1]} -> ${afterDeltas[i]}，全部=$afterDeltas）",
+                        afterDeltas[i] >= afterDeltas[i - 1] - 0.5f,
+                    )
+                }
+                assertTrue("$label: 全程不得回跳至打断前位置左侧（before=$beforeDelta, after=$afterDeltas）", afterDeltas.none { it < beforeDelta - 1f })
+            } finally {
+                composeRule.mainClock.autoAdvance = true
+            }
+            composeRule.waitForIdle()
+            assertEquals("$label: 退场后栈长应为 9", MAX_DETAIL_DRILLDOWN_DEPTH - 1, env.hostVm.state.value.detailDrilldownStack.size)
+            assertEquals("$label: 退场后应回到旧帖 $expectedUnderlayTid", expectedUnderlayTid, env.hostVm.state.value.visibleThread?.tid)
+        }
+
+        // 补回满栈 10 层：[2002..2010, 2012]
+        composeRule.runOnIdle { env.hostVm.openThreadInDetail(ThreadNavArgs("2012", "测试帖子标题 2012", 2)) }
+        composeRule.waitForIdle()
+        assertRightSwipeInterruptsCappedEnterContinuously(
+            label = "右滑起手打断满栈推资料页",
+            enteringText = "资料页:楼层作者42",
+            expectedUnderlayTid = "2012",
+        ) {
+            env.hostVm.pushUserProfile("42", "楼层作者42")
+        }
+
+        // 补回满栈 10 层：[2003..2010, 2012, 2013]
+        composeRule.runOnIdle { env.hostVm.openThreadInDetail(ThreadNavArgs("2013", "测试帖子标题 2013", 2)) }
+        composeRule.waitForIdle()
+        assertRightSwipeInterruptsCappedEnterContinuously(
+            label = "右滑起手打断满栈推短消息",
+            enteringText = "短消息对话:77",
+            expectedUnderlayTid = "2013",
+        ) {
+            env.hostVm.pushSmsConversation(SmsConversationArgs("77", "好友77"))
+        }
+    }
+
     private class DrilldownThreadDetailRepository(
         private val singlePageTids: Set<String> = emptySet(),
     ) : ThreadDetailRepository {

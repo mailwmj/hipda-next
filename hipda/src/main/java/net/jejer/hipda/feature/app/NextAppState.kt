@@ -110,6 +110,20 @@ internal fun isCappedDrilldownForwardPush(prev: NextAppState, next: NextAppState
 }
 
 /**
+ * 判定单栏满栈压入（10→10）裁底后退回一级（10→9）是否仍回到进入前同一下层页面：
+ * 进入前的 10 层下层栈去掉被裁掉的最底项（下标 0）后与返回后的 9 层栈一致，且根详情不变。
+ */
+internal fun isCappedDrilldownBackToSameUnderlay(enteringUnderlay: NextAppState, backTarget: NextAppState): Boolean {
+    val underlayStack = enteringUnderlay.detailDrilldownStack
+    val targetStack = backTarget.detailDrilldownStack
+    return underlayStack.size == MAX_DETAIL_DRILLDOWN_DEPTH &&
+        targetStack.size == MAX_DETAIL_DRILLDOWN_DEPTH - 1 &&
+        enteringUnderlay.selectedThread == backTarget.selectedThread &&
+        enteringUnderlay.selectedSmsConversation == backTarget.selectedSmsConversation &&
+        underlayStack.subList(1, underlayStack.size) == targetStack
+}
+
+/**
  * 详情内打开帖子（帖内链接、资料页「TA 的帖子」）纯状态转移：
  * - 空右栏（既无根帖/会话、也无下钻栈）退化为替换根帖子；
  * - 目标 tid 等于根帖或下钻栈内某个帖子时，截断到该层并重盖 [navSeq]（保留原层非空元数据）；

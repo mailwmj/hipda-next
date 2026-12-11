@@ -505,6 +505,54 @@ class ThreadDrilldownStateMachineTest {
         assertFalse("无关满栈替换不得判定为前进压栈", isCappedDrilldownForwardPush(fullState, unrelatedFull))
     }
 
+    /** R-U37 B3 单元：验证 `isCappedDrilldownBackToSameUnderlay` 只在满栈裁底后退回一级（10→9）且回到进入前同一下层时为真。 */
+    @Test
+    fun reviewB3_isCappedDrilldownBackToSameUnderlay_matchesOnlyOneStepBackAfterCappedPush() {
+        val rootThread = ThreadNavArgs("1000", "根帖1000", 2, navSeq = 1L)
+        val fullStack = (1..MAX_DETAIL_DRILLDOWN_DEPTH).map { i ->
+            DetailDrilldownEntry.Thread(ThreadNavArgs("20${i.toString().padStart(2, '0')}", "下钻帖$i", 2, navSeq = i.toLong()))
+        }
+        val enteringUnderlay = NextAppState(selectedThread = rootThread, detailDrilldownStack = fullStack)
+
+        // 正例：满栈推资料/短消息/新帖后各退回一级（10→9），都精确回到进入前同一下层
+        val afterCappedProfile = enteringUnderlay.copy(
+            detailDrilldownStack = fullStack.pushDrilldownCapped(DetailDrilldownEntry.UserProfile("42", "alice", navId = 1L)),
+        )
+        val afterCappedSms = enteringUnderlay.copy(
+            detailDrilldownStack = fullStack.pushDrilldownCapped(DetailDrilldownEntry.SmsConversation(SmsConversationArgs("77", "bob"))),
+        )
+        val afterCappedThread = applyDetailThreadDrilldown(enteringUnderlay, ThreadNavArgs("2099", "新帖2099", 2), navSeq = 99L)
+
+        for ((label, pushed) in listOf("资料页" to afterCappedProfile, "短消息" to afterCappedSms, "新帖" to afterCappedThread)) {
+            val poppedOnce = pushed.copy(detailDrilldownStack = pushed.detailDrilldownStack.dropLast(1))
+            assertTrue("满栈推$label 后退回一级应识别为同一下层", isCappedDrilldownBackToSameUnderlay(enteringUnderlay, poppedOnce))
+        }
+
+        // 正例：短消息根与空根同样成立
+        val smsRootUnderlay = NextAppState(selectedSmsConversation = SmsConversationArgs("9", "root"), detailDrilldownStack = fullStack)
+        assertTrue(isCappedDrilldownBackToSameUnderlay(smsRootUnderlay, smsRootUnderlay.copy(detailDrilldownStack = fullStack.drop(1))))
+        val emptyRootUnderlay = NextAppState(detailDrilldownStack = fullStack)
+        assertTrue(isCappedDrilldownBackToSameUnderlay(emptyRootUnderlay, emptyRootUnderlay.copy(detailDrilldownStack = fullStack.drop(1))))
+
+        // 反例：非满栈进入（9→10 后退回 9）、连退两级（10→8）、截栈（10→5）、同深度（10→10）、换根、无关 9 层栈
+        val nonFullUnderlay = enteringUnderlay.copy(detailDrilldownStack = fullStack.dropLast(1))
+        assertFalse("非满栈 9 层下层不应命中裁底特例", isCappedDrilldownBackToSameUnderlay(nonFullUnderlay, nonFullUnderlay))
+        val poppedTwice = afterCappedProfile.copy(detailDrilldownStack = afterCappedProfile.detailDrilldownStack.dropLast(2))
+        assertFalse("退回两级（10→8）不得误判为同一下层", isCappedDrilldownBackToSameUnderlay(enteringUnderlay, poppedTwice))
+        val truncated = applyDetailThreadDrilldown(afterCappedThread, ThreadNavArgs("2005", targetPid = "p_5"), navSeq = 100L)
+        assertFalse("同帖截栈不得误判为同一下层", isCappedDrilldownBackToSameUnderlay(enteringUnderlay, truncated))
+        assertFalse("同深度 10→10 不得误判为退回下层", isCappedDrilldownBackToSameUnderlay(enteringUnderlay, afterCappedProfile))
+        val poppedRootChanged = afterCappedProfile.copy(
+            selectedThread = rootThread.copy(tid = "9999"),
+            detailDrilldownStack = afterCappedProfile.detailDrilldownStack.dropLast(1),
+        )
+        assertFalse("根帖变化不得判定为同一下层", isCappedDrilldownBackToSameUnderlay(enteringUnderlay, poppedRootChanged))
+        val unrelatedNine = enteringUnderlay.copy(
+            detailDrilldownStack = (51..59).map { i -> DetailDrilldownEntry.Thread(ThreadNavArgs("$i", "无关$i", 2)) },
+        )
+        assertFalse("无关 9 层栈不得误判为同一下层", isCappedDrilldownBackToSameUnderlay(enteringUnderlay, unrelatedNine))
+    }
+
     /**
      * 验收 4（跨帖异步，MockWebServer + 真实 DefaultThreadDetailRepository）：
      * 从根帖 A 触发 `applyInDetailLink(Thread(B, page=2))`、`applyInDetailLink(ThreadLastPage(B))`、
