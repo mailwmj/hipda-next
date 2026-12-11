@@ -102,8 +102,13 @@ import net.jejer.hipda.ui.shell.toShellDestination
 private sealed interface RightPaneSlot {
     val depth: Int
     val slotKey: Any
+    val threadTid: String? get() = null
     data object Empty : RightPaneSlot { override val depth = 0; override val slotKey = "empty" }
-    data class Thread(val args: ThreadNavArgs) : RightPaneSlot { override val depth = 0; override val slotKey = "thread:${args.tid}" }
+    data class Thread(val args: ThreadNavArgs) : RightPaneSlot {
+        override val depth = 0
+        override val slotKey = "thread:${args.tid}"
+        override val threadTid = args.tid
+    }
     data class SmsConversation(val args: SmsConversationArgs) : RightPaneSlot { override val depth = 0; override val slotKey = "sms:${args.uid}" }
     data object Settings : RightPaneSlot { override val depth = 0; override val slotKey = "settings" }
     data class MineSubList(val entry: ShellSidebarEntry) : RightPaneSlot { override val depth = 0; override val slotKey = "mine:${sidebarSaveableKey(entry)}" }
@@ -111,7 +116,9 @@ private sealed interface RightPaneSlot {
         override val slotKey: Any = when (entry) {
             is DetailDrilldownEntry.UserProfile -> "drill:$depth:u:${entry.uid}:${entry.navId}"
             is DetailDrilldownEntry.SmsConversation -> "drill:$depth:s:${entry.args.uid}"
+            is DetailDrilldownEntry.Thread -> "drill:$depth:t:${entry.args.tid}"
         }
+        override val threadTid: String? = (entry as? DetailDrilldownEntry.Thread)?.args?.tid
     }
 }
 
@@ -128,6 +135,7 @@ private fun singlePaneSlotKey(
     state.detailDrilldownStack.isNotEmpty() -> when (val e = state.detailDrilldownStack.last()) {
         is DetailDrilldownEntry.UserProfile -> "single:drill:${state.detailDrilldownStack.size}:u:${e.uid}:${e.navId}"
         is DetailDrilldownEntry.SmsConversation -> "single:drill:${state.detailDrilldownStack.size}:s:${e.args.uid}"
+        is DetailDrilldownEntry.Thread -> "single:drill:${state.detailDrilldownStack.size}:t:${e.args.tid}"
     }
     state.selectedThread != null -> "single:thread:${state.selectedThread.tid}"
     state.selectedSmsConversation != null -> "single:sms:${state.selectedSmsConversation.uid}"
@@ -167,6 +175,13 @@ class MultiPaneSlotHolder internal constructor(
     internal val detailMovables = LinkedHashMap<String, @Composable (ThreadNavArgs, DetailChromeSpec, PaddingValues, () -> Unit) -> Unit>()
     private val savedDetailLru = LinkedHashMap<String, Unit>(savedDetailLimit + 1, 0.75f, true)
     private val mountedDetailCounts = HashMap<String, Int>()
+
+    internal fun updateActiveThreadTids(tids: Set<String>) {
+        if (activeThreadTids == tids) return
+        activeThreadTids = tids
+        detailMovables.keys.removeAll { it !in tids && (mountedDetailCounts[it] ?: 0) == 0 }
+        evictExcessSavedDetailStates()
+    }
 
     private fun onDetailStateMounted(tid: String) {
         mountedDetailCounts[tid] = (mountedDetailCounts[tid] ?: 0) + 1
@@ -286,7 +301,7 @@ fun MultiPaneReadingContainer(
     val latestOnMiddleWidthChange by rememberUpdatedState(onMiddleWidthChange)
     if (isActiveDestination) {
         slotHolder.detailRenderer = detailContent
-        slotHolder.activeThreadTids = appState.activeThreadTids()
+        slotHolder.updateActiveThreadTids(appState.activeThreadTids())
     }
 
     val secondaryMovables = remember(saveableStateHolder) {
@@ -419,6 +434,9 @@ fun MultiPaneReadingContainer(
     val rootDetailChrome = remember(paneLayout.hasDetailPane, fullScreenToggle, suppressDetailBottomGlass) {
         DetailChromeSpec(!paneLayout.hasDetailPane, fullScreenToggle, suppressBottomGlass = suppressDetailBottomGlass)
     }
+    val drilldownDetailChrome = remember(fullScreenToggle, suppressDetailBottomGlass) {
+        DetailChromeSpec(showBack = true, fullScreenState = fullScreenToggle, suppressBottomGlass = suppressDetailBottomGlass)
+    }
 
     val listPaneTitle = stringResource(R.string.shell_pane_list_title)
     val detailPaneTitle = stringResource(R.string.shell_pane_detail_title)
@@ -455,9 +473,16 @@ fun MultiPaneReadingContainer(
             },
             label = "MultiPaneRightSlot",
         ) { target ->
+            val yieldThreadMovable = target.threadTid != null &&
+                target.slotKey != currentSlot.slotKey &&
+                target.threadTid == currentSlot.threadTid
             when (target) {
                 RightPaneSlot.Empty -> Box(Modifier.fillMaxSize(), Alignment.Center) { HiEmptyState(emptyText, icon = emptyIcon) }
-                is RightPaneSlot.Thread -> detailMovableFor(target.args.tid)(target.args, rootDetailChrome, padding) { hostViewModel.handleBack(paneLayout.layoutMode) }
+                is RightPaneSlot.Thread -> if (yieldThreadMovable) {
+                    Box(Modifier.fillMaxSize())
+                } else {
+                    detailMovableFor(target.args.tid)(target.args, rootDetailChrome, padding) { hostViewModel.handleBack(paneLayout.layoutMode) }
+                }
                 is RightPaneSlot.SmsConversation -> currentSmsConversation(target.args, !paneLayout.hasDetailPane, { hostViewModel.handleBack(paneLayout.layoutMode) }, padding)
                 RightPaneSlot.Settings -> currentSettingsDetail(padding)
                 is RightPaneSlot.MineSubList -> {
@@ -471,6 +496,11 @@ fun MultiPaneReadingContainer(
                 is RightPaneSlot.Drilldown -> when (val e = target.entry) {
                     is DetailDrilldownEntry.UserProfile -> currentUserProfile(e, true, hostViewModel::popDetailDrilldown, padding)
                     is DetailDrilldownEntry.SmsConversation -> currentSmsConversation(e.args, true, hostViewModel::popDetailDrilldown, padding)
+                    is DetailDrilldownEntry.Thread -> if (yieldThreadMovable) {
+                        Box(Modifier.fillMaxSize())
+                    } else {
+                        detailMovableFor(e.args.tid)(e.args, drilldownDetailChrome, padding, hostViewModel::popDetailDrilldown)
+                    }
                 }
             }
         }
@@ -679,9 +709,12 @@ fun MultiPaneReadingContainer(
         backSnap != null && backSnap.layoutMode == paneLayout.layoutMode &&
         backSnap.anchorSlotKey == currentSlotKey && backSnap.companionSlotKey != currentSlotKey
     val prevTrackedState = singlePaneSlotTracker.state
+    val sameVisibleThread = branchAppState.visibleThread?.tid != null &&
+        branchAppState.visibleThread?.tid == prevTrackedState?.visibleThread?.tid
     val pendingTransition = if (isActiveDestination && !reducedMotion && singlePaneSlotTracker.active &&
         singlePaneSlotTracker.layoutMode == paneLayout.layoutMode &&
         singlePaneSlotTracker.slotKey != currentSlotKey && prevTrackedState != null &&
+        !sameVisibleThread &&
         !(backPhase == SinglePaneBackPhase.Committing && controllerHasValidSnap)
     ) {
         val prevKey = singlePaneSlotTracker.slotKey; val prevDepth = singlePaneSlotTracker.depth
@@ -756,6 +789,7 @@ fun MultiPaneReadingContainer(
                     slotState.detailDrilldownStack.isNotEmpty() -> when (val e = slotState.detailDrilldownStack.last()) {
                         is DetailDrilldownEntry.UserProfile -> currentUserProfile(e, true, onDrilldownBack, detailPanePadding)
                         is DetailDrilldownEntry.SmsConversation -> currentSmsConversation(e.args, true, onDrilldownBack, detailPanePadding)
+                        is DetailDrilldownEntry.Thread -> detailMovableFor(e.args.tid)(e.args, drilldownDetailChrome, detailPanePadding, onDrilldownBack)
                     }
                     slotState.selectedThread != null -> detailMovableFor(slotState.selectedThread.tid)(slotState.selectedThread, rootDetailChrome, detailPanePadding, onBackAction)
                     slotState.selectedSmsConversation != null -> currentSmsConversation(slotState.selectedSmsConversation, true, onBackAction, detailPanePadding)

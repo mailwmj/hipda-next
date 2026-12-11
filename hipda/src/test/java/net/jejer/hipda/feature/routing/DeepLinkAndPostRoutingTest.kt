@@ -584,19 +584,22 @@ class DeepLinkAndPostRoutingTest {
         composeRule.waitForIdle()
         assertEquals(listOf(DetailDrilldownEntry.UserProfile("10000", "")), harness.hostViewModel.state.value.detailDrilldownStack)
 
-        // 3. 引用块内站内跳楼链接应用内直达帖子+楼层，0 外部打开
+        // 3. 引用块内站内跳楼链接应用内直达帖子+楼层（已有资料下钻时压入右栏下钻栈），0 外部打开
         composeRule.onNodeWithText("https://www.4d4y.com/forum/redirect.php?goto=findpost&ptid=3474137&pid=74880921")
             .assertIsDisplayed().performTouchInput { click(Offset(12f, centerY)) }
         composeRule.waitForIdle()
-        assertEquals("3474137", harness.hostViewModel.state.value.selectedThread?.tid)
-        assertEquals("74880921", harness.hostViewModel.state.value.selectedThread?.targetPid)
+        assertEquals("3474137", harness.hostViewModel.state.value.visibleThread?.tid)
+        assertEquals("74880921", harness.hostViewModel.state.value.visibleThread?.targetPid)
+        assertEquals(2, harness.hostViewModel.state.value.detailDrilldownStack.size)
+        assertEquals(DetailDrilldownEntry.UserProfile("10000", ""), harness.hostViewModel.state.value.detailDrilldownStack[0])
 
-        // 4. 站内帖子链接应用内打开帖子，0 外部打开
+        // 4. 站内帖子链接应用内压入下钻栈打开帖子，0 外部打开
         composeRule.runOnIdle { harness.hostViewModel.openLoginOverlay() }
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Thread2602293").assertIsDisplayed().performTouchInput { click(Offset(12f, centerY)) }
         composeRule.waitForIdle()
-        assertEquals("2602293", harness.hostViewModel.state.value.selectedThread?.tid)
+        assertEquals("2602293", harness.hostViewModel.state.value.visibleThread?.tid)
+        assertEquals(3, harness.hostViewModel.state.value.detailDrilldownStack.size)
 
         // 5. 站内版块链接应用内切到版块 6，0 外部打开
         composeRule.runOnIdle { harness.hostViewModel.openLoginOverlay() }

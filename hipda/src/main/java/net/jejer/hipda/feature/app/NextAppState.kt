@@ -15,7 +15,10 @@ import net.jejer.hipda.ui.shell.ShellSidebarEntrySaver
 /** 源码兼容别名：正式枚举位于 `feature/common/ReadingNavContracts.kt`。 */
 typealias SettingsGroup = net.jejer.hipda.feature.common.SettingsGroup
 
-/** 右栏独立下钻栈条目（product-design.md §4.2：帖子 → 用户资料 → 短消息对话）。 */
+/** 右栏下钻栈最大深度：超出时丢弃最底下（下标 0）的条目。 */
+const val MAX_DETAIL_DRILLDOWN_DEPTH: Int = 10
+
+/** 右栏独立下钻栈条目（product-design.md §4.2：帖子 → 用户资料 / 短消息对话 / 站内链接的另一篇帖子）。 */
 @Immutable
 sealed interface DetailDrilldownEntry {
     @Immutable
@@ -23,6 +26,9 @@ sealed interface DetailDrilldownEntry {
 
     @Immutable
     data class SmsConversation(val args: SmsConversationArgs) : DetailDrilldownEntry
+
+    @Immutable
+    data class Thread(val args: ThreadNavArgs) : DetailDrilldownEntry
 }
 
 /** 新版应用单一导航与阅读状态源（供单栏、图标轨、铰链双栏与三栏共享，无合成跨形态路由）。 */
@@ -59,13 +65,87 @@ data class NextAppState(
             (selectedDestination == ShellDestination.Mine && activeMineSubPage != null) ||
             (selectedSidebarEntry == ShellSidebarEntry.Settings && isSettingsDetailOpen)
 
-    /** 收集当前活跃的帖子 `tid`，供 `ViewModelStore` 精准清理。 */
-    fun activeThreadTids(): Set<String> = selectedThread?.tid?.let(::setOf) ?: emptySet()
+    /** 当前对用户可见的帖子：下钻栈顶是帖子时取栈顶，栈空时取根帖子，栈顶是资料/短消息时为 `null`。 */
+    val visibleThread: ThreadNavArgs?
+        get() = when (val top = detailDrilldownStack.lastOrNull()) {
+            null -> selectedThread
+            is DetailDrilldownEntry.Thread -> top.args
+            is DetailDrilldownEntry.UserProfile,
+            is DetailDrilldownEntry.SmsConversation,
+            -> null
+        }
+
+    /** 收集当前活跃的帖子 `tid`（根帖子与下钻栈内全部帖子），供 `ViewModelStore` 精准清理。 */
+    fun activeThreadTids(): Set<String> = buildSet {
+        selectedThread?.tid?.let(::add)
+        detailDrilldownStack.forEach { entry ->
+            if (entry is DetailDrilldownEntry.Thread) add(entry.args.tid)
+        }
+    }
 
     companion object {
         const val DEFAULT_FORUM_FID: Int = 2
     }
 }
+
+/** 向下钻栈压入条目并遵守深度上限（超出时丢弃最底下即下标 0 的条目）。 */
+internal fun List<DetailDrilldownEntry>.pushDrilldownCapped(
+    entry: DetailDrilldownEntry,
+    maxDepth: Int = MAX_DETAIL_DRILLDOWN_DEPTH,
+): List<DetailDrilldownEntry> {
+    val next = this + entry
+    return if (next.size > maxDepth) next.drop(next.size - maxDepth) else next
+}
+
+/**
+ * 详情内打开帖子（帖内链接、资料页「TA 的帖子」）纯状态转移：
+ * - 空右栏（既无根帖/会话、也无下钻栈）退化为替换根帖子；
+ * - 目标 tid 等于根帖或下钻栈内某个帖子时，截断到该层并重盖 [navSeq]（保留原层非空元数据）；
+ * - 否则压入栈顶并遵守 [maxDepth] 裁底规则。
+ */
+fun applyDetailThreadDrilldown(
+    state: NextAppState,
+    args: ThreadNavArgs,
+    navSeq: Long,
+    maxDepth: Int = MAX_DETAIL_DRILLDOWN_DEPTH,
+): NextAppState {
+    val stamped = args.copy(openLastPage = false, navSeq = navSeq)
+    if (state.selectedThread == null && state.selectedSmsConversation == null && state.detailDrilldownStack.isEmpty()) {
+        return state.copy(
+            selectedThread = stamped,
+            selectedSmsConversation = null,
+            detailDrilldownStack = emptyList(),
+            hingeShowingMineMenu = false,
+        )
+    }
+    if (state.selectedThread?.tid == stamped.tid) {
+        return state.copy(
+            selectedThread = mergeThreadNavArgs(state.selectedThread, stamped),
+            detailDrilldownStack = emptyList(),
+            hingeShowingMineMenu = false,
+        )
+    }
+    val existingIdx = state.detailDrilldownStack.indexOfFirst { it is DetailDrilldownEntry.Thread && it.args.tid == stamped.tid }
+    if (existingIdx >= 0) {
+        val existing = (state.detailDrilldownStack[existingIdx] as DetailDrilldownEntry.Thread).args
+        return state.copy(
+            detailDrilldownStack = state.detailDrilldownStack.take(existingIdx) +
+                DetailDrilldownEntry.Thread(mergeThreadNavArgs(existing, stamped)),
+            hingeShowingMineMenu = false,
+        )
+    }
+    return state.copy(
+        detailDrilldownStack = state.detailDrilldownStack.pushDrilldownCapped(DetailDrilldownEntry.Thread(stamped), maxDepth),
+        hingeShowingMineMenu = false,
+    )
+}
+
+private fun mergeThreadNavArgs(existing: ThreadNavArgs, incoming: ThreadNavArgs): ThreadNavArgs = incoming.copy(
+    title = incoming.title.ifBlank { existing.title },
+    fid = if (incoming.fid > 0) incoming.fid else existing.fid,
+    forumName = incoming.forumName?.takeIf { it.isNotBlank() } ?: existing.forumName,
+    author = incoming.author?.takeIf { it.isNotBlank() } ?: existing.author,
+)
 
 private val AllowAllScope = SaverScope { true }
 private fun saveEntry(e: ShellSidebarEntry?): String? = e?.let { with(ShellSidebarEntrySaver) { AllowAllScope.save(it) } }
@@ -95,6 +175,7 @@ val NextAppStateSaver: Saver<NextAppState, Any> = listSaver(
                         e.username,
                     )
                     is DetailDrilldownEntry.SmsConversation -> listOf("s", e.args.uid, "")
+                    is DetailDrilldownEntry.Thread -> listOf("t", e.args.tid, e.args.title)
                 }
             },
             sms?.uid,
@@ -115,15 +196,16 @@ val NextAppStateSaver: Saver<NextAppState, Any> = listSaver(
             }
         } else {
             rawDrilldown.chunked(3).mapNotNull { p ->
-                val uid = p.getOrNull(1)?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                val id = p.getOrNull(1)?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
                 val name = p.getOrNull(2).orEmpty()
                 val rawTag = p.getOrNull(0)
                 when {
-                    rawTag == "s" -> DetailDrilldownEntry.SmsConversation(SmsConversationArgs(uid, ""))
-                    rawTag == "u" -> DetailDrilldownEntry.UserProfile(uid, name)
-                    rawTag == "ut" -> DetailDrilldownEntry.UserProfile(uid, name, openThreadsTab = true)
-                    rawTag != null && rawTag.startsWith("u:") -> DetailDrilldownEntry.UserProfile(uid, name, false, rawTag.substring(2).toLongOrNull() ?: 0L)
-                    rawTag != null && rawTag.startsWith("ut:") -> DetailDrilldownEntry.UserProfile(uid, name, true, rawTag.substring(3).toLongOrNull() ?: 0L)
+                    rawTag == "t" -> DetailDrilldownEntry.Thread(ThreadNavArgs(id, name))
+                    rawTag == "s" -> DetailDrilldownEntry.SmsConversation(SmsConversationArgs(id, ""))
+                    rawTag == "u" -> DetailDrilldownEntry.UserProfile(id, name)
+                    rawTag == "ut" -> DetailDrilldownEntry.UserProfile(id, name, openThreadsTab = true)
+                    rawTag != null && rawTag.startsWith("u:") -> DetailDrilldownEntry.UserProfile(id, name, false, rawTag.substring(2).toLongOrNull() ?: 0L)
+                    rawTag != null && rawTag.startsWith("ut:") -> DetailDrilldownEntry.UserProfile(id, name, true, rawTag.substring(3).toLongOrNull() ?: 0L)
                     else -> null
                 }
             }
