@@ -107,15 +107,26 @@ class ThreadDrilldownStateMachineTest {
         data class Thread(val args: ThreadNavArgs) : RefEntry
     }
 
-    /**
-     * 验收 1：随机生成 300 条操作序列直接驱动 `NextAppHostViewModel`，对照独立参考模型「列表 + 栈」校验每步状态、
-     * `visibleThread`、栈内容、`activeThreadTids()`、上限 ≤ 10、同 tid 唯一性以及无挂载时 `threadStores` 释放。
-     */
-    @Test
-    fun acceptance1_propertyTest_300RandomOps_matchesReferenceModelAndReleasesStaleStores() {
+    private data class PropertyCoverage(
+        val cappedThreadPushes: Int,
+        val cappedProfilePushes: Int,
+        val cappedSmsPushes: Int,
+    )
+
+    private fun runDrilldownPropertySequence(
+        seed: Long,
+        totalSteps: Int,
+        tidPoolSize: Int,
+        resetThreadThreshold: Int,
+        drillThreadThreshold: Int,
+        linkThreshold: Int,
+        profileThreshold: Int,
+        smsThreshold: Int,
+        resetSmsThreshold: Int,
+    ): PropertyCoverage {
         val vm = NextAppHostViewModel()
-        val rng = Random(20261211L)
-        val tidPool = (1..14).map { "T$it" }
+        val rng = Random(seed)
+        val tidPool = (1..tidPoolSize).map { "T$it" }
         val uidPool = (1..6).map { "U$it" }
 
         // 独立参考模型（负责人语义：列表 + 栈）
@@ -151,85 +162,87 @@ class ThreadDrilldownStateMachineTest {
             openLastPage = false,
         )
 
-        fun refPushCapped(entry: RefEntry) {
+        fun refPushCapped(entry: RefEntry): Boolean {
+            val wasFull = refStack.size == MAX_DETAIL_DRILLDOWN_DEPTH
             refStack.add(entry)
             while (refStack.size > MAX_DETAIL_DRILLDOWN_DEPTH) {
                 refStack.removeAt(0)
             }
+            return wasFull
         }
 
-        fun refOpenInDetail(args: ThreadNavArgs) {
+        fun refOpenInDetail(args: ThreadNavArgs): Boolean {
             val clean = args.copy(openLastPage = false)
             if (refRootThread == null && refRootSms == null && refStack.isEmpty()) {
                 refRootThread = clean
                 refRootSms = null
                 refStack.clear()
-                return
+                return false
             }
             val currentRoot = refRootThread
             if (currentRoot != null && currentRoot.tid == clean.tid) {
                 refRootThread = refMerge(currentRoot, clean)
                 refStack.clear()
-                return
+                return false
             }
             val hitIdx = refStack.indexOfFirst { it is RefEntry.Thread && it.args.tid == clean.tid }
             if (hitIdx >= 0) {
                 val existing = (refStack[hitIdx] as RefEntry.Thread).args
                 while (refStack.size > hitIdx) refStack.removeAt(refStack.lastIndex)
                 refStack.add(RefEntry.Thread(refMerge(existing, clean)))
-                return
+                return false
             }
-            refPushCapped(RefEntry.Thread(clean))
+            return refPushCapped(RefEntry.Thread(clean))
         }
 
         fun assertMatchesReference(step: Int, opDesc: String) {
             val state = vm.state.value
 
             // 1. 栈长上限 ≤ 10
-            assertTrue("step=$step ($opDesc): 栈长不得超 10，实际=${state.detailDrilldownStack.size}", state.detailDrilldownStack.size <= 10)
+            assertTrue("seed=$seed step=$step ($opDesc): 栈长不得超 10，实际=${state.detailDrilldownStack.size}", state.detailDrilldownStack.size <= MAX_DETAIL_DRILLDOWN_DEPTH)
 
             // 2. 栈内容与参考模型逐层一致
-            assertEquals("step=$step ($opDesc): 栈长度不一致", refStack.size, state.detailDrilldownStack.size)
+            assertEquals("seed=$seed step=$step ($opDesc): 栈长度不一致", refStack.size, state.detailDrilldownStack.size)
             for (i in refStack.indices) {
                 val expected = refStack[i]
                 val actual = state.detailDrilldownStack[i]
                 when (expected) {
                     is RefEntry.Profile -> {
-                        assertTrue("step=$step [$i]: 期望 Profile，实际=$actual", actual is DetailDrilldownEntry.UserProfile)
+                        assertTrue("seed=$seed step=$step [$i]: 期望 Profile，实际=$actual", actual is DetailDrilldownEntry.UserProfile)
                         actual as DetailDrilldownEntry.UserProfile
                         assertEquals(expected.uid, actual.uid)
                         assertEquals(expected.username, actual.username)
                     }
                     is RefEntry.Sms -> {
-                        assertTrue("step=$step [$i]: 期望 Sms，实际=$actual", actual is DetailDrilldownEntry.SmsConversation)
+                        assertTrue("seed=$seed step=$step [$i]: 期望 Sms，实际=$actual", actual is DetailDrilldownEntry.SmsConversation)
                         actual as DetailDrilldownEntry.SmsConversation
                         assertEquals(expected.uid, actual.args.uid)
                     }
                     is RefEntry.Thread -> {
-                        assertTrue("step=$step [$i]: 期望 Thread，实际=$actual", actual is DetailDrilldownEntry.Thread)
+                        assertTrue("seed=$seed step=$step [$i]: 期望 Thread，实际=$actual", actual is DetailDrilldownEntry.Thread)
                         actual as DetailDrilldownEntry.Thread
-                        assertEquals("step=$step [$i] tid", expected.args.tid, actual.args.tid)
-                        assertEquals("step=$step [$i] title", expected.args.title, actual.args.title)
-                        assertEquals("step=$step [$i] fid", expected.args.fid, actual.args.fid)
-                        assertEquals("step=$step [$i] forumName", expected.args.forumName, actual.args.forumName)
-                        assertEquals("step=$step [$i] author", expected.args.author, actual.args.author)
-                        assertEquals("step=$step [$i] targetPid", expected.args.targetPid, actual.args.targetPid)
-                        assertFalse("step=$step [$i] openLastPage", actual.args.openLastPage)
+                        assertEquals("seed=$seed step=$step [$i] tid", expected.args.tid, actual.args.tid)
+                        assertEquals("seed=$seed step=$step [$i] title", expected.args.title, actual.args.title)
+                        assertEquals("seed=$seed step=$step [$i] fid", expected.args.fid, actual.args.fid)
+                        assertEquals("seed=$seed step=$step [$i] forumName", expected.args.forumName, actual.args.forumName)
+                        assertEquals("seed=$seed step=$step [$i] author", expected.args.author, actual.args.author)
+                        assertEquals("seed=$seed step=$step [$i] targetPid", expected.args.targetPid, actual.args.targetPid)
+                        assertFalse("seed=$seed step=$step [$i] openLastPage", actual.args.openLastPage)
                     }
                 }
             }
 
             // 3. 根帖子/会话一致
-            assertEquals("step=$step ($opDesc): 根帖 tid", refRootThread?.tid, state.selectedThread?.tid)
+            assertEquals("seed=$seed step=$step ($opDesc): 根帖 tid", refRootThread?.tid, state.selectedThread?.tid)
             if (refRootThread != null) {
                 val actualRoot = requireNotNull(state.selectedThread)
-                assertEquals("step=$step ($opDesc): 根帖 title", refRootThread!!.title, actualRoot.title)
-                assertEquals("step=$step ($opDesc): 根帖 fid", refRootThread!!.fid, actualRoot.fid)
-                assertEquals("step=$step ($opDesc): 根帖 forumName", refRootThread!!.forumName, actualRoot.forumName)
-                assertEquals("step=$step ($opDesc): 根帖 author", refRootThread!!.author, actualRoot.author)
-                assertEquals("step=$step ($opDesc): 根帖 targetPid", refRootThread!!.targetPid, actualRoot.targetPid)
+                assertEquals("seed=$seed step=$step ($opDesc): 根帖 title", refRootThread!!.title, actualRoot.title)
+                assertEquals("seed=$seed step=$step ($opDesc): 根帖 fid", refRootThread!!.fid, actualRoot.fid)
+                assertEquals("seed=$seed step=$step ($opDesc): 根帖 forumName", refRootThread!!.forumName, actualRoot.forumName)
+                assertEquals("seed=$seed step=$step ($opDesc): 根帖 author", refRootThread!!.author, actualRoot.author)
+                assertEquals("seed=$seed step=$step ($opDesc): 根帖 targetPid", refRootThread!!.targetPid, actualRoot.targetPid)
             }
-            assertEquals("step=$step ($opDesc): 根短消息", refRootSms?.uid, state.selectedSmsConversation?.uid)
+            assertEquals("seed=$seed step=$step ($opDesc): 根短消息", refRootSms?.uid, state.selectedSmsConversation?.uid)
 
             // 4. visibleThread 一致
             val expectedVisible = when (val top = refStack.lastOrNull()) {
@@ -237,38 +250,43 @@ class ThreadDrilldownStateMachineTest {
                 is RefEntry.Thread -> top.args
                 is RefEntry.Profile, is RefEntry.Sms -> null
             }
-            assertEquals("step=$step ($opDesc): visibleThread.tid", expectedVisible?.tid, state.visibleThread?.tid)
-            assertEquals("step=$step ($opDesc): visibleThread.targetPid", expectedVisible?.targetPid, state.visibleThread?.targetPid)
+            assertEquals("seed=$seed step=$step ($opDesc): visibleThread.tid", expectedVisible?.tid, state.visibleThread?.tid)
+            assertEquals("seed=$seed step=$step ($opDesc): visibleThread.targetPid", expectedVisible?.targetPid, state.visibleThread?.targetPid)
 
             // 5. activeThreadTids 一致且根 + 栈内无重复 tid
             val allThreadTids = buildList {
                 state.selectedThread?.tid?.let(::add)
                 state.detailDrilldownStack.filterIsInstance<DetailDrilldownEntry.Thread>().forEach { add(it.args.tid) }
             }
-            assertEquals("step=$step ($opDesc): 根与栈内不得出现重复 tid: $allThreadTids", allThreadTids.size, allThreadTids.toSet().size)
+            assertEquals("seed=$seed step=$step ($opDesc): 根与栈内不得出现重复 tid: $allThreadTids", allThreadTids.size, allThreadTids.toSet().size)
             val expectedActive = buildSet {
                 refRootThread?.tid?.let(::add)
                 refStack.filterIsInstance<RefEntry.Thread>().forEach { add(it.args.tid) }
             }
-            assertEquals("step=$step ($opDesc): activeThreadTids", expectedActive, state.activeThreadTids())
+            assertEquals("seed=$seed step=$step ($opDesc): activeThreadTids", expectedActive, state.activeThreadTids())
 
             // 6. 无挂载时 threadStores 严格只保留当前活跃 tid（已出栈 / 已裁底均已释放）
             val expectedStillAlive = liveStoreTids.intersect(expectedActive)
-            assertEquals("step=$step ($opDesc): 已出栈/裁底的 tid 必须已从 threadStores 释放", expectedStillAlive, liveStoreTids)
+            assertEquals("seed=$seed step=$step ($opDesc): 已出栈/裁底的 tid 必须已从 threadStores 释放", expectedStillAlive, liveStoreTids)
             // 活跃 tid 的旧 store 实例未被误清
             for (tid in expectedStillAlive) {
                 val current = ViewModelProvider(vm.viewModelStoreOwnerForThread(tid, factory))["track:$tid", TrackedStoreViewModel::class.java]
-                assertSame("step=$step ($opDesc): 活跃 tid=$tid 的 VM 实例不得被误重建", storeInstances[tid], current)
+                assertSame("seed=$seed step=$step ($opDesc): 活跃 tid=$tid 的 VM 实例不得被误重建", storeInstances[tid], current)
             }
             trackNewActiveStores()
-            assertEquals("step=$step ($opDesc): 注册后 liveStoreTids 应精确等于 activeThreadTids", expectedActive, liveStoreTids)
+            assertEquals("seed=$seed step=$step ($opDesc): 注册后 liveStoreTids 应精确等于 activeThreadTids", expectedActive, liveStoreTids)
         }
 
-        val totalSteps = 300
+        var cappedThreadPushes = 0
+        var cappedProfilePushes = 0
+        var cappedSmsPushes = 0
+
         for (step in 1..totalSteps) {
+            val prevState = vm.state.value
             val roll = rng.nextInt(100)
+            var refCappedPush = false
             val opDesc = when {
-                roll < 14 -> {
+                roll < resetThreadThreshold -> {
                     // 中栏开帖（替换语义）
                     val tid = tidPool[rng.nextInt(tidPool.size)]
                     val args = ThreadNavArgs(tid, "中栏标题$tid", 2, "Discovery", "作者$tid")
@@ -278,10 +296,10 @@ class ThreadDrilldownStateMachineTest {
                     refStack.clear()
                     "openThread($tid)"
                 }
-                roll < 46 -> {
+                roll < drillThreadThreshold -> {
                     // 详情内开帖（含重复 tid 与空元数据重定位）
                     val existingTids = vm.state.value.activeThreadTids().toList()
-                    val tid = if (existingTids.isNotEmpty() && rng.nextInt(100) < 30) {
+                    val tid = if (existingTids.isNotEmpty() && rng.nextInt(100) < 25) {
                         existingTids[rng.nextInt(existingTids.size)]
                     } else {
                         tidPool[rng.nextInt(tidPool.size)]
@@ -293,38 +311,43 @@ class ThreadDrilldownStateMachineTest {
                         ThreadNavArgs(tid, "详情标题${tid}_$step", 6, "BS", "作者$step", targetPid = if (rng.nextBoolean()) "p_$step" else null)
                     }
                     vm.openThreadInDetail(args)
-                    refOpenInDetail(args)
+                    refCappedPush = refOpenInDetail(args)
+                    if (refCappedPush) cappedThreadPushes++
                     "openThreadInDetail($tid, blank=$blankMeta)"
                 }
-                roll < 62 -> {
+                roll < linkThreshold -> {
                     // 帖内站内链接（Thread / Post(explicit tid)）
                     val tid = tidPool[rng.nextInt(tidPool.size)]
                     if (rng.nextBoolean()) {
                         vm.applyInDetailLink(DeepLinkTarget.Thread(tid, page = 1))
-                        refOpenInDetail(ThreadNavArgs(tid = tid))
+                        refCappedPush = refOpenInDetail(ThreadNavArgs(tid = tid))
+                        if (refCappedPush) cappedThreadPushes++
                         "applyInDetailLink(Thread($tid))"
                     } else {
                         val pid = "pid_$step"
                         vm.applyInDetailLink(DeepLinkTarget.Post(tid, pid))
-                        refOpenInDetail(ThreadNavArgs(tid = tid, targetPid = pid))
+                        refCappedPush = refOpenInDetail(ThreadNavArgs(tid = tid, targetPid = pid))
+                        if (refCappedPush) cappedThreadPushes++
                         "applyInDetailLink(Post($tid,$pid))"
                     }
                 }
-                roll < 74 -> {
+                roll < profileThreshold -> {
                     // 推资料页
                     val uid = uidPool[rng.nextInt(uidPool.size)]
                     vm.pushUserProfile(uid, "用户$uid")
-                    refPushCapped(RefEntry.Profile(uid, "用户$uid"))
+                    refCappedPush = refPushCapped(RefEntry.Profile(uid, "用户$uid"))
+                    if (refCappedPush) cappedProfilePushes++
                     "pushUserProfile($uid)"
                 }
-                roll < 82 -> {
+                roll < smsThreshold -> {
                     // 推短消息对话
                     val uid = uidPool[rng.nextInt(uidPool.size)]
                     vm.pushSmsConversation(SmsConversationArgs(uid, "好友$uid"))
-                    refPushCapped(RefEntry.Sms(uid))
+                    refCappedPush = refPushCapped(RefEntry.Sms(uid))
+                    if (refCappedPush) cappedSmsPushes++
                     "pushSmsConversation($uid)"
                 }
-                roll < 86 -> {
+                roll < resetSmsThreshold -> {
                     // 中栏打开短消息根会话
                     val uid = uidPool[rng.nextInt(uidPool.size)]
                     val args = SmsConversationArgs(uid, "根好友$uid")
@@ -353,6 +376,13 @@ class ThreadDrilldownStateMachineTest {
                     }
                 }
             }
+            val nextState = vm.state.value
+            val expectedCappedForward = refCappedPush && prevState.detailDrilldownStack != nextState.detailDrilldownStack
+            assertEquals(
+                "seed=$seed step=$step ($opDesc): isCappedDrilldownForwardPush 必须与参考模型一致",
+                expectedCappedForward,
+                isCappedDrilldownForwardPush(prevState, nextState),
+            )
             assertMatchesReference(step, opDesc)
         }
 
@@ -360,9 +390,119 @@ class ThreadDrilldownStateMachineTest {
         val staleTid = (storeInstances.keys - vm.state.value.activeThreadTids()).firstOrNull()
         if (staleTid != null) {
             val freshVm = ViewModelProvider(vm.viewModelStoreOwnerForThread(staleTid, factory))["track:$staleTid", TrackedStoreViewModel::class.java]
-            assertNotSame("已释放的 staleTid=$staleTid 不得复用旧 ViewModel 实例", storeInstances[staleTid], freshVm)
+            assertNotSame("seed=$seed: 已释放的 staleTid=$staleTid 不得复用旧 ViewModel 实例", storeInstances[staleTid], freshVm)
             vm.releaseThreadStore(staleTid)
         }
+        return PropertyCoverage(cappedThreadPushes, cappedProfilePushes, cappedSmsPushes)
+    }
+
+    /**
+     * 验收 1（含 R-U37 双种子与满栈命中校验）：用两组独立随机种子直接驱动 `NextAppHostViewModel`，
+     * 对照独立参考模型「列表 + 栈」校验每步状态、`visibleThread`、栈内容、`activeThreadTids()`、上限 ≤ 10、
+     * 同 tid 唯一性、`isCappedDrilldownForwardPush` 与无挂载时 `threadStores` 释放，并明确命中满栈压入帖子/资料/短消息。
+     */
+    @Test
+    fun acceptance1_propertyTest_300RandomOps_matchesReferenceModelAndReleasesStaleStores() {
+        val balanced = runDrilldownPropertySequence(
+            seed = 20261211L,
+            totalSteps = 300,
+            tidPoolSize = 14,
+            resetThreadThreshold = 14,
+            drillThreadThreshold = 46,
+            linkThreshold = 62,
+            profileThreshold = 74,
+            smsThreshold = 82,
+            resetSmsThreshold = 86,
+        )
+        val deepCapBiased = runDrilldownPropertySequence(
+            seed = 20261212L,
+            totalSteps = 350,
+            tidPoolSize = 24,
+            resetThreadThreshold = 3,
+            drillThreadThreshold = 39,
+            linkThreshold = 57,
+            profileThreshold = 75,
+            smsThreshold = 91,
+            resetSmsThreshold = 92,
+        )
+        assertTrue(
+            "双种子属性测试必须命中满栈(10→10)压入帖子（balanced=${balanced.cappedThreadPushes}, deep=${deepCapBiased.cappedThreadPushes}）",
+            balanced.cappedThreadPushes + deepCapBiased.cappedThreadPushes > 0,
+        )
+        assertTrue(
+            "双种子属性测试必须命中满栈(10→10)压入资料页（balanced=${balanced.cappedProfilePushes}, deep=${deepCapBiased.cappedProfilePushes}）",
+            balanced.cappedProfilePushes + deepCapBiased.cappedProfilePushes > 0,
+        )
+        assertTrue(
+            "双种子属性测试必须命中满栈(10→10)压入短消息（balanced=${balanced.cappedSmsPushes}, deep=${deepCapBiased.cappedSmsPushes}）",
+            balanced.cappedSmsPushes + deepCapBiased.cappedSmsPushes > 0,
+        )
+    }
+
+    /** R-U37 B1 单元：验证 `isCappedDrilldownForwardPush` 精确识别满栈 10→10 裁底压入，排除同深度重定位/截栈/同态/换根。 */
+    @Test
+    fun reviewB1_isCappedDrilldownForwardPush_matchesOnlyCappedPushAndExcludesOtherSameDepthChanges() {
+        val rootThread = ThreadNavArgs("1000", "根帖1000", 2, navSeq = 1L)
+        val fullStack = (1..MAX_DETAIL_DRILLDOWN_DEPTH).map { i ->
+            DetailDrilldownEntry.Thread(ThreadNavArgs("20${i.toString().padStart(2, '0')}", "下钻帖$i", 2, navSeq = i.toLong()))
+        }
+        val fullState = NextAppState(selectedThread = rootThread, detailDrilldownStack = fullStack)
+
+        // 正例：满栈推资料页、推短消息、详情内开新帖
+        val cappedProfile = fullState.copy(detailDrilldownStack = fullStack.pushDrilldownCapped(DetailDrilldownEntry.UserProfile("42", "alice", navId = 1L)))
+        val cappedSms = fullState.copy(detailDrilldownStack = fullStack.pushDrilldownCapped(DetailDrilldownEntry.SmsConversation(SmsConversationArgs("77", "bob"))))
+        val cappedThread = applyDetailThreadDrilldown(fullState, ThreadNavArgs("2099", "新帖2099", 2), navSeq = 99L)
+        assertTrue("满栈推资料页应判定为前进压栈", isCappedDrilldownForwardPush(fullState, cappedProfile))
+        assertTrue("满栈推短消息应判定为前进压栈", isCappedDrilldownForwardPush(fullState, cappedSms))
+        assertTrue("满栈详情内开新帖应判定为前进压栈", isCappedDrilldownForwardPush(fullState, cappedThread))
+
+        // 正例：短消息根与空根下的满栈推入同样成立
+        val smsRootFull = NextAppState(selectedSmsConversation = SmsConversationArgs("9", "root"), detailDrilldownStack = fullStack)
+        assertTrue(
+            "短消息根下满栈推资料页应判定为前进压栈",
+            isCappedDrilldownForwardPush(
+                smsRootFull,
+                smsRootFull.copy(detailDrilldownStack = fullStack.pushDrilldownCapped(DetailDrilldownEntry.UserProfile("42", "alice", navId = 2L))),
+            ),
+        )
+        val emptyRootFull = NextAppState(detailDrilldownStack = fullStack)
+        assertTrue(
+            "空根下满栈推资料页应判定为前进压栈",
+            isCappedDrilldownForwardPush(
+                emptyRootFull,
+                emptyRootFull.copy(detailDrilldownStack = fullStack.pushDrilldownCapped(DetailDrilldownEntry.UserProfile("42", "alice", navId = 3L))),
+            ),
+        )
+
+        // 反例：未满栈(9→10)、同态无变化、全相同短消息栈自比较、同深度栈顶同帖重定位、截栈、pop、根变更、无关整栈替换
+        val nineStackState = NextAppState(selectedThread = rootThread, detailDrilldownStack = fullStack.dropLast(1))
+        assertFalse("未满栈 9→10 不应走 capped 判定", isCappedDrilldownForwardPush(nineStackState, fullState))
+        assertFalse("完全相同状态不得判定为前进压栈", isCappedDrilldownForwardPush(fullState, fullState))
+        val repeatedSmsStack = List(MAX_DETAIL_DRILLDOWN_DEPTH) { DetailDrilldownEntry.SmsConversation(SmsConversationArgs("77", "bob")) }
+        val repeatedSmsState = NextAppState(selectedThread = rootThread, detailDrilldownStack = repeatedSmsStack)
+        assertFalse("全相同短消息栈无变化不得判定为前进压栈", isCappedDrilldownForwardPush(repeatedSmsState, repeatedSmsState))
+
+        val sameTopRelocate = applyDetailThreadDrilldown(fullState, ThreadNavArgs("2010", targetPid = "p_18"), navSeq = 100L)
+        assertEquals(MAX_DETAIL_DRILLDOWN_DEPTH, sameTopRelocate.detailDrilldownStack.size)
+        assertFalse("同深度栈顶同帖重定位不得误判为前进压栈", isCappedDrilldownForwardPush(fullState, sameTopRelocate))
+
+        val truncated = applyDetailThreadDrilldown(fullState, ThreadNavArgs("2005", targetPid = "p_5"), navSeq = 101L)
+        assertFalse("同帖截栈不得误判为前进压栈", isCappedDrilldownForwardPush(fullState, truncated))
+
+        val popped = fullState.copy(detailDrilldownStack = fullStack.dropLast(1))
+        assertFalse("出栈不得误判为前进压栈", isCappedDrilldownForwardPush(fullState, popped))
+
+        val rootChanged = cappedProfile.copy(selectedThread = rootThread.copy(tid = "9999"))
+        assertFalse("根帖变化不得判定为满栈前进压栈", isCappedDrilldownForwardPush(fullState, rootChanged))
+
+        val rootSeqChanged = cappedProfile.copy(selectedThread = rootThread.copy(navSeq = 999L))
+        assertFalse("根帖元数据/navSeq 变化不得判定为满栈前进压栈", isCappedDrilldownForwardPush(fullState, rootSeqChanged))
+
+        val unrelatedFull = NextAppState(
+            selectedThread = rootThread,
+            detailDrilldownStack = (51..60).map { i -> DetailDrilldownEntry.Thread(ThreadNavArgs("$i", "无关$i", 2)) },
+        )
+        assertFalse("无关满栈替换不得判定为前进压栈", isCappedDrilldownForwardPush(fullState, unrelatedFull))
     }
 
     /**
@@ -518,45 +658,82 @@ class ThreadDrilldownStateMachineTest {
     }
 
     /**
-     * 验收 4（慢速解析取消）：发起慢速 `Post(null, pid)` 解析、未完成即 `popDetailDrilldown()` → 解析返回后不压栈。
-     * 同测 `pushUserProfile` / `pushSmsConversation` 也会取消在途解析。
+     * 验收 4（慢速解析取消，含 R-U37 补齐）：发起慢速 `Post(null, pid)` 解析、未完成即分别执行
+     * `popDetailDrilldown()`、`pushUserProfile(...)`、`pushSmsConversation(...)` → 迟到的解析结果均不得压栈。
      */
     @Test
     fun acceptance4_slowPostResolve_cancelledByPopDetailDrilldown_neverPushesLateResult() = runTest {
         val mainDispatcher = StandardTestDispatcher(testScheduler)
         Dispatchers.setMain(mainDispatcher)
         try {
-            val gate = CompletableDeferred<ThreadDetailLoadResult>()
-            val slowRepo = GatedPostResolveRepo { gate.await() }
+            val gates = ArrayDeque<CompletableDeferred<ThreadDetailLoadResult>>()
+            val gatePop = CompletableDeferred<ThreadDetailLoadResult>().also(gates::addLast)
+            val gateProfile = CompletableDeferred<ThreadDetailLoadResult>().also(gates::addLast)
+            val gateSms = CompletableDeferred<ThreadDetailLoadResult>().also(gates::addLast)
+            val slowRepo = GatedPostResolveRepo { gates.removeFirst().await() }
             val vm = NextAppHostViewModel(FakeSettingsRepository(AppSettings()), slowRepo)
+
+            fun lateSuccess(tid: String, pid: String): ThreadDetailLoadResult.Success {
+                val meta = DiscuzPageMeta(DiscuzSessionInfo(true, "42", "HiUser"), "fh", null, PromptCounts())
+                val floor = PostFloor(pid, 12, 2, "2", "bob", null, "刚刚", false, null, null, null, listOf(ContentBlock.Text(listOf(InlineSpan.Plain("迟到回复")))))
+                return ThreadDetailLoadResult.Success(
+                    ThreadDetailPage(tid, 2, "迟到帖子$tid", 2, 2, listOf(floor), 50, meta, true),
+                    targetPostId = pid,
+                )
+            }
 
             vm.openThread(ThreadNavArgs("1001", "根帖A", 2))
             vm.pushUserProfile("42", "alice")
             assertEquals(1, vm.state.value.detailDrilldownStack.size)
 
-            // 发起慢速按 pid 解析
+            // 1. 解析进行中 popDetailDrilldown() -> 迟到结果不压栈
             vm.applyInDetailLink(DeepLinkTarget.Post(tid = null, pid = "777888"))
             advanceUntilIdle()
             assertEquals(1, vm.state.value.detailDrilldownStack.size)
 
-            // 解析尚未返回时用户点返回（popDetailDrilldown）
             vm.popDetailDrilldown()
             advanceUntilIdle()
             assertTrue("返回后下钻栈应为空", vm.state.value.detailDrilldownStack.isEmpty())
             assertEquals("1001", vm.state.value.selectedThread?.tid)
 
-            // 慢速解析随后返回结果 -> 必须被作废，不得压入下钻栈
-            val meta = DiscuzPageMeta(DiscuzSessionInfo(true, "42", "HiUser"), "fh", null, PromptCounts())
-            val floor = PostFloor("777888", 12, 2, "2", "bob", null, "刚刚", false, null, null, null, listOf(ContentBlock.Text(listOf(InlineSpan.Plain("迟到回复")))))
-            gate.complete(
-                ThreadDetailLoadResult.Success(
-                    ThreadDetailPage("2009", 2, "迟到帖子", 2, 2, listOf(floor), 50, meta, true),
-                    targetPostId = "777888",
-                ),
-            )
+            gatePop.complete(lateSuccess("2009", "777888"))
             advanceUntilIdle()
+            assertTrue("popDetailDrilldown 取消的在途解析返回后绝不得压栈", vm.state.value.detailDrilldownStack.isEmpty())
+            assertEquals("1001", vm.state.value.selectedThread?.tid)
 
-            assertTrue("已取消的在途解析返回后绝不得压栈", vm.state.value.detailDrilldownStack.isEmpty())
+            // 2. 解析进行中 pushUserProfile() -> 迟到结果不压栈
+            vm.applyInDetailLink(DeepLinkTarget.Post(tid = null, pid = "777889"))
+            advanceUntilIdle()
+            assertTrue(vm.state.value.detailDrilldownStack.isEmpty())
+
+            vm.pushUserProfile("88", "carol")
+            advanceUntilIdle()
+            assertEquals(1, vm.state.value.detailDrilldownStack.size)
+
+            gateProfile.complete(lateSuccess("2010", "777889"))
+            advanceUntilIdle()
+            assertEquals("pushUserProfile 取消的在途解析返回后绝不得压栈", 1, vm.state.value.detailDrilldownStack.size)
+            val onlyProfile = vm.state.value.detailDrilldownStack.single() as DetailDrilldownEntry.UserProfile
+            assertEquals("88", onlyProfile.uid)
+            assertNull(vm.state.value.visibleThread)
+            assertEquals("1001", vm.state.value.selectedThread?.tid)
+
+            // 3. 解析进行中 pushSmsConversation() -> 迟到结果不压栈
+            vm.applyInDetailLink(DeepLinkTarget.Post(tid = null, pid = "777890"))
+            advanceUntilIdle()
+            assertEquals(1, vm.state.value.detailDrilldownStack.size)
+
+            vm.pushSmsConversation(SmsConversationArgs("99", "dave"))
+            advanceUntilIdle()
+            assertEquals(2, vm.state.value.detailDrilldownStack.size)
+
+            gateSms.complete(lateSuccess("2011", "777890"))
+            advanceUntilIdle()
+            assertEquals("pushSmsConversation 取消的在途解析返回后绝不得压栈", 2, vm.state.value.detailDrilldownStack.size)
+            assertTrue(vm.state.value.detailDrilldownStack[0] is DetailDrilldownEntry.UserProfile)
+            val topSms = vm.state.value.detailDrilldownStack[1] as DetailDrilldownEntry.SmsConversation
+            assertEquals("99", topSms.args.uid)
+            assertNull(vm.state.value.visibleThread)
             assertEquals("1001", vm.state.value.selectedThread?.tid)
         } finally {
             Dispatchers.resetMain()

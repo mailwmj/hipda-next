@@ -421,7 +421,7 @@ class NextAppHostViewModel internal constructor(
         updateReleasingStaleThreads { cur -> applyDetailThreadDrilldown(cur, args, seq) }
     }
 
-    private fun openThreadLastPage(args: ThreadNavArgs, clearOverlay: Boolean, inDetail: Boolean = false) {
+    private fun openThreadLastPage(args: ThreadNavArgs, clearOverlay: Boolean, inDetail: Boolean) {
         val fallback = args.copy(targetPid = null, openLastPage = false)
         val repo = threadDetailRepository
         if (repo == null) {
@@ -431,7 +431,7 @@ class NextAppHostViewModel internal constructor(
             return
         }
         cancelDeepLinkResolve()
-        resolveThreadTargetAsync(fallbackArgs = fallback, clearOverlay = clearOverlay, inDetail = inDetail) {
+        resolveThreadTargetAsync(fallbackArgs = fallback, inDetail = inDetail, clearOverlay = clearOverlay) {
             val res = repo.loadLastPage(args.tid, recordHistory = false, priority = AccessPriority.UserBlocking)
             (res as? ThreadDetailLoadResult.Success)?.let { ok ->
                 ThreadNavArgs(
@@ -603,8 +603,8 @@ class NextAppHostViewModel internal constructor(
 
     private fun resolveThreadTargetAsync(
         fallbackArgs: ThreadNavArgs?,
+        inDetail: Boolean,
         clearOverlay: Boolean = true,
-        inDetail: Boolean = false,
         resolver: suspend () -> ThreadNavArgs?,
     ) {
         hasMutatedState = true

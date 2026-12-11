@@ -88,26 +88,37 @@ data class NextAppState(
     }
 }
 
-/** 向下钻栈压入条目并遵守深度上限（超出时丢弃最底下即下标 0 的条目）。 */
-internal fun List<DetailDrilldownEntry>.pushDrilldownCapped(
-    entry: DetailDrilldownEntry,
-    maxDepth: Int = MAX_DETAIL_DRILLDOWN_DEPTH,
-): List<DetailDrilldownEntry> {
+/** 向下钻栈压入条目并遵守 [MAX_DETAIL_DRILLDOWN_DEPTH] 深度上限（超出时丢弃最底下即下标 0 的条目）。 */
+internal fun List<DetailDrilldownEntry>.pushDrilldownCapped(entry: DetailDrilldownEntry): List<DetailDrilldownEntry> {
     val next = this + entry
-    return if (next.size > maxDepth) next.drop(next.size - maxDepth) else next
+    return if (next.size > MAX_DETAIL_DRILLDOWN_DEPTH) next.drop(next.size - MAX_DETAIL_DRILLDOWN_DEPTH) else next
+}
+
+/**
+ * 判定单栏满栈压入裁底（栈长 10→10、根详情未变、前栈去掉最底条目等于新栈去掉栈顶条目）是否属于前进过渡。
+ * 同深度的其他变化（同帖重定位、截栈、不同根替换等）返回 `false`，避免误判为前进。
+ */
+internal fun isCappedDrilldownForwardPush(prev: NextAppState, next: NextAppState): Boolean {
+    val prevStack = prev.detailDrilldownStack
+    val nextStack = next.detailDrilldownStack
+    return prevStack.size == MAX_DETAIL_DRILLDOWN_DEPTH &&
+        nextStack.size == MAX_DETAIL_DRILLDOWN_DEPTH &&
+        prev.selectedThread == next.selectedThread &&
+        prev.selectedSmsConversation == next.selectedSmsConversation &&
+        prevStack != nextStack &&
+        prevStack.subList(1, prevStack.size) == nextStack.subList(0, nextStack.lastIndex)
 }
 
 /**
  * 详情内打开帖子（帖内链接、资料页「TA 的帖子」）纯状态转移：
  * - 空右栏（既无根帖/会话、也无下钻栈）退化为替换根帖子；
  * - 目标 tid 等于根帖或下钻栈内某个帖子时，截断到该层并重盖 [navSeq]（保留原层非空元数据）；
- * - 否则压入栈顶并遵守 [maxDepth] 裁底规则。
+ * - 否则压入栈顶并遵守 [MAX_DETAIL_DRILLDOWN_DEPTH] 裁底规则。
  */
 fun applyDetailThreadDrilldown(
     state: NextAppState,
     args: ThreadNavArgs,
     navSeq: Long,
-    maxDepth: Int = MAX_DETAIL_DRILLDOWN_DEPTH,
 ): NextAppState {
     val stamped = args.copy(openLastPage = false, navSeq = navSeq)
     if (state.selectedThread == null && state.selectedSmsConversation == null && state.detailDrilldownStack.isEmpty()) {
@@ -135,7 +146,7 @@ fun applyDetailThreadDrilldown(
         )
     }
     return state.copy(
-        detailDrilldownStack = state.detailDrilldownStack.pushDrilldownCapped(DetailDrilldownEntry.Thread(stamped), maxDepth),
+        detailDrilldownStack = state.detailDrilldownStack.pushDrilldownCapped(DetailDrilldownEntry.Thread(stamped)),
         hingeShowingMineMenu = false,
     )
 }

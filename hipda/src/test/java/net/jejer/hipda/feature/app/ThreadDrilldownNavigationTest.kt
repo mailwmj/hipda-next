@@ -77,12 +77,14 @@ import net.jejer.hipda.data.threaddetail.ThreadDetailFloorItem
 import net.jejer.hipda.data.threaddetail.ThreadDetailLoadResult
 import net.jejer.hipda.data.threaddetail.ThreadDetailRepository
 import net.jejer.hipda.feature.common.LocalPaneSnackbarController
+import net.jejer.hipda.feature.common.MessagesPaneRenderer
 import net.jejer.hipda.feature.common.PaneSnackbarController
 import net.jejer.hipda.feature.common.PaneSnackbarTarget
 import net.jejer.hipda.feature.common.SettingsGroup
 import net.jejer.hipda.feature.common.SettingsProfilePaneRenderer
 import net.jejer.hipda.feature.common.SmsConversationArgs
 import net.jejer.hipda.feature.common.ThreadNavArgs
+import net.jejer.hipda.ui.shell.ShellSidebarEntry
 import net.jejer.hipda.feature.compose.FakeImageUploadRepository
 import net.jejer.hipda.feature.compose.FakePostRepository
 import net.jejer.hipda.feature.compose.FullEditorViewModel
@@ -210,6 +212,29 @@ class ThreadDrilldownNavigationTest {
                 Text("资料页:$username")
                 Button(onClick = { onOpenThread(threadBArgs) }) { Text("TA的帖子${threadBArgs.tid}") }
                 Button(onClick = onBack) { Text("关闭资料") }
+            }
+        }
+    }
+
+    private fun createMessagesRenderer(): MessagesPaneRenderer = object : MessagesPaneRenderer {
+        @Composable
+        override fun ListContent(
+            entry: ShellSidebarEntry, isSidebar: Boolean, showBack: Boolean, onBack: (() -> Unit)?,
+            selectedConversationUid: String?, onSelectMessageEntry: (ShellSidebarEntry) -> Unit,
+            onOpenConversation: (SmsConversationArgs) -> Unit, onOpenThread: (ThreadNavArgs) -> Unit,
+            onOpenUserProfile: (uid: String, username: String, openThreadsTab: Boolean) -> Unit,
+            onOpenLogin: () -> Unit, contentPadding: PaddingValues, listState: LazyListState,
+        ) = Unit
+
+        @Composable
+        override fun ConversationContent(
+            args: SmsConversationArgs, showBack: Boolean, onBack: () -> Unit,
+            onOpenUserProfile: (uid: String, username: String, openThreadsTab: Boolean) -> Unit,
+            onOpenLogin: () -> Unit, contentPadding: PaddingValues,
+        ) {
+            Column(Modifier.fillMaxSize().padding(contentPadding)) {
+                Text("短消息对话:${args.uid}")
+                Button(onClick = onBack) { Text("关闭短消息") }
             }
         }
     }
@@ -1182,6 +1207,202 @@ class ThreadDrilldownNavigationTest {
         assertEquals("1001", env.hostVm.state.value.selectedThread?.tid)
         val aFinalLeft = composeRule.onNodeWithText("pid=1001_1", substring = true).fetchSemanticsNode().boundsInRoot.left
         assertEquals("B->A 结束后 A 必须精确归零", aRestLeft, aFinalLeft, 0.5f)
+    }
+
+    // ============================================================================================
+    // R-U37 B1：单栏 411dp 满栈(10)推资料页/推短消息/详情内开新帖均走 Entering 单调位移，同帖重定位不滑动，返回一级走 Committing
+    // ============================================================================================
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun reviewB1_singlePane411_cappedFullStack10_pushProfileSmsAndThreadAnimateEntering_andBackCommits() {
+        val env = createDrilldownEnv()
+        var dispatcher: OnBackPressedDispatcher? = null
+        composeRule.setContent {
+            dispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+            ProvideGlassEnvironment(state = GlassEnvironmentState.RefractionAndBlur) {
+                CompositionLocalProvider(LocalViewModelStoreOwner provides env.owner) {
+                    NextAppRoot(
+                        settingsFlow = env.harness.settingsRepo.settings,
+                        currentAccountFlow = env.harness.authRepo.currentAccount,
+                        smsUnreadCountFlow = env.harness.smsUnread.asStateFlow(),
+                        notifyUnreadCountFlow = env.harness.notifyUnread.asStateFlow(),
+                        imageLoader = OfflineTestImageLoader,
+                        messagesPaneRenderer = createMessagesRenderer(),
+                        settingsProfilePaneRenderer = createProfileRenderer(),
+                        hostViewModel = env.hostVm,
+                        forumViewModel = env.harness.forumViewModel,
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        val rootWidth = composeRule.onRoot().fetchSemanticsNode().boundsInRoot.width
+
+        fun assertGlassBudget(label: String) {
+            composeRule.assertGlassSurfaceCountAtMost(HiGlassTokens.MaxGlassSurfacesOnScreen)
+            val audit = auditGlassModifiers(composeRule.onRoot().fetchSemanticsNode().layoutInfo)
+            assertEquals("$label: 不得出现嵌套 LayerBackdrop", 0, audit.nestedLayerBackdropCount)
+            assertTrue("$label: LayerBackdrop 数量不得超 2（实际=${audit.layerBackdropCount}）", audit.layerBackdropCount <= 2)
+        }
+
+        fun assertCappedPushAnimatesEntering(
+            label: String,
+            targetText: String,
+            substring: Boolean = false,
+            trigger: () -> Unit,
+        ): Float {
+            val sampledLefts = mutableListOf<Float>()
+            composeRule.mainClock.autoAdvance = false
+            try {
+                composeRule.runOnIdle { trigger() }
+                repeat(30) { frame ->
+                    composeRule.mainClock.advanceTimeByFrame()
+                    composeRule.onAllNodesWithText(targetText, substring = substring).fetchSemanticsNodes().firstOrNull()?.let { node ->
+                        if (node.boundsInRoot.width > 0f) sampledLefts += node.boundsInRoot.left
+                    }
+                    assertGlassBudget("$label 第 $frame 帧")
+                }
+            } finally {
+                composeRule.mainClock.autoAdvance = true
+            }
+            composeRule.waitForIdle()
+            val restLeft = composeRule.onNodeWithText(targetText, substring = substring).fetchSemanticsNode().boundsInRoot.left
+            val deltas = sampledLefts.map { it - restLeft }
+            assertTrue("$label: 应采样到有效帧（deltas=$deltas）", deltas.isNotEmpty())
+            assertTrue("$label: 满栈推入首帧必须位于右侧而非硬切到 0（deltas=$deltas）", deltas.first() > rootWidth * 0.4f)
+            assertTrue("$label: 满栈推入应存在平滑中间帧（deltas=$deltas）", deltas.any { it > 10f && it < rootWidth - 10f })
+            for (i in 1 until deltas.size) {
+                assertTrue(
+                    "$label: 进入位移必须单调递减（不回跳）：${deltas[i - 1]} -> ${deltas[i]}，全部=$deltas",
+                    deltas[i] <= deltas[i - 1] + 0.5f,
+                )
+            }
+            return restLeft
+        }
+
+        // 建立根帖 1000 + 满栈 10 篇详情内帖子 [2001..2010]
+        composeRule.runOnIdle {
+            env.hostVm.openThread(ThreadNavArgs("1000", "根帖1000", 2))
+            for (i in 1..MAX_DETAIL_DRILLDOWN_DEPTH) {
+                val tid = (2000 + i).toString()
+                env.hostVm.openThreadInDetail(ThreadNavArgs(tid, "测试帖子标题 $tid", 2))
+            }
+        }
+        composeRule.waitForIdle()
+        assertEquals(MAX_DETAIL_DRILLDOWN_DEPTH, env.hostVm.state.value.detailDrilldownStack.size)
+        assertEquals("2001", (env.hostVm.state.value.detailDrilldownStack.first() as DetailDrilldownEntry.Thread).args.tid)
+        assertEquals("2010", env.hostVm.state.value.visibleThread?.tid)
+
+        // 1. 满栈推资料页 (10→10)：裁底 2001，走 Entering 单调滑入
+        assertCappedPushAnimatesEntering(
+            label = "满栈推资料页",
+            targetText = "资料页:楼层作者42",
+        ) {
+            env.hostVm.pushUserProfile("42", "楼层作者42")
+        }
+        assertEquals(MAX_DETAIL_DRILLDOWN_DEPTH, env.hostVm.state.value.detailDrilldownStack.size)
+        assertEquals("1000", env.hostVm.state.value.selectedThread?.tid)
+        assertEquals("2002", (env.hostVm.state.value.detailDrilldownStack.first() as DetailDrilldownEntry.Thread).args.tid)
+        assertTrue(env.hostVm.state.value.detailDrilldownStack.last() is DetailDrilldownEntry.UserProfile)
+
+        // 2. 满栈推短消息 (10→10)：裁底 2002，走 Entering 单调滑入
+        val smsRestLeft = assertCappedPushAnimatesEntering(
+            label = "满栈推短消息",
+            targetText = "短消息对话:77",
+        ) {
+            env.hostVm.pushSmsConversation(SmsConversationArgs("77", "好友77"))
+        }
+        assertEquals(MAX_DETAIL_DRILLDOWN_DEPTH, env.hostVm.state.value.detailDrilldownStack.size)
+        assertEquals("1000", env.hostVm.state.value.selectedThread?.tid)
+        assertEquals("2003", (env.hostVm.state.value.detailDrilldownStack.first() as DetailDrilldownEntry.Thread).args.tid)
+        assertTrue(env.hostVm.state.value.detailDrilldownStack.last() is DetailDrilldownEntry.SmsConversation)
+
+        // 3. 满栈详情内开新帖 2011 (10→10)：裁底 2003，走 Entering 单调滑入
+        val thread2011RestLeft = assertCappedPushAnimatesEntering(
+            label = "满栈详情内开新帖",
+            targetText = "pid=2011_1",
+            substring = true,
+        ) {
+            env.hostVm.openThreadInDetail(ThreadNavArgs("2011", "测试帖子标题 2011", 2))
+        }
+        assertEquals(MAX_DETAIL_DRILLDOWN_DEPTH, env.hostVm.state.value.detailDrilldownStack.size)
+        assertEquals("1000", env.hostVm.state.value.selectedThread?.tid)
+        assertEquals("2004", (env.hostVm.state.value.detailDrilldownStack.first() as DetailDrilldownEntry.Thread).args.tid)
+        assertEquals("2011", env.hostVm.state.value.visibleThread?.tid)
+
+        // 4. 满栈栈顶同帖重定位 (10→10)：不得误判为前进滑入
+        val seqBeforeRelocate = requireNotNull(env.hostVm.state.value.visibleThread).navSeq
+        val sameTidDeltas = mutableListOf<Float>()
+        composeRule.mainClock.autoAdvance = false
+        try {
+            composeRule.runOnIdle {
+                env.hostVm.openThreadInDetail(ThreadNavArgs("2011", targetPid = "2011_1"))
+            }
+            repeat(15) { frame ->
+                composeRule.mainClock.advanceTimeByFrame()
+                composeRule.onAllNodesWithText("pid=2011_1", substring = true).fetchSemanticsNodes().firstOrNull()?.let { node ->
+                    sameTidDeltas += abs(node.boundsInRoot.left - thread2011RestLeft)
+                }
+                assertGlassBudget("满栈同帖重定位 第 $frame 帧")
+            }
+        } finally {
+            composeRule.mainClock.autoAdvance = true
+        }
+        composeRule.waitForIdle()
+        assertEquals(MAX_DETAIL_DRILLDOWN_DEPTH, env.hostVm.state.value.detailDrilldownStack.size)
+        assertTrue("同帖重定位 navSeq 必须递增", requireNotNull(env.hostVm.state.value.visibleThread).navSeq > seqBeforeRelocate)
+        assertTrue(
+            "满栈同帖重定位不得触发横向滑动（deltas=$sameTidDeltas）",
+            sameTidDeltas.isNotEmpty() && sameTidDeltas.all { it <= 1f },
+        )
+
+        // 5. 满栈后返回一级 (10→9)：2011 -> 短消息对话:77 走 Committing 单调向右退出
+        val exitDeltas = mutableListOf<Float>()
+        var idleFrame = -1
+        composeRule.mainClock.autoAdvance = false
+        try {
+            composeRule.runOnIdle { requireNotNull(dispatcher).onBackPressed() }
+            var frame = 0
+            while (idleFrame < 0 && frame < 40) {
+                composeRule.mainClock.advanceTimeByFrame()
+                frame++
+                val nodes = composeRule.onAllNodesWithText("pid=2011_1", substring = true).fetchSemanticsNodes()
+                if (nodes.isEmpty()) {
+                    idleFrame = frame
+                    break
+                }
+                val node = nodes.first()
+                if (node.boundsInRoot.width > 0f) {
+                    exitDeltas += node.boundsInRoot.left - thread2011RestLeft
+                }
+                assertGlassBudget("满栈返回一级 Committing 第 $frame 帧")
+            }
+            composeRule.mainClock.advanceTimeByFrame()
+        } finally {
+            composeRule.mainClock.autoAdvance = true
+        }
+        composeRule.waitForIdle()
+
+        assertTrue("满栈返回一级退场必须在 40 帧内结束（sampled=${exitDeltas.size}）", idleFrame > 0)
+        assertTrue("满栈返回一级退场应存在平滑中间帧（deltas=$exitDeltas）", exitDeltas.any { it > 10f && it < rootWidth - 10f })
+        assertTrue("满栈返回一级退场末帧应推进接近整屏宽（rootWidth=$rootWidth, deltas=$exitDeltas）", exitDeltas.last() > rootWidth * 0.85f)
+        for (i in 1 until exitDeltas.size) {
+            assertTrue(
+                "满栈返回一级退场位移必须单调不减：${exitDeltas[i - 1]} -> ${exitDeltas[i]}，全部=$exitDeltas",
+                exitDeltas[i] >= exitDeltas[i - 1] - 0.5f,
+            )
+        }
+        val firstAdvanced = exitDeltas.indexOfFirst { it > 0.2f * (exitDeltas.maxOrNull() ?: 0f) }
+        assertTrue(
+            "满栈返回一级退场不得出现整屏回跳帧（deltas=$exitDeltas）",
+            firstAdvanced < 0 || exitDeltas.drop(firstAdvanced).none { it <= 1f },
+        )
+        assertEquals(MAX_DETAIL_DRILLDOWN_DEPTH - 1, env.hostVm.state.value.detailDrilldownStack.size)
+        assertTrue(env.hostVm.state.value.detailDrilldownStack.last() is DetailDrilldownEntry.SmsConversation)
+        val smsFinalLeft = composeRule.onNodeWithText("短消息对话:77").fetchSemanticsNode().boundsInRoot.left
+        assertEquals("满栈返回一级结束后下层短消息必须精确归零", smsRestLeft, smsFinalLeft, 0.5f)
     }
 
     private class DrilldownThreadDetailRepository(

@@ -720,8 +720,10 @@ fun MultiPaneReadingContainer(
         val prevKey = singlePaneSlotTracker.slotKey; val prevDepth = singlePaneSlotTracker.depth
         val forwardFromDrilldown = prevTrackedState.detailDrilldownStack.isNotEmpty() &&
             branchAppState.selectedThread != null && branchAppState.selectedThread.tid != prevTrackedState.selectedThread?.tid
+        val cappedDrilldownPush = currentSlotDepth == prevDepth &&
+            isCappedDrilldownForwardPush(prevTrackedState, branchAppState)
         when {
-            currentSlotDepth > prevDepth || forwardFromDrilldown -> PendingSinglePaneTransition(
+            currentSlotDepth > prevDepth || forwardFromDrilldown || cappedDrilldownPush -> PendingSinglePaneTransition(
                 SinglePaneBackPhase.Entering, SinglePaneBackSnapshot(currentSlotKey, prevKey, prevTrackedState, paneLayout.layoutMode),
                 singlePaneBackController.interruptibleProgressFor(prevKey, currentSlotKey, paneLayout.layoutMode, setOf(SinglePaneBackPhase.Committing), 1f),
             )
