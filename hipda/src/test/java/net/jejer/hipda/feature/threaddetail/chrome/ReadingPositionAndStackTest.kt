@@ -552,8 +552,8 @@ class ReadingPositionAndStackTest {
         assertEquals(1, createdVms.size)
         val threadVm = createdVms.single()
 
-        // 滚到第 12 楼（offset=64），停手 < 400ms 不等去抖立即按系统返回关闭帖子
-        composeRule.runOnIdle { requireNotNull(detailListState).requestScrollToItem(index = 11, scrollOffset = 64) }
+        // 滚到第 12 楼（含标题项 index=12，offset=64），停手 < 400ms 不等去抖立即按系统返回关闭帖子
+        composeRule.runOnIdle { requireNotNull(detailListState).requestScrollToItem(index = 12, scrollOffset = 64) }
         composeRule.waitForIdle()
         assertTrue("未满 400ms 去抖时不得提前落盘", repo.saveCalls.isEmpty())
 
@@ -651,8 +651,8 @@ class ReadingPositionAndStackTest {
         composeRule.waitForIdle()
         val vm8202 = createdVms.single()
 
-        // 1. 三栏旧帖 8202 滚到第 10 楼（offset=48），停手 < 400ms 内在中栏切到新帖 8203
-        composeRule.runOnIdle { requireNotNull(listStatesByTid["8202"]).requestScrollToItem(index = 9, scrollOffset = 48) }
+        // 1. 三栏旧帖 8202 滚到第 10 楼（含标题项 index=10，offset=48），停手 < 400ms 内在中栏切到新帖 8203
+        composeRule.runOnIdle { requireNotNull(listStatesByTid["8202"]).requestScrollToItem(index = 10, scrollOffset = 48) }
         composeRule.waitForIdle()
         assertTrue(repo.saveCalls.isEmpty())
 

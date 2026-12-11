@@ -16,6 +16,7 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -28,6 +29,9 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -73,9 +77,18 @@ private enum class DetailBodySlot { CHALLENGE, SKELETON, ERROR, EMPTY, CONTENT }
 
 private const val FLOOR_KEY_PREFIX = "floor:"
 private const val KEY_PREPEND_HEADER = "thread_prepend_header"
+private const val KEY_TITLE_HEADER = "thread_title_header"
 private const val KEY_APPEND_FOOTER = "thread_append_footer"
 private const val PREFETCH_FLOOR_THRESHOLD = 5
 private const val LANDING_ANCHOR_WINDOW_MS = 5_000L
+
+private fun hasTitleHeader(uiState: ThreadDetailUiState, resolvedTitle: String): Boolean =
+    !uiState.showPrependHeader &&
+        uiState.floors.firstOrNull()?.floor?.floor == 1 &&
+        resolvedTitle.isNotBlank()
+
+private fun leadingItemCount(uiState: ThreadDetailUiState, resolvedTitle: String): Int =
+    if (uiState.showPrependHeader || hasTitleHeader(uiState, resolvedTitle)) 1 else 0
 
 private fun firstVisibleFloor(listState: LazyListState): LazyListItemInfo? {
     val visible = listState.layoutInfo.visibleItemsInfo
@@ -91,9 +104,9 @@ private fun firstVisibleFloor(listState: LazyListState): LazyListItemInfo? {
  * - 跨会话（`!sameSession`）同步清空帧纪元状态、`pendingFloorKey` 与跳楼落定锚点；
  * - 跳楼与退出过滤回原楼严格按稳定键 `floor:$targetPid` 在 `LazyColumn` 首帧测量前同步落位（不依赖滞后一帧的 `LaunchedEffect`）。
  */
-private class PrependAnchorController(initialGeneration: Long, initialHeader: Boolean, initialEpoch: Long) {
+private class PrependAnchorController(initialGeneration: Long, initialLeadingCount: Int, initialEpoch: Long) {
     private var handledGeneration: Long = initialGeneration
-    private var lastShowHeader: Boolean = initialHeader
+    private var lastLeadingCount: Int = initialLeadingCount
     private var lastResetEpoch: Long = initialEpoch
     private var handledPendingScrollId: Long = -1L
     private var pendingFloorKey: String? = null
@@ -186,6 +199,7 @@ private class PrependAnchorController(initialGeneration: Long, initialHeader: Bo
 
     fun syncBeforeMeasure(
         uiState: ThreadDetailUiState,
+        resolvedTitle: String,
         listState: LazyListState,
         onConsumePendingScroll: (Long) -> Unit,
     ) {
@@ -193,9 +207,10 @@ private class PrependAnchorController(initialGeneration: Long, initialHeader: Bo
         ensureLayoutEpoch(layoutInfo)
         val genChanged = uiState.prependGeneration != handledGeneration
         val sameSession = uiState.resetEpoch == lastResetEpoch
-        val headerChanged = sameSession && uiState.showPrependHeader != lastShowHeader && uiState.prependError == null && uiState.pendingScroll == null
+        val leadingCount = leadingItemCount(uiState, resolvedTitle)
+        val headerChanged = sameSession && leadingCount != lastLeadingCount && uiState.prependError == null && uiState.pendingScroll == null
         handledGeneration = uiState.prependGeneration
-        lastShowHeader = uiState.showPrependHeader
+        lastLeadingCount = leadingCount
         lastResetEpoch = uiState.resetEpoch
         if (!sameSession) {
             clearFrameAuthorityState()
@@ -212,8 +227,11 @@ private class PrependAnchorController(initialGeneration: Long, initialHeader: Bo
             clearFrameAuthorityState()
             val idx = pending.postId?.let { pid -> uiState.floors.indexOfFirst { it.postId == pid }.takeIf { it >= 0 } } ?: 0
             val matched = pending.postId == null || uiState.floors.getOrNull(idx)?.postId == pending.postId
-            val targetIndex = (if (uiState.showPrependHeader) 1 else 0) + idx
-            val targetOffset = if (matched) pending.scrollOffset.coerceAtLeast(0) else 0
+            val resolvedOffset = if (matched) pending.scrollOffset.coerceAtLeast(0) else 0
+            val landOnTitleHeader = hasTitleHeader(uiState, resolvedTitle) &&
+                (pending.postId == null || (idx == 0 && resolvedOffset == 0 && pending.highlightPostId == null))
+            val targetIndex = if (landOnTitleHeader) 0 else leadingCount + idx
+            val targetOffset = if (landOnTitleHeader) 0 else resolvedOffset
             if (pending.highlightPostId != null && matched) {
                 armLandingAnchor("$FLOOR_KEY_PREFIX${pending.highlightPostId}")
             } else {
@@ -232,7 +250,7 @@ private class PrependAnchorController(initialGeneration: Long, initialHeader: Bo
         val newFloorIndex = uiState.floors.indexOfFirst { it.postId == anchorKey.removePrefix(FLOOR_KEY_PREFIX) }
         if (newFloorIndex < 0) return
 
-        val newListIndex = (if (uiState.showPrependHeader) 1 else 0) + newFloorIndex
+        val newListIndex = leadingCount + newFloorIndex
         val anchorOffset = anchorItem.offset
         if (anchorOffset <= 0) {
             clearPending()
@@ -271,9 +289,9 @@ private class PrependAnchorController(initialGeneration: Long, initialHeader: Bo
         }
     }
 
-    fun onFloorLayoutPositioned(uiState: ThreadDetailUiState, listState: LazyListState) {
+    fun onFloorLayoutPositioned(uiState: ThreadDetailUiState, resolvedTitle: String, listState: LazyListState) {
         applyPendingPositiveOffset(listState)
-        stabilizeLandingAnchor(uiState, listState)
+        stabilizeLandingAnchor(uiState, resolvedTitle, listState)
     }
 
     private fun applyPendingPositiveOffset(listState: LazyListState) {
@@ -286,7 +304,7 @@ private class PrependAnchorController(initialGeneration: Long, initialHeader: Bo
         if (delta > 0 && listState.canScrollBackward) listState.dispatchRawDelta(-delta.toFloat())
     }
 
-    private fun stabilizeLandingAnchor(uiState: ThreadDetailUiState, listState: LazyListState) {
+    private fun stabilizeLandingAnchor(uiState: ThreadDetailUiState, resolvedTitle: String, listState: LazyListState) {
         val anchorKey = landingAnchorKey ?: return
         if (isApplyingLandingDelta) return
         val pending = uiState.pendingScroll
@@ -301,7 +319,7 @@ private class PrependAnchorController(initialGeneration: Long, initialHeader: Bo
             clearLandingAnchor()
             return
         }
-        val targetListIdx = (if (uiState.showPrependHeader) 1 else 0) + targetFloorIdx
+        val targetListIdx = leadingItemCount(uiState, resolvedTitle) + targetFloorIdx
         val visible = listState.layoutInfo.visibleItemsInfo
         if (visible.isEmpty()) return
 
@@ -377,6 +395,7 @@ private class PrependAnchorController(initialGeneration: Long, initialHeader: Bo
     /** 统一经由单一滚动权威平滑滚至末页新增回复楼层（减动效 0ms 一步到位）。 */
     suspend fun smoothScrollPendingTarget(
         uiState: ThreadDetailUiState,
+        resolvedTitle: String,
         listState: LazyListState,
         reducedMotion: Boolean,
         onConsumePendingScroll: (Long) -> Unit,
@@ -389,7 +408,7 @@ private class PrependAnchorController(initialGeneration: Long, initialHeader: Bo
         clearLandingAnchor()
         val idx = pending.postId?.let { pid -> uiState.floors.indexOfFirst { it.postId == pid }.takeIf { it >= 0 } }
             ?: uiState.floors.lastIndex
-        val targetIndex = (if (uiState.showPrependHeader) 1 else 0) + idx
+        val targetIndex = leadingItemCount(uiState, resolvedTitle) + idx
         if (reducedMotion) {
             listState.scrollToItem(targetIndex, 0)
         } else {
@@ -475,8 +494,10 @@ fun ThreadDetailPane(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val latestUiState by rememberUpdatedState(uiState)
+    val resolvedTitle = uiState.title.ifBlank { args.title }
+    val latestResolvedTitle by rememberUpdatedState(resolvedTitle)
     LaunchedEffect(args.tid, args.targetPid, args.openLastPage, args.navSeq) {
-        viewModel.bindArgs(args) { resolveViewportAnchor(latestUiState, listState, fallbackToFirst = true) }
+        viewModel.bindArgs(args) { resolveViewportAnchor(latestUiState, latestResolvedTitle, listState, fallbackToFirst = true) }
     }
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -527,17 +548,27 @@ fun ThreadDetailPane(
     val isScrolledState = remember(listState) {
         derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0 }
     }
+    val topBarTitleVisibleState = remember(listState) {
+        derivedStateOf {
+            val s = latestUiState
+            if (!hasTitleHeader(s, latestResolvedTitle)) return@derivedStateOf true
+            val visible = listState.layoutInfo.visibleItemsInfo
+            if (visible.isEmpty()) return@derivedStateOf listState.firstVisibleItemIndex > 0
+            val titleItem = visible.firstOrNull { it.key == KEY_TITLE_HEADER }
+            titleItem == null || titleItem.offset + titleItem.size <= 0
+        }
+    }
     val visiblePage by remember(listState) {
         derivedStateOf {
             val s = latestUiState
-            val floorIdx = resolveFloorIndex(firstVisibleFloor(listState), s.floors, if (s.showPrependHeader) 1 else 0)
+            val floorIdx = resolveFloorIndex(firstVisibleFloor(listState), s.floors, leadingItemCount(s, latestResolvedTitle))
             (s.floors.getOrNull(floorIdx)?.floor?.page?.takeIf { it > 0 } ?: s.page).coerceIn(1, s.lastPage.coerceAtLeast(1))
         }
     }
     val visibleFloor by remember(listState) {
         derivedStateOf {
             val s = latestUiState
-            val floorIdx = resolveFloorIndex(firstVisibleFloor(listState), s.floors, if (s.showPrependHeader) 1 else 0)
+            val floorIdx = resolveFloorIndex(firstVisibleFloor(listState), s.floors, leadingItemCount(s, latestResolvedTitle))
             s.floors.getOrNull(floorIdx)?.floor?.floor?.takeIf { it > 0 }
                 ?: s.floors.firstOrNull()?.floor?.floor?.takeIf { it > 0 }
                 ?: 1
@@ -546,7 +577,7 @@ fun ThreadDetailPane(
     LaunchedEffect(visiblePage) { viewModel.onVisiblePageChanged(visiblePage) }
 
     val anchorController = remember(listState, uiState.tid) {
-        PrependAnchorController(uiState.prependGeneration, uiState.showPrependHeader, uiState.resetEpoch)
+        PrependAnchorController(uiState.prependGeneration, leadingItemCount(uiState, resolvedTitle), uiState.resetEpoch)
     }
     val scrollCompensationAuthority = remember(anchorController, listState) {
         AboveViewportHeightCompensationAuthority { floorPostId, deltaPx ->
@@ -560,7 +591,7 @@ fun ThreadDetailPane(
         toolbarScrollController.show()
     }
     val floorPositionedModifier = remember(anchorController, listState) {
-        Modifier.onGloballyPositioned { anchorController.onFloorLayoutPositioned(latestUiState, listState) }
+        Modifier.onGloballyPositioned { anchorController.onFloorLayoutPositioned(latestUiState, latestResolvedTitle, listState) }
     }
     val pagingNestedScroll = remember(viewModel, anchorController) {
         object : NestedScrollConnection {
@@ -669,7 +700,7 @@ fun ThreadDetailPane(
         snapshotFlow {
             val s = latestUiState
             if (s.isLoading || s.pendingScroll != null || s.floors.isEmpty()) return@snapshotFlow null
-            resolveViewportAnchor(s, listState, fallbackToFirst = false)
+            resolveViewportAnchor(s, latestResolvedTitle, listState, fallbackToFirst = false)
         }.distinctUntilChanged().collect { anchor ->
             anchor?.postId?.let { pid -> viewModel.onReadingPositionChanged(anchor.page, pid, anchor.scrollOffsetPx) }
         }
@@ -680,7 +711,7 @@ fun ThreadDetailPane(
         snapshotFlow {
             val s = latestUiState
             val visible = listState.layoutInfo.visibleItemsInfo
-            val header = if (s.showPrependHeader) 1 else 0
+            val header = leadingItemCount(s, latestResolvedTitle)
             val firstFloor = firstVisibleFloor(listState)
             val lastFloor = visible.lastOrNull { (it.key as? String)?.startsWith(FLOOR_KEY_PREFIX) == true }
             val firstIdx = resolveFloorIndex(firstFloor, s.floors, header)
@@ -767,7 +798,7 @@ fun ThreadDetailPane(
 
     LaunchedEffect(uiState.pendingScroll?.id, uiState.isLoading, uiState.floors.size, reducedMotion) {
         if (uiState.pendingScroll?.smooth == true && !uiState.isLoading && uiState.floors.isNotEmpty()) {
-            anchorController.smoothScrollPendingTarget(uiState, listState, reducedMotion, viewModel::consumePendingScroll)
+            anchorController.smoothScrollPendingTarget(uiState, resolvedTitle, listState, reducedMotion, viewModel::consumePendingScroll)
         }
     }
 
@@ -786,7 +817,7 @@ fun ThreadDetailPane(
 
     val handleReplySubmitted: (net.jejer.hipda.parser.threaddetail.ThreadDetailPage?) -> Unit = { redirectedPage ->
         val snap = latestUiState
-        if (isNearLastPageTail(snap, listState)) {
+        if (isNearLastPageTail(snap, latestResolvedTitle, listState)) {
             viewModel.onReplySuccessAtTail(redirectedPage)
         } else {
             val targetPid = redirectedPage?.floors?.lastOrNull()?.postId
@@ -796,7 +827,7 @@ fun ThreadDetailPane(
                     target = PaneSnackbarTarget.DetailPane,
                     actionLabel = viewReplyLabel,
                     onAction = {
-                        val anchor = resolveViewportAnchor(latestUiState, listState, fallbackToFirst = true)
+                        val anchor = resolveViewportAnchor(latestUiState, latestResolvedTitle, listState, fallbackToFirst = true)
                         viewModel.jumpToNewReply(targetPid = targetPid, fromAnchor = anchor, redirectedPage = redirectedPage)
                     },
                 )
@@ -897,7 +928,7 @@ fun ThreadDetailPane(
                         )
                     }
                     DetailBodySlot.CONTENT -> {
-                        SideEffect { anchorController.syncBeforeMeasure(uiState, listState, viewModel::consumePendingScroll) }
+                        SideEffect { anchorController.syncBeforeMeasure(uiState, resolvedTitle, listState, viewModel::consumePendingScroll) }
                         val threadImageGallery = remember(uiState.floors) { extractThreadGalleryItems(uiState.floors) }
                         CompositionLocalProvider(
                             LocalAboveViewportHeightCompensationAuthority provides scrollCompensationAuthority,
@@ -914,6 +945,20 @@ fun ThreadDetailPane(
                                     item(key = KEY_PREPEND_HEADER) {
                                         val headState = if (uiState.isPrepending) HiFooterState.Loading else HiFooterState.Failed { viewModel.retryPrepend() }
                                         HiListFooter(headState, modifier = Modifier.widthIn(max = PostMaxContentWidth))
+                                    }
+                                } else if (hasTitleHeader(uiState, resolvedTitle)) {
+                                    item(key = KEY_TITLE_HEADER) {
+                                        Text(
+                                            text = resolvedTitle,
+                                            style = HiTheme.typography.threadTitle,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = cs.onSurface,
+                                            modifier = Modifier
+                                                .widthIn(max = PostMaxContentWidth)
+                                                .fillMaxWidth()
+                                                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp)
+                                                .semantics { heading() },
+                                        )
                                     }
                                 }
                                 items(items = uiState.floors, key = { "$FLOOR_KEY_PREFIX${it.postId}" }) { item ->
@@ -943,7 +988,7 @@ fun ThreadDetailPane(
                                         onAuthorClick = onOpenUserProfile,
                                         modifier = floorPositionedModifier,
                                         onJumpToFloor = { targetPid, targetTid ->
-                                            viewModel.jumpToFloor(targetPid, targetTid, resolveViewportAnchor(latestUiState, listState, fallbackToFirst = true))
+                                            viewModel.jumpToFloor(targetPid, targetTid, resolveViewportAnchor(latestUiState, latestResolvedTitle, listState, fallbackToFirst = true))
                                         },
                                         onLongPress = onOpenFloorMenu,
                                         onWarningClick = onOpenFloorWarning,
@@ -988,12 +1033,13 @@ fun ThreadDetailPane(
             // 严格兄弟节点 2：透明液态玻璃顶栏（HiGlassMarker == 1）+ 过滤胶囊
             Column(Modifier.align(Alignment.TopCenter).fillMaxWidth()) {
                 ThreadDetailTopBar(
-                    title = uiState.title.ifBlank { args.title },
+                    title = resolvedTitle,
                     chromeSpec = chromeSpec,
                     isScrolledState = isScrolledState,
                     glassState = detailGlassState,
                     onBack = onBack,
                     onScrollToTop = if (bodySlot == DetailBodySlot.CONTENT) onTopBarScrollToTop else null,
+                    titleVisible = { topBarTitleVisibleState.value },
                 )
                 FilterCapsuleBar(uiState.filter, viewModel::clearFilter)
             }
@@ -1015,7 +1061,7 @@ fun ThreadDetailPane(
                             ReplyRequest(tid = uiState.tid),
                         )
                     },
-                    onJumpToPage = { targetPage -> viewModel.jumpToPage(targetPage, resolveViewportAnchor(latestUiState, listState, fallbackToFirst = true)) },
+                    onJumpToPage = { targetPage -> viewModel.jumpToPage(targetPage, resolveViewportAnchor(latestUiState, latestResolvedTitle, listState, fallbackToFirst = true)) },
                     onToggleFavorite = viewModel::toggleFavorite, onRefreshClick = viewModel::refreshCurrentPage,
                     onToggleAttention = viewModel::toggleAttention,
                     onCopyLinkClick = {
@@ -1040,17 +1086,17 @@ fun ThreadDetailPane(
                     isAtTop = isAtTop,
                     isAtBottom = isAtBottom,
                     onToggleAuthorOnly = {
-                        val anchor = resolveViewportAnchor(latestUiState, listState, fallbackToFirst = true)
+                        val anchor = resolveViewportAnchor(latestUiState, latestResolvedTitle, listState, fallbackToFirst = true)
                         viewModel.toggleAuthorOnly(anchor?.postId, anchor?.scrollOffsetPx ?: listState.firstVisibleItemScrollOffset)
                     },
                     onJumpToFirstFloor = {
-                        viewModel.jumpToFirstFloor(resolveViewportAnchor(latestUiState, listState, fallbackToFirst = true))
+                        viewModel.jumpToFirstFloor(resolveViewportAnchor(latestUiState, latestResolvedTitle, listState, fallbackToFirst = true))
                     },
                     onJumpToLatestReply = {
-                        viewModel.jumpToLastPage(resolveViewportAnchor(latestUiState, listState, fallbackToFirst = true))
+                        viewModel.jumpToLastPage(resolveViewportAnchor(latestUiState, latestResolvedTitle, listState, fallbackToFirst = true))
                     },
                     onJumpToFloorNumber = { targetFloor ->
-                        viewModel.jumpToFloorNumber(targetFloor, resolveViewportAnchor(latestUiState, listState, fallbackToFirst = true))
+                        viewModel.jumpToFloorNumber(targetFloor, resolveViewportAnchor(latestUiState, latestResolvedTitle, listState, fallbackToFirst = true))
                     },
                     scrollController = toolbarScrollController,
                     onMoreMenuExpandedChange = { isMoreMenuExpandedState.value = it },
@@ -1194,12 +1240,13 @@ fun ThreadDetailPane(
 
 private fun isNearLastPageTail(
     s: ThreadDetailUiState,
+    resolvedTitle: String,
     listState: LazyListState,
 ): Boolean {
     if (s.filter !is ThreadDetailFilterUi.All) return false
     if (s.floors.isEmpty() || s.lastLoadedPage < s.lastPage) return false
     if (!listState.canScrollForward) return true
-    val header = if (s.showPrependHeader) 1 else 0
+    val header = leadingItemCount(s, resolvedTitle)
     val lastVisibleFloor = listState.layoutInfo.visibleItemsInfo
         .lastOrNull { (it.key as? String)?.startsWith(FLOOR_KEY_PREFIX) == true }
     val lastVisibleIdx = resolveFloorIndex(lastVisibleFloor, s.floors, header)
@@ -1208,10 +1255,11 @@ private fun isNearLastPageTail(
 
 private fun resolveViewportAnchor(
     s: ThreadDetailUiState,
+    resolvedTitle: String,
     listState: LazyListState,
     fallbackToFirst: Boolean,
 ): ReadingPositionAnchor? {
-    val header = if (s.showPrependHeader) 1 else 0
+    val header = leadingItemCount(s, resolvedTitle)
     val firstFloor = firstVisibleFloor(listState)
     val floorIdx = resolveFloorIndex(firstFloor, s.floors, header)
     val item = s.floors.getOrNull(floorIdx) ?: if (fallbackToFirst) s.floors.firstOrNull() else null
