@@ -372,7 +372,7 @@ class InlinePageJumpBarTest {
         composeRule.waitForIdle()
 
         // 先滚至第 4 楼偏移 36px，再展开内联跳页条
-        composeRule.runOnIdle { listState.requestScrollToItem(index = 3, scrollOffset = 36) }
+        composeRule.runOnIdle { listState.requestScrollToItem(index = 4, scrollOffset = 36) }
         composeRule.waitForIdle()
         composeRule.onNodeWithContentDescription("第 4 楼，点按展开楼层跳转").performClick()
         composeRule.waitForIdle()

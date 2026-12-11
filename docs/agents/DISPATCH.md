@@ -28,14 +28,15 @@
 | 调研与实现（用户指定时） | pi `tb-ds/deepseek-flash` | — | high |
 | 编译与跑测（验证、跑测试） | antigravity `gemini-4-hydrogen`，每张卡开新会话 | antigravity `gemini-4-neon` | xhigh |
 | 调研 | antigravity `gemini-4-neon` | antigravity `gemini-4-hydrogen` | xhigh |
-| 方案与代码独立审查 | antigravity `gemini-4-carbon` | antigravity `gemini-4-neon`（新会话） | high（Neon 用 xhigh） |
-| 核查 Neon 的调研 | antigravity `gemini-4-carbon` | codex `gpt-6.2-sol` | high |
+| 代码独立审查 | codex `gpt-6.2-sol` | antigravity `gemini-4-neon`（新会话） | high（Neon 用 xhigh） |
+| 审卡（派发前方案审查） | antigravity `gemini-4-neon`（新会话） | codex `gpt-6.2-sol` | xhigh（Sol 用 high） |
+| 核查 Neon 的调研 | codex `gpt-6.2-sol` | antigravity `gemini-4-hydrogen` | high（Hydrogen 用 xhigh） |
 | 翻代码、清单类调研、代码搜索 | antigravity `gemini-4-neon`（结构清楚的搜索）或 `gemini-4-hydrogen`（涉及 UI/交互/文案判断） | — | xhigh |
 | 独立规划（负责人是 Claude） | antigravity `gemini-4-neon` | codex `gpt-6.2-astra` | xhigh |
 | 方案、文案、交互、动效顾问 | antigravity `gemini-4-hydrogen` | antigravity `gemini-4-neon` | xhigh |
 - agy 的模式一律用 `full-access`；思考级别用 `thinkingOptionId` 传。
 - 不用 Haiku：翻代码和搜索按复杂度交给 Neon 或 Hydrogen。Hydrogen 的结论要核对 文件:行号 后才能用。
-- Neon 实现的卡由 Carbon 审查；Carbon 或 Hydrogen 配额用尽时，审查与验证改用 Neon（新会话，不与实现者同模型时优先）。codex `gpt-6.2-sol` 慢，只用于少数需要异模型交叉评审的环节：Neon 实现的卡在 Carbon 不可用时的审查、复杂档卡的阻断项复审（2026-12-05 用户决定）。编译跑测以 CI 输出为证据，不算独立审查。
+- 不用 `gemini-4-carbon`（2026-12-11 用户决定，以后都不用）。Neon 实现的卡由 codex `gpt-6.2-sol` 审查（异模型）；Sol 不可用时改 Neon 新会话。Hydrogen 配额用尽时验证改用 Neon（新会话）。独立探针验证可由用户指定 pi `tb-ds/deepseek-flash`（high）。编译跑测以 CI 输出为证据，不算独立审查。
 
 ## 4. 阻断项与敏感区
 - 只有以下情况阻断合并，并且要能给出具体的触发路径：CI 编译或测试失败；解析器样本测试回归；登录、Cookie、GBK 编码或 Cloudflare 验证通道失效；折叠、展开或旋转导致崩溃，或丢失阅读状态；自动化测试对论坛发起写操作；违反第 2 节的本地编译规则；任何把站点内容（帖子、短消息、签名、链接、图片）交给系统或 WebView 打开、加载的代码未走 scheme 白名单（只允许 `http`、`https` 以及经过校验的 `mailto`，且每种危险 scheme 都要有反例测试）。

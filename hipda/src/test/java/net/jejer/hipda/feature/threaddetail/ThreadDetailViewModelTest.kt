@@ -506,10 +506,11 @@ class ThreadDetailViewModelTest {
         }
         composeRule.waitForIdle()
         val keys = listState.layoutInfo.visibleItemsInfo.map { it.key }
-        assertTrue("楼层列表应有可见项", keys.isNotEmpty())
+        assertTrue("楼层列表应有可见项", keys.size >= 2)
+        assertEquals("第 1 页含 1 楼且标题非空时首项应为正文标题项", "thread_title_header", keys.first())
         assertTrue(
-            "LazyColumn 项主键必须严格遵循 floor:\$postId，实际：$keys",
-            keys.all { it is String && it.startsWith("floor:2602293_p1_") },
+            "LazyColumn 楼层项主键必须严格遵循 floor:\$postId，实际：$keys",
+            keys.drop(1).all { it is String && it.startsWith("floor:2602293_p1_") },
         )
     }
 

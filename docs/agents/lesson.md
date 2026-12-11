@@ -49,3 +49,4 @@
 - 合入前必须读出 CI 结论本身：2026-12-01 U26 同步 main 后的 CI 46567886213 失败，但后台命令写成 `gh run watch … --exit-status; echo exit=$?`，整条命令退出码为 0，负责人只看了「已完成」通知就合入并推送了 main，随即用 revert（`5b16d27`）撤回。规则：合入命令里先执行 `test "$(gh run view <id> --json conclusion --jq .conclusion)" = success` 再 `git merge`，失败则整条命令中止；被 revert 的合并重新落地时先在 main 上 revert 那个 revert，再合入卡片分支的新提交，卡片分支不得把含 revert 的 main 合回去。（2026-12-01）
 - Robolectric 下弹窗截图的字体缩放：`AlertDialog`/`Dialog` 是独立窗口，按 `Configuration` 取 fontScale，只在根组合覆盖 `LocalDensity` 不生效（R-UPD-2 B1，4 张「1.3 倍」截图实际是 1.0）。规则：大字体截图一律用 `@Config(fontScale = …)`，并在弹窗内断言 `LocalDensity.current.fontScale`。（2026-12-01）
 - 测试里「重建」DataStore 必须先取消旧作用域：同一文件同时存在两个活动 DataStore 会抛 `IllegalStateException`，时好时坏（U26 合并 main 后 CI 才暴露）。规则：每个测试 DataStore 用独立 `CoroutineScope`，重建前 `cancel()` + `join()`。（2026-12-01）
+- 截图授权清单要按「哪些截图测试渲染了被改的组件」搜代码得出，不能按文件名前缀猜：U38 卡漏了 6 张以详情页为背景的编辑器、表情面板截图，R-U38 判阻断。写替换类界面卡时先 `rg` 截图测试里对被改组件（及其上层页面）的使用，按测试类列授权。（2026-12-11）
