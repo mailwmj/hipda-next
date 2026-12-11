@@ -7,7 +7,7 @@
 - 0.5.1 全部改动已合入 `main`：G3（玻璃采样源底色）、U8（看图上下栏、缩略图垫底、头像居中、引用块、账号入口移到设置首行）、U9–U15b（全应用标签行、输入框、列表行、卡片描边、顶栏与侧栏、通用组件统一）、B1（截图基线统一重录）、应用名改为 HiPDA、新启动图标、版本号 `0.5.1` / `501` 与更新说明。待推 `v0.5.1` tag 发布。
 
 ## 进行中
-- 用户反馈 MAI-24/MAI-25 批次（2026-12-11，决定见 `decisions.md`）：U38 正文顶部完整标题已合入 main `a081fbc`（Neon 实现；R Sol APPROVE，B1 为卡片截图授权遗漏、负责人补授权；V pi PASS 22/22）。U37 详情内开帖压入下钻栈实现中（Neon），完成后 R Sol + V pi。
+- 用户反馈 MAI-24/MAI-25 批次（2026-12-11，决定见 `decisions.md`）已合入 main：U38 正文顶部完整标题 `a081fbc`（Neon；R Sol APPROVE，B1 为卡片截图授权遗漏、负责人补授权；V pi PASS 22/22）；U37 详情内开帖压入下钻栈 `64688d0`（Neon；R Sol 三轮 APPROVE @c026ad5：B1 满栈推入硬切、B2 冗余默认参数、B3 满栈进入中途返回跳位；V pi PASS 15/15 @c026ad5，BASE 上复现 MAI-24）。随 0.6.5 发布。探针分支 `verify/U37-probes`、`verify/U38-probes` 保留。
 - 0.6.3 用户反馈批次（2026-12-05，决定见 `decisions.md`）已合入 main：U35 单栏返回/进入结束帧闪回旧页（主因：退场收敛帧 `clearToIdle()` 把 progress 归零而组合仍在过渡相位；另修 `appState` 晚一帧、玻璃挂起翻转、修饰符链拓扑跳变；R 由 Carbon→Sol 三轮 + 负责人 fixcheck @ad2bcad，V PASS 19/19，BASE 上同探针复现帧 16 位移 820.97→0；合入 `2a8f83f`）；U36 关于页 `发布页` 改开 GitHub Releases + 主动进入搜索自动弹键盘（R Sol 两轮 + 负责人 fixcheck @9ae7496，V PASS 19/19；合入 `c7b3295`）。已随 0.6.4 发布，闪屏修复待反馈用户升级后真机确认。
 - 已发布 `v0.6.4`（2026-12-05，tag 指向 main `123a8f1`；发版前含模拟器冒烟的完整 CI 47507451259 全绿，Release run 47508672279；APK `versionCode 604`，签名证书 SHA-256 `c2f81599…186b` 与 v0.6.3 一致可覆盖安装；`releases/latest/download/update.json` 已实测可读，sha256 与 size 与 APK 一致）。内容：U35 闪屏回归、U36 发布页与搜索自动弹键盘。
 - 本批接受的残留风险：U35 落位那一帧内的第二次输入（新手势起手、再按返回、等值深链重开）；落位前连按两次跨两级时硬切（无旧页回屏）。U36 三栏右栏已有帖子时再点已选中「搜索」不聚焦。
@@ -54,6 +54,7 @@
 - `MainActivity` 为 `singleTop`，外部应用不带 `NEW_TASK` 拉起时留在调用方任务栈，按使用习惯确认是否要改（R-M7-1 S2）。
 
 ## 审查遗留建议（未做，按需开卡）
+- 测试偶发（需排查，涉及请求上限）：`ThreadBottomToolbarAutoHideTest.acceptance7_mockWebServerAutoLoad_scrollHideDoesNotTriggerExtraNextPageRequests` 在 V-U37 探针 CI 48827238931 抖红（下一批请求 2 而非 1），重跑绿；与 V-U38 观察的短页连续补批可能同源，先在 main 上复现再定是否回归。`MessagesViewModelMockWebServerTest` 在 CI 48778446675 挂起 2 小时（无超时 `takeRequest()`，R-U37 判为既有）；建议给 CI 单测加超时（改 `build.gradle.kts`，需用户同意）。
 - R-U38：引用跳楼截图在顶栏标题淡入完成后再捕获；补「`uiState.title` 为空、`args.title` 兜底」时的楼层下标用例。V-U38 观察：全部页面都很短时单次手势连续补 2 批（`[1,2,3]`），未在 origin/main 上确认是否既有，需对照自动续载上限规则核查。
 - 既有问题（pre-existing）：停用横滑的列表（侧边栏模式、≥600dp 侧栏模式）在单行内横向拖动松手会被判为点击打开帖子（V-U22，`ForumPane.kt:163`）。
 - R-U23：debug 预览样张文案仍写「五档字号」；R-M3：`ThreadListRow.kt:92,98` 显式 `minContrastRatio` 与默认值相同可省略。
