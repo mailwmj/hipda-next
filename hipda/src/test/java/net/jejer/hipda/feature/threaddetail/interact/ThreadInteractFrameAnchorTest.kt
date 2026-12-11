@@ -532,7 +532,7 @@ class ThreadInteractFrameAnchorTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.runOnIdle { listState.requestScrollToItem(index = 7, scrollOffset = 24) }
+        composeRule.runOnIdle { listState.requestScrollToItem(index = if (useCounterexamplePane) 7 else 8, scrollOffset = 24) }
         composeRule.waitForIdle()
         val p8OffsetBeforeFilter = listState.layoutInfo.visibleItemsInfo.first { it.key == "floor:p_8" }.offset
 

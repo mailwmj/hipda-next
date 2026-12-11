@@ -609,8 +609,8 @@ class ThreadBottomToolbarTest {
             replyTextBounds.center.x < replyBounds.center.x,
         )
 
-        // 滚动至第 6 楼（index = 5）：楼层入口同步更新为「第 6 楼，点按展开楼层跳转」
-        composeRule.runOnIdle { listState.requestScrollToItem(index = 5, scrollOffset = 0) }
+        // 滚动至第 6 楼（含顶部标题项 index = 6）：楼层入口同步更新为「第 6 楼，点按展开楼层跳转」
+        composeRule.runOnIdle { listState.requestScrollToItem(index = 6, scrollOffset = 0) }
         composeRule.waitForIdle()
         composeRule.onNodeWithContentDescription("第 6 楼，点按展开楼层跳转").assertIsDisplayed()
         assertEquals("同屏玻璃数仍严格 <= 2", 2, countNodes(SemanticsMatcher.expectValue(HiGlassMarker, true)))

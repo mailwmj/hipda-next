@@ -238,7 +238,7 @@ class ContinuousPagingAnchorTest {
             baselineOffsetPx = anchorOffsetWhileLoading,
             baselineBoundsTopPx = topWhileLoading,
             expectedMergedCount = 40,
-            expectedNewAnchorIndex = 20,
+            expectedNewAnchorIndex = 21,
             density = density,
             probeStep = probeStep,
             samples = samples,
@@ -324,7 +324,7 @@ class ContinuousPagingAnchorTest {
             baselineOffsetPx = anchorOffsetWhileRetrying,
             baselineBoundsTopPx = anchorTopWhileRetrying,
             expectedMergedCount = 40,
-            expectedNewAnchorIndex = 20,
+            expectedNewAnchorIndex = 21,
             density = density,
             probeStep = probeStep,
             samples = samples,
@@ -389,7 +389,7 @@ class ContinuousPagingAnchorTest {
             baselineOffsetPx = baselineOffsetPx,
             baselineBoundsTopPx = anchorTopBefore,
             expectedMergedCount = expectedMergedCount,
-            expectedNewAnchorIndex = 22,
+            expectedNewAnchorIndex = 23,
             density = density,
             probeStep = probeStep,
             samples = samples,
@@ -739,15 +739,15 @@ class ContinuousPagingAnchorTest {
         composeRule.onNodeWithContentDescription("关闭").performClick()
         composeRule.waitForIdle()
 
-        // 向下滚动预取第 2 页：首可见楼层仍在第 1 页（11 楼）时，底部楼层入口同步显示 11 楼且仍在第 1 页
-        composeRule.runOnIdle { listState.requestScrollToItem(index = 10, scrollOffset = 0) }
+        // 向下滚动预取第 2 页：首可见楼层仍在第 1 页（11 楼，含顶部标题项 index=11）时，底部楼层入口同步显示 11 楼且仍在第 1 页
+        composeRule.runOnIdle { listState.requestScrollToItem(index = 11, scrollOffset = 0) }
         composeRule.waitForIdle()
         assertEquals(2, vm.uiState.value.lastLoadedPage)
         assertEquals(1, vm.uiState.value.page)
         composeRule.onNodeWithContentDescription("第 11 楼，点按展开楼层跳转").assertIsDisplayed()
 
-        // 继续滚入第 2 页楼层（index=22 为第 2 页第 3 楼即 23 楼）：楼层入口切换为 23 楼且“顶楼”“最新回复”均可用
-        composeRule.runOnIdle { listState.requestScrollToItem(index = 22, scrollOffset = 0) }
+        // 继续滚入第 2 页楼层（index=23 为第 2 页第 3 楼即 23 楼）：楼层入口切换为 23 楼且“顶楼”“最新回复”均可用
+        composeRule.runOnIdle { listState.requestScrollToItem(index = 23, scrollOffset = 0) }
         composeRule.waitForIdle()
         composeRule.onNodeWithContentDescription("第 23 楼，点按展开楼层跳转").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
@@ -758,9 +758,9 @@ class ContinuousPagingAnchorTest {
         composeRule.waitForIdle()
 
         // 滚至第 2 页末尾预取第 3 页并滚入第 3 页末尾：楼层入口同步更新且触底后“最新回复”禁用
-        composeRule.runOnIdle { listState.requestScrollToItem(index = 31, scrollOffset = 0) }
+        composeRule.runOnIdle { listState.requestScrollToItem(index = 32, scrollOffset = 0) }
         composeRule.waitForIdle()
-        composeRule.runOnIdle { listState.requestScrollToItem(index = 42, scrollOffset = 0) }
+        composeRule.runOnIdle { listState.requestScrollToItem(index = 43, scrollOffset = 0) }
         composeRule.waitForIdle()
         composeRule.onNodeWithContentDescription("第 43 楼，点按展开楼层跳转").assertIsDisplayed()
         assertEquals(3, vm.uiState.value.page)
@@ -778,13 +778,13 @@ class ContinuousPagingAnchorTest {
         composeRule.onNodeWithContentDescription("关闭").performClick()
         composeRule.waitForIdle()
 
-        // 向上滚回第 1 页楼层（2 楼）：楼层入口切回 2 楼且 page 切回第 1 页
-        composeRule.runOnIdle { listState.requestScrollToItem(index = 1, scrollOffset = 0) }
+        // 向上滚回第 1 页楼层（2 楼，含标题项 index=2）：楼层入口切回 2 楼且 page 切回第 1 页
+        composeRule.runOnIdle { listState.requestScrollToItem(index = 2, scrollOffset = 0) }
         composeRule.waitForIdle()
         composeRule.onNodeWithContentDescription("第 2 楼，点按展开楼层跳转").assertIsDisplayed()
         assertEquals(1, vm.uiState.value.page)
 
-        // 从第 2 页向上预取第 1 页后：停留在第 2 页楼层（21 楼）时楼层入口仍显示 21 楼，滚入第 1 页（3 楼）后切为 3 楼
+        // 从第 2 页向上预取第 1 页后：停留在第 2 页楼层（21 楼）时楼层入口仍显示 21 楼，滚入第 1 页（3 楼，含标题项 index=3）后切为 3 楼
         composeRule.runOnIdle { vm.loadPage(2) }
         composeRule.waitForIdle()
         composeRule.onNodeWithContentDescription("第 21 楼，点按展开楼层跳转").assertIsDisplayed()
@@ -794,7 +794,7 @@ class ContinuousPagingAnchorTest {
         assertEquals(2, vm.uiState.value.page)
         composeRule.onNodeWithContentDescription("第 21 楼，点按展开楼层跳转").assertIsDisplayed()
 
-        composeRule.runOnIdle { listState.requestScrollToItem(index = 2, scrollOffset = 0) }
+        composeRule.runOnIdle { listState.requestScrollToItem(index = 3, scrollOffset = 0) }
         composeRule.waitForIdle()
         composeRule.onNodeWithContentDescription("第 3 楼，点按展开楼层跳转").assertIsDisplayed()
         assertEquals(1, vm.uiState.value.page)
@@ -1093,7 +1093,7 @@ class ContinuousPagingAnchorTest {
                         "跨楼层第 $frame 帧（traversal merged=$merged）p202 偏移 ${driftDp}dp 超过 1dp（before=$baselineP202OffsetPx, now=$off）",
                         driftDp <= 1.0f,
                     )
-                    if (merged) assertEquals("跨楼层合入后 p202 应位于索引 16", 16, sample.anchorIndex)
+                    if (merged) assertEquals("跨楼层合入后 p202 应位于索引 17", 17, sample.anchorIndex)
                 }
 
                 val currentTop = composeRule.runWithoutImplicitWait {
@@ -1113,7 +1113,7 @@ class ContinuousPagingAnchorTest {
 
         assertEquals(expectedMergedCount, vm.uiState.value.floors.size)
         assertEquals(1, vm.uiState.value.firstLoadedPage)
-        assertEquals(16, listState.firstVisibleItemIndex)
+        assertEquals(17, listState.firstVisibleItemIndex)
         assertEquals("跨楼层变高严禁过度补偿 p202 滚动偏移", offsetPx, listState.firstVisibleItemScrollOffset)
         assertEquals(0.5f, ImageAspectRatioCache.Default.resolveInitialAspectRatio(tallImageUrl), 0.001f)
     }
@@ -1225,7 +1225,7 @@ class ContinuousPagingAnchorTest {
                         "[$label] 第 $frame 帧（traversal merged=$merged）p202 偏移 ${driftDp}dp 超过 1dp（before=$baselineP202OffsetPx, now=$off）",
                         driftDp <= 1.0f,
                     )
-                    if (merged) assertEquals("[$label] 合入后 p202 应位于索引 16", 16, sample.anchorIndex)
+                    if (merged) assertEquals("[$label] 合入后 p202 应位于索引 17", 17, sample.anchorIndex)
                 }
 
                 val (p202TopNow, p201TailTopNow) = composeRule.runWithoutImplicitWait {
@@ -1252,7 +1252,7 @@ class ContinuousPagingAnchorTest {
 
         assertEquals(expectedMergedCount, vm.uiState.value.floors.size)
         assertEquals(1, vm.uiState.value.firstLoadedPage)
-        assertEquals("[$label] 终态首可见楼层 p201 应精准平移至索引 15", 15, listState.firstVisibleItemIndex)
+        assertEquals("[$label] 终态首可见楼层 p201 应精准平移至索引 16", 16, listState.firstVisibleItemIndex)
         assertTrue(
             "[$label] 终态滚动偏移必须包含越顶长图高度补偿（before=$scrollOffsetBefore, now=${listState.firstVisibleItemScrollOffset}）",
             listState.firstVisibleItemScrollOffset > scrollOffsetBefore + (400f * density).toInt(),

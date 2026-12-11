@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.vector.PathBuilder
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -59,9 +60,12 @@ internal fun ThreadDetailTopBar(
     @Suppress("UNUSED_PARAMETER") onToggleAuthorOnly: () -> Unit = {},
     modifier: Modifier = Modifier,
     onScrollToTop: (() -> Unit)? = null,
+    titleVisible: () -> Boolean = { true },
 ) {
     val cs = MaterialTheme.colorScheme
     val glassRevealState = animateFloatAsState(if (isScrolledState.value) 1f else 0f, HiMotion.effectsDefault(), label = "DetailTopBarGlass")
+    val showTitle = titleVisible()
+    val titleAlphaState = animateFloatAsState(if (showTitle) 1f else 0f, HiMotion.effectsDefault(), label = "DetailTopBarTitle")
     val surfaceColor = cs.surface
     val dividerColor = cs.outlineVariant
 
@@ -107,7 +111,16 @@ internal fun ThreadDetailTopBar(
                             .padding(start = if (chromeSpec.showBack) 4.dp else 0.dp, end = if (chromeSpec.fullScreenState != null) 8.dp else 0.dp),
                         contentAlignment = Alignment.CenterStart,
                     ) {
-                        Text(title, style = MaterialTheme.typography.titleMedium, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            title,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = cs.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .graphicsLayer { alpha = titleAlphaState.value.coerceIn(0f, 1f) }
+                                .then(if (!showTitle) Modifier.clearAndSetSemantics {} else Modifier),
+                        )
                     }
                     chromeSpec.fullScreenState?.let { fs ->
                         TopBarActionButton(

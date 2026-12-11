@@ -261,7 +261,7 @@ class ImageViewerShellMergeTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("2 / 2").assertIsDisplayed()
 
-        upperGate.complete(ColorImage(0xFF884422.toInt(), 400, 450))
+        upperGate.complete(ColorImage(0xFF884422.toInt(), 400, 400))
         composeRule.waitForIdle()
         val newThumbBounds = composeRule.onAllNodes(thumbMatcher, useUnmergedTree = true).onLast().fetchSemanticsNode().boundsInWindow
         val density = composeRule.density.density
