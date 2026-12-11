@@ -195,9 +195,9 @@ fun NextAppRoot(
         DefaultPostLinkDispatcher(
             forumServerProvider = { latestForumServer },
             onOpenForum = { fid -> hostViewModel.selectForumSource(ForumListSource.Forum(fid)) },
-            onOpenThread = { tid, page -> hostViewModel.applyDeepLink(DeepLinkTarget.Thread(tid, page)) },
-            onOpenThreadLastPage = { tid -> hostViewModel.applyDeepLink(DeepLinkTarget.ThreadLastPage(tid)) },
-            onOpenPost = { tid, pid -> hostViewModel.applyDeepLink(DeepLinkTarget.Post(tid, pid)) },
+            onOpenThread = { tid, page -> hostViewModel.applyInDetailLink(DeepLinkTarget.Thread(tid, page)) },
+            onOpenThreadLastPage = { tid -> hostViewModel.applyInDetailLink(DeepLinkTarget.ThreadLastPage(tid)) },
+            onOpenPost = { tid, pid -> hostViewModel.applyInDetailLink(DeepLinkTarget.Post(tid, pid)) },
             onOpenUserProfile = { uid -> hostViewModel.pushUserProfile(uid, "") },
             externalLinkOpener = resolvedExternalLinkOpener,
             onExternalOpenFailed = {
@@ -381,7 +381,7 @@ fun NextAppRoot(
         paneLayout = currentPaneLayout,
         windowHeightDp = windowDpSize.height.value,
         effectiveMiddleWidthDp = effectiveMiddleForRef,
-        selectedThreadTid = appState.selectedThread?.tid,
+        selectedThreadTid = appState.visibleThread?.tid,
         snackbarController = snackbarController,
         coroutineScope = coroutineScope,
         onRefreshForum = { forumViewModel.refresh() },
@@ -418,7 +418,7 @@ fun NextAppRoot(
                 // 全屏看图或单栏全屏编辑器覆盖期间暂停底层液态玻璃与 GPU 离屏采样（V-E14 probeM4 / E6 §4.2）
                 CompositionLocalProvider(LocalHiGlassSuspended provides (isImageViewerOpen || editorHost.isFullScreen)) {
                 val hasShellOtherOverlay = isImageViewerOpen || editorHost.isVisible || appState.loginOverlayMode != null ||
-                    showReleaseNotesPrompt || (appState.detailDrilldownStack.isEmpty() && appState.selectedThread?.tid?.let { detailInlineOverlayTids[it] } == true)
+                    showReleaseNotesPrompt || (appState.visibleThread?.tid?.let { detailInlineOverlayTids[it] } == true)
                 val isShellSecondaryPage = currentPaneLayout.layoutMode.isSinglePaneMode() &&
                     resolveMultiPaneBackAction(appState, currentPaneLayout.layoutMode).supportsSinglePanePredictiveBack()
                 HiAdaptiveShell(
@@ -467,7 +467,7 @@ fun NextAppRoot(
                         suppressDetailBottomGlass = editorHost.isInRightPane,
                         swipeBackEnabled = settings.swipeBackEnabled,
                         hasSwipeBackOverlay = isImageViewerOpen || editorHost.isVisible || isModalSidebarOpen ||
-                            (appState.detailDrilldownStack.isEmpty() && appState.selectedThread?.tid?.let { detailInlineOverlayTids[it] } == true),
+                            (appState.visibleThread?.tid?.let { detailInlineOverlayTids[it] } == true),
                         rightPaneOverlay = if (editorHost.isInRightPane) {
                             { editorHost.renderInPlacement(FullEditorPlacement.RightPane, windowDpSize.width.value) }
                         } else null,
@@ -579,7 +579,7 @@ fun NextAppRoot(
                             if (settingsProfilePaneRenderer != null) {
                                 settingsProfilePaneRenderer.UserProfileContent(
                                     profile.uid, profile.username, profile.openThreadsTab, profile.navId, showBack, onBack,
-                                    hostViewModel::openThread, hostViewModel::pushSmsConversation, openLogin, padding,
+                                    hostViewModel::openThreadInDetail, hostViewModel::pushSmsConversation, openLogin, padding,
                                 )
                             } else {
                                 UnbuiltEntryPlaceholder(profile.username.ifBlank { profile.uid }, showBack, onBack, padding)
@@ -645,7 +645,9 @@ fun NextAppRoot(
                 val snackbarFullScreen = appState.isFullScreenReading || (isImageViewerOpen && currentPaneLayout.layoutMode != ShellPaneLayoutMode.HingeTwoPane)
                 val detailTopHasBottomBar = when (appState.detailDrilldownStack.lastOrNull()) {
                     is DetailDrilldownEntry.UserProfile -> false
-                    is DetailDrilldownEntry.SmsConversation -> true
+                    is DetailDrilldownEntry.SmsConversation,
+                    is DetailDrilldownEntry.Thread,
+                    -> true
                     null -> appState.selectedThread != null || appState.selectedSmsConversation != null
                 }
                 val detailToolbarClearanceDp = when {
@@ -654,8 +656,8 @@ fun NextAppRoot(
                         navBarsBottomDp + ThreadBottomToolbarHeight + ThreadBottomToolbarBottomGap
                     else -> 0.dp
                 }
-                val activeThreadClearanceTid = appState.selectedThread?.tid?.takeIf {
-                    appState.detailDrilldownStack.isEmpty() && !isImageViewerOpen &&
+                val activeThreadClearanceTid = appState.visibleThread?.tid?.takeIf {
+                    !isImageViewerOpen &&
                         !(editorHost.isVisible && (editorHost.isInRightPane || editorHost.isFullScreen))
                 }
                 MultiPaneSnackbarHost(

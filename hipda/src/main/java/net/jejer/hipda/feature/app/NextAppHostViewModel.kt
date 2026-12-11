@@ -386,32 +386,52 @@ class NextAppHostViewModel internal constructor(
     /** 中栏点击帖子只替换右栏根帖子并清空下钻栈，绝不压栈（product-design.md §4.2）；`openLastPage == true` 复用末页解析链路。 */
     fun openThread(args: ThreadNavArgs) {
         if (args.openLastPage) {
-            openThreadLastPage(args, clearOverlay = false)
+            openThreadLastPage(args, clearOverlay = false, inDetail = false)
             return
         }
         cancelDeepLinkResolve()
         commitOpenThread(args)
     }
 
+    /** 详情内打开帖子（资料页「TA 的帖子」等）：压入右栏下钻栈，同帖截栈定位，空右栏退化为替换；`openLastPage == true` 复用末页解析链路。 */
+    fun openThreadInDetail(args: ThreadNavArgs) {
+        if (args.openLastPage) {
+            openThreadLastPage(args, clearOverlay = false, inDetail = true)
+            return
+        }
+        cancelDeepLinkResolve()
+        commitThreadInDetail(args)
+    }
+
+    private fun commitThread(args: ThreadNavArgs, inDetail: Boolean) {
+        if (inDetail) commitThreadInDetail(args) else commitOpenThread(args)
+    }
+
     private fun commitOpenThread(args: ThreadNavArgs) {
         hasMutatedState = true
-        val stampedArgs = args.copy(navSeq = ++threadNavSeq)
+        val stampedArgs = args.copy(openLastPage = false, navSeq = ++threadNavSeq)
         updateReleasingStaleThreads { cur ->
             cur.copy(selectedThread = stampedArgs, selectedSmsConversation = null, detailDrilldownStack = emptyList(), hingeShowingMineMenu = false)
         }
     }
 
-    private fun openThreadLastPage(args: ThreadNavArgs, clearOverlay: Boolean) {
+    private fun commitThreadInDetail(args: ThreadNavArgs) {
+        hasMutatedState = true
+        val seq = ++threadNavSeq
+        updateReleasingStaleThreads { cur -> applyDetailThreadDrilldown(cur, args, seq) }
+    }
+
+    private fun openThreadLastPage(args: ThreadNavArgs, clearOverlay: Boolean, inDetail: Boolean) {
         val fallback = args.copy(targetPid = null, openLastPage = false)
         val repo = threadDetailRepository
         if (repo == null) {
             cancelDeepLinkResolve()
-            commitOpenThread(fallback)
+            commitThread(fallback, inDetail)
             if (clearOverlay) clearOverlayIfOpen()
             return
         }
         cancelDeepLinkResolve()
-        resolveThreadTargetAsync(fallbackArgs = fallback, clearOverlay = clearOverlay) {
+        resolveThreadTargetAsync(fallbackArgs = fallback, inDetail = inDetail, clearOverlay = clearOverlay) {
             val res = repo.loadLastPage(args.tid, recordHistory = false, priority = AccessPriority.UserBlocking)
             (res as? ThreadDetailLoadResult.Success)?.let { ok ->
                 ThreadNavArgs(
@@ -498,50 +518,10 @@ class NextAppHostViewModel internal constructor(
                 selectForumSource(ForumListSource.Forum(target.fid))
                 clearDetailAndOverlay()
             }
-            is DeepLinkTarget.Thread -> {
-                if (target.page > 1 && threadDetailRepository != null) {
-                    resolveThreadTargetAsync(fallbackArgs = ThreadNavArgs(tid = target.tid)) {
-                        val res = threadDetailRepository.loadPage(target.tid, target.page, recordHistory = false, priority = AccessPriority.UserBlocking)
-                        (res as? ThreadDetailLoadResult.Success)?.let { ok ->
-                            ThreadNavArgs(
-                                tid = target.tid,
-                                title = ok.title,
-                                fid = ok.fid,
-                                forumName = ok.forumName,
-                                targetPid = ok.page.floors.firstOrNull()?.postId,
-                            )
-                        }
-                    }
-                } else {
-                    openThread(ThreadNavArgs(tid = target.tid))
-                    clearOverlayIfOpen()
-                }
-            }
-            is DeepLinkTarget.ThreadLastPage -> {
-                openThreadLastPage(ThreadNavArgs(tid = target.tid, openLastPage = true), clearOverlay = true)
-            }
-            is DeepLinkTarget.Post -> {
-                val explicitTid = target.tid?.takeIf { it.isNotBlank() }
-                if (explicitTid != null) {
-                    openThread(ThreadNavArgs(tid = explicitTid, targetPid = target.pid))
-                    clearOverlayIfOpen()
-                } else if (threadDetailRepository != null) {
-                    resolveThreadTargetAsync(fallbackArgs = null) {
-                        val res = threadDetailRepository.loadByPostId(target.pid, tid = null, recordHistory = false, priority = AccessPriority.UserBlocking)
-                        val ok = res as? ThreadDetailLoadResult.Success ?: return@resolveThreadTargetAsync null
-                        val resolvedTid = ok.tid?.takeIf { it.isNotBlank() } ?: return@resolveThreadTargetAsync null
-                        ThreadNavArgs(
-                            tid = resolvedTid,
-                            title = ok.title,
-                            fid = ok.fid,
-                            forumName = ok.forumName,
-                            targetPid = ok.targetPostId?.takeIf { it.isNotBlank() } ?: target.pid,
-                        )
-                    }
-                } else {
-                    _deepLinkFeedback.tryEmit(DeepLinkFeedbackEvent.PostResolveFailed)
-                }
-            }
+            is DeepLinkTarget.Thread,
+            is DeepLinkTarget.ThreadLastPage,
+            is DeepLinkTarget.Post,
+            -> applyThreadLinkTarget(target, inDetail = false)
             is DeepLinkTarget.User -> {
                 hasMutatedState = true
                 val navId = nextUserProfileNavId++
@@ -562,8 +542,68 @@ class NextAppHostViewModel internal constructor(
         }
     }
 
+    /** 详情内站内链接（仅处理 `Thread`/`ThreadLastPage`/`Post`），复用异步解析并以右栏下钻语义提交。 */
+    fun applyInDetailLink(target: DeepLinkTarget) {
+        if (target !is DeepLinkTarget.Thread && target !is DeepLinkTarget.ThreadLastPage && target !is DeepLinkTarget.Post) return
+        cancelDeepLinkResolve()
+        lastForumReselectMs = null
+        applyThreadLinkTarget(target, inDetail = true)
+    }
+
+    private fun applyThreadLinkTarget(target: DeepLinkTarget, inDetail: Boolean) {
+        val openImmediate: (ThreadNavArgs) -> Unit = if (inDetail) ::openThreadInDetail else ::openThread
+        when (target) {
+            is DeepLinkTarget.Thread -> {
+                if (target.page > 1 && threadDetailRepository != null) {
+                    resolveThreadTargetAsync(fallbackArgs = ThreadNavArgs(tid = target.tid), inDetail = inDetail) {
+                        val res = threadDetailRepository.loadPage(target.tid, target.page, recordHistory = false, priority = AccessPriority.UserBlocking)
+                        (res as? ThreadDetailLoadResult.Success)?.let { ok ->
+                            ThreadNavArgs(
+                                tid = target.tid,
+                                title = ok.title,
+                                fid = ok.fid,
+                                forumName = ok.forumName,
+                                targetPid = ok.page.floors.firstOrNull()?.postId,
+                            )
+                        }
+                    }
+                } else {
+                    openImmediate(ThreadNavArgs(tid = target.tid))
+                    clearOverlayIfOpen()
+                }
+            }
+            is DeepLinkTarget.ThreadLastPage -> {
+                openThreadLastPage(ThreadNavArgs(tid = target.tid, openLastPage = true), clearOverlay = true, inDetail = inDetail)
+            }
+            is DeepLinkTarget.Post -> {
+                val explicitTid = target.tid?.takeIf { it.isNotBlank() }
+                if (explicitTid != null) {
+                    openImmediate(ThreadNavArgs(tid = explicitTid, targetPid = target.pid))
+                    clearOverlayIfOpen()
+                } else if (threadDetailRepository != null) {
+                    resolveThreadTargetAsync(fallbackArgs = null, inDetail = inDetail) {
+                        val res = threadDetailRepository.loadByPostId(target.pid, tid = null, recordHistory = false, priority = AccessPriority.UserBlocking)
+                        val ok = res as? ThreadDetailLoadResult.Success ?: return@resolveThreadTargetAsync null
+                        val resolvedTid = ok.tid?.takeIf { it.isNotBlank() } ?: return@resolveThreadTargetAsync null
+                        ThreadNavArgs(
+                            tid = resolvedTid,
+                            title = ok.title,
+                            fid = ok.fid,
+                            forumName = ok.forumName,
+                            targetPid = ok.targetPostId?.takeIf { it.isNotBlank() } ?: target.pid,
+                        )
+                    }
+                } else {
+                    _deepLinkFeedback.tryEmit(DeepLinkFeedbackEvent.PostResolveFailed)
+                }
+            }
+            else -> Unit
+        }
+    }
+
     private fun resolveThreadTargetAsync(
         fallbackArgs: ThreadNavArgs?,
+        inDetail: Boolean,
         clearOverlay: Boolean = true,
         resolver: suspend () -> ThreadNavArgs?,
     ) {
@@ -574,11 +614,11 @@ class NextAppHostViewModel internal constructor(
             if (gen != deepLinkResolveGen) return@launch
             when {
                 resolved != null -> {
-                    commitOpenThread(resolved)
+                    commitThread(resolved, inDetail)
                     if (clearOverlay) clearOverlayIfOpen()
                 }
                 fallbackArgs != null -> {
-                    commitOpenThread(fallbackArgs)
+                    commitThread(fallbackArgs, inDetail)
                     if (clearOverlay) clearOverlayIfOpen()
                 }
                 else -> _deepLinkFeedback.tryEmit(DeepLinkFeedbackEvent.PostResolveFailed)
@@ -616,17 +656,24 @@ class NextAppHostViewModel internal constructor(
     }
 
     fun pushUserProfile(uid: String, username: String, openThreadsTab: Boolean = false) {
+        cancelDeepLinkResolve()
         hasMutatedState = true
         val navId = nextUserProfileNavId++
-        commitNavigationState { it.copy(detailDrilldownStack = it.detailDrilldownStack + DetailDrilldownEntry.UserProfile(uid, username, openThreadsTab, navId)) }
+        updateReleasingStaleThreads { cur ->
+            cur.copy(detailDrilldownStack = cur.detailDrilldownStack.pushDrilldownCapped(DetailDrilldownEntry.UserProfile(uid, username, openThreadsTab, navId)))
+        }
     }
 
     fun pushSmsConversation(args: SmsConversationArgs) {
+        cancelDeepLinkResolve()
         hasMutatedState = true
-        commitNavigationState { it.copy(detailDrilldownStack = it.detailDrilldownStack + DetailDrilldownEntry.SmsConversation(args)) }
+        updateReleasingStaleThreads { cur ->
+            cur.copy(detailDrilldownStack = cur.detailDrilldownStack.pushDrilldownCapped(DetailDrilldownEntry.SmsConversation(args)))
+        }
     }
 
     fun popDetailDrilldown() {
+        cancelDeepLinkResolve()
         hasMutatedState = true
         updateReleasingStaleThreads { cur ->
             if (cur.detailDrilldownStack.isEmpty()) cur else cur.copy(detailDrilldownStack = cur.detailDrilldownStack.dropLast(1))

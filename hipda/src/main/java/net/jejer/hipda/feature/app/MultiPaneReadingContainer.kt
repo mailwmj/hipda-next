@@ -48,6 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
@@ -102,8 +103,13 @@ import net.jejer.hipda.ui.shell.toShellDestination
 private sealed interface RightPaneSlot {
     val depth: Int
     val slotKey: Any
+    val threadTid: String? get() = null
     data object Empty : RightPaneSlot { override val depth = 0; override val slotKey = "empty" }
-    data class Thread(val args: ThreadNavArgs) : RightPaneSlot { override val depth = 0; override val slotKey = "thread:${args.tid}" }
+    data class Thread(val args: ThreadNavArgs) : RightPaneSlot {
+        override val depth = 0
+        override val slotKey = "thread:${args.tid}"
+        override val threadTid = args.tid
+    }
     data class SmsConversation(val args: SmsConversationArgs) : RightPaneSlot { override val depth = 0; override val slotKey = "sms:${args.uid}" }
     data object Settings : RightPaneSlot { override val depth = 0; override val slotKey = "settings" }
     data class MineSubList(val entry: ShellSidebarEntry) : RightPaneSlot { override val depth = 0; override val slotKey = "mine:${sidebarSaveableKey(entry)}" }
@@ -111,7 +117,9 @@ private sealed interface RightPaneSlot {
         override val slotKey: Any = when (entry) {
             is DetailDrilldownEntry.UserProfile -> "drill:$depth:u:${entry.uid}:${entry.navId}"
             is DetailDrilldownEntry.SmsConversation -> "drill:$depth:s:${entry.args.uid}"
+            is DetailDrilldownEntry.Thread -> "drill:$depth:t:${entry.args.tid}"
         }
+        override val threadTid: String? = (entry as? DetailDrilldownEntry.Thread)?.args?.tid
     }
 }
 
@@ -128,6 +136,7 @@ private fun singlePaneSlotKey(
     state.detailDrilldownStack.isNotEmpty() -> when (val e = state.detailDrilldownStack.last()) {
         is DetailDrilldownEntry.UserProfile -> "single:drill:${state.detailDrilldownStack.size}:u:${e.uid}:${e.navId}"
         is DetailDrilldownEntry.SmsConversation -> "single:drill:${state.detailDrilldownStack.size}:s:${e.args.uid}"
+        is DetailDrilldownEntry.Thread -> "single:drill:${state.detailDrilldownStack.size}:t:${e.args.tid}"
     }
     state.selectedThread != null -> "single:thread:${state.selectedThread.tid}"
     state.selectedSmsConversation != null -> "single:sms:${state.selectedSmsConversation.uid}"
@@ -146,6 +155,15 @@ private fun singlePaneSlotDepth(state: NextAppState, destination: ShellDestinati
     if (sidebarEntry == ShellSidebarEntry.Settings && state.isSettingsDetailOpen) depth += 1
     if (state.selectedThread != null || state.selectedSmsConversation != null) depth += 1
     return depth
+}
+
+/** 满栈 10→10 裁底后退回同一下层页面（10→9）时按页面身份续接进度，非满栈保持原槽位键精确匹配。 */
+private fun SinglePanePredictiveBackController.interruptibleBackProgressMatchingUnderlay(
+    anchorKey: String, underlayKey: String, underlayState: NextAppState, layoutMode: ShellPaneLayoutMode, phases: Set<SinglePaneBackPhase>,
+): Float {
+    val snap = snapshot
+    val companionKey = if (snap != null && isCappedDrilldownBackToSameUnderlay(snap.companionState, underlayState)) snap.companionSlotKey else underlayKey
+    return interruptibleProgressFor(anchorKey, companionKey, layoutMode, phases, 0f)
 }
 
 internal const val MAX_SAVED_DETAIL_STATES: Int = 20
@@ -167,6 +185,13 @@ class MultiPaneSlotHolder internal constructor(
     internal val detailMovables = LinkedHashMap<String, @Composable (ThreadNavArgs, DetailChromeSpec, PaddingValues, () -> Unit) -> Unit>()
     private val savedDetailLru = LinkedHashMap<String, Unit>(savedDetailLimit + 1, 0.75f, true)
     private val mountedDetailCounts = HashMap<String, Int>()
+
+    internal fun updateActiveThreadTids(tids: Set<String>) {
+        if (activeThreadTids == tids) return
+        activeThreadTids = tids
+        detailMovables.keys.removeAll { it !in tids && (mountedDetailCounts[it] ?: 0) == 0 }
+        evictExcessSavedDetailStates()
+    }
 
     private fun onDetailStateMounted(tid: String) {
         mountedDetailCounts[tid] = (mountedDetailCounts[tid] ?: 0) + 1
@@ -286,7 +311,7 @@ fun MultiPaneReadingContainer(
     val latestOnMiddleWidthChange by rememberUpdatedState(onMiddleWidthChange)
     if (isActiveDestination) {
         slotHolder.detailRenderer = detailContent
-        slotHolder.activeThreadTids = appState.activeThreadTids()
+        slotHolder.updateActiveThreadTids(appState.activeThreadTids())
     }
 
     val secondaryMovables = remember(saveableStateHolder) {
@@ -369,19 +394,24 @@ fun MultiPaneReadingContainer(
             val nextKey = singlePaneSlotKey(nextState, destination, nextSidebar, paneLayout.isSidebar)
             return if (topKey != nextKey) Triple(topKey, nextKey, nextState) else null
         }
+        val scrubBaseProgress = remember(singlePaneBackController) { floatArrayOf(0f) }
         SinglePaneBackHandler(
             enabled = isActiveDestination && backAction != MultiPaneBackAction.PassToSystem,
             onProgress = { p ->
                 if (reducedMotion) return@SinglePaneBackHandler
                 // U35：进度是否继续当前跟手由控制器判定（待落位提交期间返回 false），否则重新起手建快照
-                if (!singlePaneBackController.onScrubProgress(p)) {
-                    resolveBackTarget(hostViewModel.state.value)?.let { (topKey, underlayKey, underlayState) ->
-                        singlePaneBackController.onScrubStart(topKey, underlayKey, underlayState, paneLayout.layoutMode, p)
-                    }
+                if (singlePaneBackController.phase == SinglePaneBackPhase.Scrubbing &&
+                    singlePaneBackController.onScrubProgress((scrubBaseProgress[0] + p).coerceIn(0f, 1f))
+                ) return@SinglePaneBackHandler
+                resolveBackTarget(hostViewModel.state.value)?.let { (topKey, underlayKey, underlayState) ->
+                    val base = singlePaneBackController.interruptibleBackProgressMatchingUnderlay(topKey, underlayKey, underlayState, paneLayout.layoutMode, setOf(SinglePaneBackPhase.Entering))
+                    scrubBaseProgress[0] = base
+                    singlePaneBackController.onScrubStart(topKey, underlayKey, underlayState, paneLayout.layoutMode, (base + p).coerceIn(0f, 1f))
                 }
             },
-            onCancel = { singlePaneBackController.cancelScrub(reducedMotion, singlePaneBackController.consumeSwipeVelocity()) },
+            onCancel = { scrubBaseProgress[0] = 0f; singlePaneBackController.cancelScrub(reducedMotion, singlePaneBackController.consumeSwipeVelocity()) },
             onComplete = {
+                scrubBaseProgress[0] = 0f
                 val releaseVelocity = singlePaneBackController.consumeSwipeVelocity()
                 val target = if (!reducedMotion) resolveBackTarget(hostViewModel.state.value) else null
                 val handled = hostViewModel.handleBack(paneLayout.layoutMode)
@@ -419,6 +449,9 @@ fun MultiPaneReadingContainer(
     val rootDetailChrome = remember(paneLayout.hasDetailPane, fullScreenToggle, suppressDetailBottomGlass) {
         DetailChromeSpec(!paneLayout.hasDetailPane, fullScreenToggle, suppressBottomGlass = suppressDetailBottomGlass)
     }
+    val drilldownDetailChrome = remember(fullScreenToggle, suppressDetailBottomGlass) {
+        DetailChromeSpec(showBack = true, fullScreenState = fullScreenToggle, suppressBottomGlass = suppressDetailBottomGlass)
+    }
 
     val listPaneTitle = stringResource(R.string.shell_pane_list_title)
     val detailPaneTitle = stringResource(R.string.shell_pane_detail_title)
@@ -455,9 +488,16 @@ fun MultiPaneReadingContainer(
             },
             label = "MultiPaneRightSlot",
         ) { target ->
+            val yieldThreadMovable = target.threadTid != null &&
+                target.slotKey != currentSlot.slotKey &&
+                target.threadTid == currentSlot.threadTid
             when (target) {
                 RightPaneSlot.Empty -> Box(Modifier.fillMaxSize(), Alignment.Center) { HiEmptyState(emptyText, icon = emptyIcon) }
-                is RightPaneSlot.Thread -> detailMovableFor(target.args.tid)(target.args, rootDetailChrome, padding) { hostViewModel.handleBack(paneLayout.layoutMode) }
+                is RightPaneSlot.Thread -> if (yieldThreadMovable) {
+                    Box(Modifier.fillMaxSize())
+                } else {
+                    detailMovableFor(target.args.tid)(target.args, rootDetailChrome, padding) { hostViewModel.handleBack(paneLayout.layoutMode) }
+                }
                 is RightPaneSlot.SmsConversation -> currentSmsConversation(target.args, !paneLayout.hasDetailPane, { hostViewModel.handleBack(paneLayout.layoutMode) }, padding)
                 RightPaneSlot.Settings -> currentSettingsDetail(padding)
                 is RightPaneSlot.MineSubList -> {
@@ -471,6 +511,11 @@ fun MultiPaneReadingContainer(
                 is RightPaneSlot.Drilldown -> when (val e = target.entry) {
                     is DetailDrilldownEntry.UserProfile -> currentUserProfile(e, true, hostViewModel::popDetailDrilldown, padding)
                     is DetailDrilldownEntry.SmsConversation -> currentSmsConversation(e.args, true, hostViewModel::popDetailDrilldown, padding)
+                    is DetailDrilldownEntry.Thread -> if (yieldThreadMovable) {
+                        Box(Modifier.fillMaxSize())
+                    } else {
+                        detailMovableFor(e.args.tid)(e.args, drilldownDetailChrome, padding, hostViewModel::popDetailDrilldown)
+                    }
                 }
             }
         }
@@ -679,16 +724,21 @@ fun MultiPaneReadingContainer(
         backSnap != null && backSnap.layoutMode == paneLayout.layoutMode &&
         backSnap.anchorSlotKey == currentSlotKey && backSnap.companionSlotKey != currentSlotKey
     val prevTrackedState = singlePaneSlotTracker.state
+    val sameVisibleThread = branchAppState.visibleThread?.tid != null &&
+        branchAppState.visibleThread?.tid == prevTrackedState?.visibleThread?.tid
     val pendingTransition = if (isActiveDestination && !reducedMotion && singlePaneSlotTracker.active &&
         singlePaneSlotTracker.layoutMode == paneLayout.layoutMode &&
         singlePaneSlotTracker.slotKey != currentSlotKey && prevTrackedState != null &&
+        !sameVisibleThread &&
         !(backPhase == SinglePaneBackPhase.Committing && controllerHasValidSnap)
     ) {
         val prevKey = singlePaneSlotTracker.slotKey; val prevDepth = singlePaneSlotTracker.depth
         val forwardFromDrilldown = prevTrackedState.detailDrilldownStack.isNotEmpty() &&
             branchAppState.selectedThread != null && branchAppState.selectedThread.tid != prevTrackedState.selectedThread?.tid
+        val cappedDrilldownPush = currentSlotDepth == prevDepth &&
+            isCappedDrilldownForwardPush(prevTrackedState, branchAppState)
         when {
-            currentSlotDepth > prevDepth || forwardFromDrilldown -> PendingSinglePaneTransition(
+            currentSlotDepth > prevDepth || forwardFromDrilldown || cappedDrilldownPush -> PendingSinglePaneTransition(
                 SinglePaneBackPhase.Entering, SinglePaneBackSnapshot(currentSlotKey, prevKey, prevTrackedState, paneLayout.layoutMode),
                 singlePaneBackController.interruptibleProgressFor(prevKey, currentSlotKey, paneLayout.layoutMode, setOf(SinglePaneBackPhase.Committing), 1f),
             )
@@ -697,7 +747,7 @@ fun MultiPaneReadingContainer(
             currentSlotDepth < prevDepth &&
                 !(singlePaneBackController.pendingCommitVelocity != null && prevDepth - currentSlotDepth > 1) -> PendingSinglePaneTransition(
                 SinglePaneBackPhase.Committing, SinglePaneBackSnapshot(currentSlotKey, prevKey, prevTrackedState, paneLayout.layoutMode),
-                singlePaneBackController.interruptibleProgressFor(prevKey, currentSlotKey, paneLayout.layoutMode, setOf(SinglePaneBackPhase.Entering, SinglePaneBackPhase.Scrubbing, SinglePaneBackPhase.Cancelling), 0f),
+                singlePaneBackController.interruptibleBackProgressMatchingUnderlay(prevKey, currentSlotKey, branchAppState, paneLayout.layoutMode, setOf(SinglePaneBackPhase.Entering, SinglePaneBackPhase.Scrubbing, SinglePaneBackPhase.Cancelling)),
             )
             else -> null
         }
@@ -748,14 +798,16 @@ fun MultiPaneReadingContainer(
             slotState.selectedSmsConversation == null &&
             !(slotSidebar == ShellSidebarEntry.Settings && slotState.isSettingsDetailOpen) &&
             !(destination == ShellDestination.Mine && slotState.activeMineSubPage != null)
-        // U35：根玻璃只挂在可交互层上（无论是否正在过渡），与这页静止时的挂载完全一致。
+        // U35：根玻璃只挂在可交互层上（无论是否正在过渡），与这页静止时的挂载完全一致；二级页补非消费型 hit-test 拦截防止进入期顶页触摸穿透到底层 touchGuard
         val rootGlass = if (applyRootGlass && slotIsRoot && destination != ShellDestination.Forum) listGlassModifier else Modifier
+        val hitTestBlocker = if (slotIsRoot) Modifier else Modifier.pointerInput(Unit) {}
         CompositionLocalProvider(LocalRootSidebarMenuSpec provides if (slotIsRoot) rootSidebarMenu else null) {
-            Box(Modifier.fillMaxSize().then(rootGlass)) {
+            Box(Modifier.fillMaxSize().then(rootGlass).then(hitTestBlocker)) {
                 when {
                     slotState.detailDrilldownStack.isNotEmpty() -> when (val e = slotState.detailDrilldownStack.last()) {
                         is DetailDrilldownEntry.UserProfile -> currentUserProfile(e, true, onDrilldownBack, detailPanePadding)
                         is DetailDrilldownEntry.SmsConversation -> currentSmsConversation(e.args, true, onDrilldownBack, detailPanePadding)
+                        is DetailDrilldownEntry.Thread -> detailMovableFor(e.args.tid)(e.args, drilldownDetailChrome, detailPanePadding, onDrilldownBack)
                     }
                     slotState.selectedThread != null -> detailMovableFor(slotState.selectedThread.tid)(slotState.selectedThread, rootDetailChrome, detailPanePadding, onBackAction)
                     slotState.selectedSmsConversation != null -> currentSmsConversation(slotState.selectedSmsConversation, true, onBackAction, detailPanePadding)
@@ -802,7 +854,14 @@ fun MultiPaneReadingContainer(
             key(layer.slotKey) {
                 val latestLayerInteractive by rememberUpdatedState(layer.isInteractive)
                 val handleSingleBack = remember(hostViewModel, paneLayout.layoutMode) { { if (latestLayerInteractive) { hostViewModel.handleBack(paneLayout.layoutMode) } } }
-                val handleDrilldownBack = remember(hostViewModel) { { if (latestLayerInteractive) hostViewModel.popDetailDrilldown() } }
+                val handleDrilldownBack = remember(hostViewModel, singlePaneBackController) {
+                    {
+                        if (latestLayerInteractive && hostViewModel.state.value.detailDrilldownStack.isNotEmpty()) {
+                            hostViewModel.popDetailDrilldown()
+                            if (singlePaneBackController.phase == SinglePaneBackPhase.Entering) singlePaneBackController.onCommitReleased(0f)
+                        }
+                    }
+                }
                 val handleMineSubBack = remember(hostViewModel) { { if (latestLayerInteractive) hostViewModel.returnToMineMenu(false) } }
                 Box(
                     modifier = Modifier.singlePaneTransitionLayer(
