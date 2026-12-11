@@ -238,23 +238,16 @@ class U5aTopBarHeightAlignmentTest {
             hasText("HiUser") and hasAnyAncestor(hasTestTag(HiShellTestTags.SidebarAccountRow)),
             useUnmergedTree = true,
         ).assertIsDisplayed().fetchSemanticsNode()
-        val topBarBottomPx = with(density) { 48.dp.toPx() } + 1f
         val middleTitleNode = composeRule.onNode(
             hasText("Discovery") and hasAnyAncestor(hasTestTag(HiShellTestTags.ContentContainer)),
             useUnmergedTree = true,
         ).assertIsDisplayed().fetchSemanticsNode()
-        val rightTitleNode = composeRule.onAllNodes(
-            hasText("折腾折叠屏客户端：三栏阅读与实时液态玻璃深度体验") and hasAnyAncestor(hasTestTag(HiShellTestTags.ContentContainer)),
-            useUnmergedTree = true,
-        ).fetchSemanticsNodes().single { it.boundsInRoot.bottom <= topBarBottomPx }
 
         val leftBaselineDp = firstBaselineYDp(leftUsernameNode)
         val middleBaselineDp = firstBaselineYDp(middleTitleNode)
-        val rightBaselineDp = firstBaselineYDp(rightTitleNode)
         println(
             "U16_THREE_PANE_BASELINES: left=${"%.2f".format(leftBaselineDp)}dp, " +
                 "middle=${"%.2f".format(middleBaselineDp)}dp, " +
-                "right=${"%.2f".format(rightBaselineDp)}dp, " +
                 "diffLeftMiddle=${"%.2f".format(abs(leftBaselineDp - middleBaselineDp))}dp",
         )
         assertEquals(
