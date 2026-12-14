@@ -47,7 +47,7 @@ import net.jejer.hipda.ui.designsystem.motion.hiScaleOut
 import net.jejer.hipda.ui.designsystem.motion.hiSlideInVertically
 import net.jejer.hipda.ui.designsystem.motion.hiSlideOutVertically
 
-/** 逐位上下滚动数字（§6.1、§6.3）：低位对齐、仅变化位滚动、增上减下（[HiMotion.spatialFast]）、减少动态效果一帧到位。 */
+/** 逐位上下滚动数字：低位对齐、仅变化位滚动、增上减下（[HiMotion.spatialFast]）、减少动态效果一帧到位。 */
 @Composable
 fun HiRollingNumber(
     value: Int,
@@ -110,7 +110,7 @@ fun HiRollingNumber(
 
 private const val COUNT_BADGE_OVERFLOW_LIMIT: Int = 99
 
-/** 计数角标（§2 原则 2、§6.3）：count <= 0 不进语义树，>99 显示「99+」，0→>0 中心放大，>0→0 缩小退场且不闪烁 0。 */
+/** 计数角标：count <= 0 不进语义树，>99 显示「99+」，0→>0 中心放大，>0→0 缩小退场且不闪烁 0。 */
 @Composable
 fun HiCountBadge(
     count: Int,

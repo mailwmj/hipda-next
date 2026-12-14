@@ -383,7 +383,7 @@ class NextAppHostViewModel internal constructor(
         }
     }
 
-    /** 中栏点击帖子只替换右栏根帖子并清空下钻栈，绝不压栈（product-design.md §4.2）；`openLastPage == true` 复用末页解析链路。 */
+    /** 中栏点击帖子只替换右栏根帖子并清空下钻栈，绝不压栈；`openLastPage == true` 复用末页解析链路。 */
     fun openThread(args: ThreadNavArgs) {
         if (args.openLastPage) {
             openThreadLastPage(args, clearOverlay = false, inDetail = false)
@@ -721,7 +721,7 @@ class NextAppHostViewModel internal constructor(
         return true
     }
 
-    /** 按 product-design.md §4.2 五级优先级处理返回事件；返回 `false` 表示应交还系统退出。 */
+    /** 按五级优先级处理返回事件；返回 `false` 表示应交还系统退出。 */
     fun handleBack(layoutMode: ShellPaneLayoutMode): Boolean {
         val action = resolveMultiPaneBackAction(_state.value, layoutMode)
         if (action == MultiPaneBackAction.PassToSystem) return false

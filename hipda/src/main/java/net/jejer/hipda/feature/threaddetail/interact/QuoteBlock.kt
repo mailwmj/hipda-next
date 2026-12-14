@@ -59,7 +59,7 @@ internal fun buildQuoteContentAnnotatedString(
 }
 
 /**
- * 楼层引用块（`product-design.md` §6.3、§7.3）：超 4 行默认折叠并以 `HiMotion.spatialDefault()` 自顶向下展开（减动效 0ms）；
+ * 楼层引用块：超 4 行默认折叠并以 `HiMotion.spatialDefault()` 自顶向下展开（减动效 0ms）；
  * 短引用点击（或长引用点击作者行/展开后点击卡片）经 [onJumpToFloor] 跳往被引楼层；链接经渲染/点击双层 [sanitizePostUrl] 守卫。
  */
 @Composable

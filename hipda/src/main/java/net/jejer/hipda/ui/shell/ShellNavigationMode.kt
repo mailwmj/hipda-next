@@ -16,7 +16,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import kotlin.math.roundToInt
 import net.jejer.hipda.R
 
-/** 自适应外壳导航形态与三栏布局断点常量（product-design.md §3.2、§4.1）。 */
+/** 自适应外壳导航形态与三栏布局断点常量。 */
 internal const val SHELL_COMPACT_HEIGHT_BREAKPOINT_DP: Float = 480f
 internal const val SHELL_UNSELECTED_LABEL_MIN_WIDTH_DP: Float = 360f
 const val SHELL_SIDEBAR_COLLAPSED_WIDTH_BREAKPOINT_DP: Float = 600f
@@ -39,7 +39,7 @@ const val SHELL_RIGHT_PANE_MIN_WIDTH_DP: Int = 360
 const val HINGE_LEFT_MIN_WIDTH_DP: Int = 280
 const val HINGE_RIGHT_MIN_WIDTH_DP: Int = 360
 
-/** 自适应外壳的四种导航形态（product-design.md §4.1）。 */
+/** 自适应外壳的四种导航形态。 */
 enum class ShellNavigationMode {
     BottomPill,
     CompactPill,
@@ -50,7 +50,7 @@ enum class ShellNavigationMode {
         get() = this == SidebarCollapsed || this == SidebarExpanded
 }
 
-/** 外壳内容分栏形态（product-design.md §4.1）。 */
+/** 外壳内容分栏形态。 */
 enum class ShellPaneLayoutMode {
     CompactSinglePane,
     HingeTwoPane,
@@ -109,7 +109,7 @@ data class ShellPaneLayout(
         get() = (windowWidthDp - sidebarWidthDp).coerceAtLeast(0)
 }
 
-/** 窄屏底部胶囊 4 个一级目的地（product-design.md §3.1、copy.md）。 */
+/** 窄屏底部胶囊 4 个一级目的地。 */
 enum class ShellDestination(
     @param:StringRes val labelRes: Int,
     val selectedIcon: ImageVector,
@@ -137,7 +137,7 @@ enum class ShellDestination(
     ),
 }
 
-/** 宽屏常驻左侧栏（≥ 600dp）的全部导航入口模型（product-design.md §3.2）。 */
+/** 宽屏常驻左侧栏（≥ 600dp）的全部导航入口模型。 */
 @Immutable
 sealed interface ShellSidebarEntry {
     data object TodayNew : ShellSidebarEntry
@@ -193,7 +193,7 @@ val ShellSidebarEntrySaver: Saver<ShellSidebarEntry, String> = Saver(
     },
 )
 
-/** 宽 → 窄映射：将左侧栏入口确定性地映射回底部胶囊 4 个一级目的地（product-design.md §3.2）。 */
+/** 宽 → 窄映射：将左侧栏入口确定性地映射回底部胶囊 4 个一级目的地。 */
 fun ShellSidebarEntry.toShellDestination(): ShellDestination = when (this) {
     ShellSidebarEntry.TodayNew,
     is ShellSidebarEntry.Forum,
@@ -214,7 +214,7 @@ fun ShellSidebarEntry.toShellDestination(): ShellDestination = when (this) {
 }
 
 /**
- * 窄 → 宽映射：将底部胶囊一级目的地确定性地映射回左侧栏入口（product-design.md §3.2）。
+ * 窄 → 宽映射：将底部胶囊一级目的地确定性地映射回左侧栏入口。
  *
  * - 处于 [ShellDestination.Mine] 总菜单未进子页时，优先恢复本次会话最近访问的“我的”子项，未访问过默认 [ShellSidebarEntry.FavoritesAndAttention]。
  */
@@ -240,7 +240,7 @@ fun mapDestinationToSidebarEntry(
 }
 
 /**
- * 纯函数决定导航形态（product-design.md §4.1，按优先级自上而下）：
+ * 纯函数决定导航形态（按优先级自上而下）：
  * 1. 高度 < 480dp → [ShellNavigationMode.CompactPill]
  * 2. 竖向物理铰链分隔 → [ShellNavigationMode.CompactPill]
  * 3. 宽度 < 600dp → [ShellNavigationMode.BottomPill]
@@ -260,7 +260,7 @@ fun shellNavigationMode(
 }
 
 /**
- * 纯函数计算自适应三栏 / 双栏 / 单栏布局参数（product-design.md §4.1、R-D3pane §6.3）。
+ * 纯函数计算自适应三栏 / 双栏 / 单栏布局参数。
  *
  * 先按浮点窗口尺寸完成 `< 480f / 铰链 / < 600f / < 680f / < 840f` 分档判定，再取整 `w = widthDp.roundToInt()`，
  * 随后按整数顺序计算 `L → S = w - L → M → R = S - M`，确保非整数真机窗口宽同样严格满足 `L + M + R == w`。
@@ -420,7 +420,7 @@ fun calculateShellPaneLayout(
     )
 }
 
-/** 窗口宽度小于 360dp 时底部胶囊只给选中项显示文字，其余仅显示图标（product-design.md §4.1）。 */
+/** 窗口宽度小于 360dp 时底部胶囊只给选中项显示文字，其余仅显示图标。 */
 fun showLabelForUnselected(widthDp: Float): Boolean =
     widthDp >= SHELL_UNSELECTED_LABEL_MIN_WIDTH_DP
 

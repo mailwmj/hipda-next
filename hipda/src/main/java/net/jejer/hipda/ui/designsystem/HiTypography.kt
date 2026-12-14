@@ -11,13 +11,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.sp
 
-/** 导航胶囊、左侧栏与底部工具条文字的最大系统缩放倍数（product-design.md §4.1）。 */
+/** 导航胶囊、左侧栏与底部工具条文字的最大系统缩放倍数。 */
 const val HI_CHROME_MAX_FONT_SCALE: Float = 1.25f
 
-/** 帖子列表标题行高倍率（product-design.md §5）。 */
+/** 帖子列表标题行高倍率。 */
 const val HI_LIST_TITLE_LINE_HEIGHT_MULTIPLIER: Float = 1.4f
 
-/** 正文与列表标题的 10 档字号（14–30sp，默认第 3 档 16sp，兼容原 0..4 档并满足适老化 30sp 上限，product-design.md §4.1）。 */
+/** 正文与列表标题的 10 档字号（14–30sp，默认第 3 档 16sp，兼容原 0..4 档并满足适老化 30sp 上限）。 */
 enum class HiFontSizeStep(
     val level: Int,
     val baseSp: Float,
@@ -44,7 +44,7 @@ enum class HiFontSizeStep(
     }
 }
 
-/** 帖子正文行距三档（1.5 / 1.65 / 1.8，默认标准 1.65，product-design.md §5）。 */
+/** 帖子正文行距三档（1.5 / 1.65 / 1.8，默认标准 1.65）。 */
 enum class HiLineHeightPreset(val multiplier: Float) {
     COMPACT(1.5f),
     STANDARD(1.65f),

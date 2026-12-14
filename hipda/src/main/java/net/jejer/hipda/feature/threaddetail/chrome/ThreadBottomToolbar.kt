@@ -64,7 +64,7 @@ import net.jejer.hipda.ui.shell.ScrollHideBarController
 /** 帖子详情底部一整条液态玻璃工具条基础高度（与触控区最小高对齐）。 */
 val ThreadBottomToolbarHeight: Dp = 48.dp
 
-/** 工具条距底部手势区/窗口底边间距（`product-design.md` §5）。 */
+/** 工具条距底部手势区/窗口底边间距。 */
 val ThreadBottomToolbarBottomGap: Dp = 8.dp
 
 /** 供楼层 `LazyColumn` 固定预留的底部留白，不随内联楼层/跳页条展开收起、抑制底栏或 IME 弹出跳动。 */
@@ -81,7 +81,7 @@ private val RightActionsWidth: Dp = ThreadBottomToolbarHeight * 2
 internal fun resolveReplySlotBackground(colorScheme: ColorScheme, darkTheme: Boolean): Color =
     colorScheme.onSurface.copy(alpha = if (darkTheme) 0.08f else 0.05f)
 
-/** 外部链接 scheme 安全白名单（`DISPATCH.md` §4）：委托至 [SafeLinkPolicy.sanitizeHttpUrl]，仅允许无 `rawUserInfo` 的 `http`/`https` URL。 */
+/** 外部链接 scheme 安全白名单：委托至 [SafeLinkPolicy.sanitizeHttpUrl]，仅允许无 `rawUserInfo` 的 `http`/`https` URL。 */
 fun sanitizeExternalHttpUrl(rawUrl: String?): String? = SafeLinkPolicy.sanitizeHttpUrl(rawUrl)
 
 /** 根据论坛服务器地址、帖子 `tid` 与当前页码构造经 [sanitizeExternalHttpUrl] 校验的帖子链接。 */

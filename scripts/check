@@ -1,0 +1,36 @@
+#!/usr/bin/env python3
+import fcntl
+import subprocess
+import sys
+from pathlib import Path
+
+
+def main(tasks):
+    root = Path(__file__).resolve().parents[1]
+    if not tasks:
+        subprocess.run(
+            [sys.executable, "-B", "-m", "unittest", "discover", "-s", "scripts"],
+            cwd=root, check=True,
+        )
+        tasks = [
+            ":hipda:assembleDebug", "lintDebug", "testDebugUnitTest",
+            ":core-parser:test", "-Proborazzi.test.verify=true", "--continue",
+        ]
+
+    command = ["nice", "-n", "10"]
+    if sys.platform == "linux":
+        command += ["ionice", "-c3"]
+    elif sys.platform == "darwin":
+        command += ["taskpolicy", "-c", "utility"]
+
+    with open("/tmp/hipda-gradle.lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        result = subprocess.run(
+            [*command, "./gradlew", *tasks, "--no-daemon", "--max-workers=4", "-Dorg.gradle.jvmargs=-Xmx3g"],
+            cwd=root,
+        )
+        return result.returncode
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -190,7 +190,7 @@ data class HiSidebarState(
 }
 
 /**
- * ≥ 600dp 常驻左侧栏（取代旧版 80dp 毛玻璃导航轨，product-design.md §3.2、§5）。
+ * ≥ 600dp 常驻左侧栏（取代旧版 80dp 毛玻璃导航轨）。
  *
  * 纯色 `surfaceContainerLow` 主体与未滚动顶部固定区，右侧 `0.5dp outlineVariant` 细分隔线，无毛玻璃；
  * 仅使用 Compose / Material 3 标准容器（`Column`/`Row`/`LazyColumn`/`Surface`），无自定义 `Layout`。
@@ -275,7 +275,7 @@ fun HiNavigationSidebar(
 }
 
 /**
- * 240dp 模态浮层侧栏（product-design.md §4.1、§5、§6.3）。
+ * 240dp 模态浮层侧栏。
  *
  * 支持按钮、根页面屏幕内部右滑跟手拉出；展开后支持内区左滑/点罩/返回/`Escape` 关闭。
  */

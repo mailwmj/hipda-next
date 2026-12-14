@@ -120,6 +120,7 @@ import net.jejer.hipda.ui.designsystem.glass.rememberHiGlassState
 import net.jejer.hipda.ui.shell.HiAdaptiveShell
 import net.jejer.hipda.ui.shell.HiShellTestTags
 import net.jejer.hipda.ui.shell.ShellDestination
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -680,7 +681,7 @@ class TargetSdk36ManifestEdgeToEdgeAndBackTest {
             override fun setInteractiveMode(interactive: Boolean) = Unit
         }
         override fun installChallengeMessageListener() = Unit
-        override fun loadUrl(url: String) = Unit
+        override fun loadUrl(url: HttpUrl) = Unit
         override fun reload() = Unit
         override fun mainFrameState(): MainFrameState = MainFrameState()
         override suspend fun isDomInChallengeState(): Boolean = false

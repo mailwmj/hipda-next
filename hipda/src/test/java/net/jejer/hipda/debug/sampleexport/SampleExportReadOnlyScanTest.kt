@@ -6,7 +6,7 @@ import org.junit.Assert.fail
 import org.junit.Test
 
 /**
- * 只读源码扫描测试（守住 DISPATCH §0 只读红线）：
+ * 只读源码扫描测试：
  * 对 `hipda/src/debug/java/net/jejer/hipda/debug/sampleexport/` 下全部 `.kt` 源码剥离注释后做跨行全文件扫描，
  * 严禁出现任何对论坛的 POST/PUT/DELETE/PATCH、可变 `.method(`、表单提交构造、JS 表单注入或 `HttpURLConnection` 写路径。
  */

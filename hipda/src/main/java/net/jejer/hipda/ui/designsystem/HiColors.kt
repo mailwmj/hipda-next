@@ -12,14 +12,14 @@ import kotlin.math.hypot
 import kotlin.math.pow
 import kotlin.math.sin
 
-/** 主题明暗模式，默认跟随系统（product-design.md §5、§7.10）。 */
+/** 主题明暗模式，默认跟随系统。 */
 enum class HiThemeMode {
     SYSTEM,
     LIGHT,
     DARK,
 }
 
-/** 浅色模式护眼背景档位，仅重映射浅色中性表面色阶（product-design.md §5、§7.10）。 */
+/** 浅色模式护眼背景档位，仅重映射浅色中性表面色阶。 */
 enum class HiLightBackground {
     STANDARD,
     PURE_WHITE,

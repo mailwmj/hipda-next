@@ -876,7 +876,7 @@ class ChallengeStatusAndPresenterTest {
         private val onLoadUrl: () -> Unit,
         private val onReload: () -> Unit,
     ) : ChallengeWebViewHandle by delegate {
-        override fun loadUrl(url: String) {
+        override fun loadUrl(url: HttpUrl) {
             onLoadUrl()
             delegate.loadUrl(url)
         }

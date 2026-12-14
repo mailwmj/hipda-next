@@ -496,11 +496,12 @@ private class AndroidChallengeWebViewHandle(
         }
     }
 
-    override fun loadUrl(url: String) {
-        tracker.onLoadRequested(url)
+    override fun loadUrl(url: HttpUrl) {
+        val address = url.toString()
+        tracker.onLoadRequested(address)
         activity.runOnUiThread {
             if (closed.get()) return@runOnUiThread
-            webView?.loadUrl(url)
+            webView?.loadUrl(address)
         }
     }
 

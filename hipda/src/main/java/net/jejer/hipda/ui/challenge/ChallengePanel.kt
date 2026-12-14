@@ -58,7 +58,7 @@ import net.jejer.hipda.ui.designsystem.motion.hiScaleOut
 import net.jejer.hipda.ui.designsystem.motion.hiSlideInVertically
 import net.jejer.hipda.ui.designsystem.motion.hiSlideOutVertically
 
-/** 可见 Cloudflare 验证面板的尺寸与形态常量（product-design.md §4.1、§5、§7.12）。 */
+/** 可见 Cloudflare 验证面板的尺寸与形态常量。 */
 @Immutable
 object ChallengePanelDefaults {
     val DialogBreakpoint: Dp = 600.dp

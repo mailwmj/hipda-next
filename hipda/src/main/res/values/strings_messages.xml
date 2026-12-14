@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 消息页（短消息与提醒）文案（逐字取自 docs/design/copy.md，0 豁免） -->
+    <!-- 消息页（短消息与提醒）文案 -->
     <string name="messages_action_mark_all_read">全部已读</string>
     <string name="messages_snackbar_all_read">已全部标为已读</string>
     <string name="messages_action_more">更多</string>
@@ -9,7 +9,7 @@
     <string name="messages_clear_confirm_title">清空与 %1$s 的全部短消息？</string>
     <string name="messages_clear_confirm_message">清空后无法恢复。</string>
 
-    <!-- 短消息对话输入、乐观发送、失败菜单与 15 秒冷却（docs/design/copy.md） -->
+    <!-- 短消息对话输入、乐观发送、失败菜单与 15 秒冷却 -->
     <string name="messages_input_hint">发短消息</string>
     <string name="messages_action_send">发送</string>
     <string name="messages_status_sending">正在发送…</string>
@@ -20,7 +20,7 @@
     <string name="messages_cooldown_cd">%1$d 秒后可发送</string>
     <string name="messages_error_cooldown">发送太快，请等 %1$d 秒后再试</string>
 
-    <!-- 新建短消息对话框（逐字取自 strings.xml:34,50-51 与 docs/design/copy.md:24,29-30,41,69,85） -->
+    <!-- 新建短消息对话框 -->
     <string name="messages_action_new_sms">发送短消息</string>
     <string name="messages_new_sms_recipient">收件人</string>
     <string name="messages_new_sms_content">内容</string>
@@ -28,7 +28,7 @@
     <string name="messages_new_sms_content_empty">请输入内容</string>
     <string name="messages_login_to_operate">登录后即可操作</string>
 
-    <!-- 气泡长按复制（逐字取自 docs/design/copy.md:35,140） -->
+    <!-- 气泡长按复制 -->
     <string name="messages_action_copy">复制</string>
     <string name="messages_snackbar_copied">内容已复制</string>
 

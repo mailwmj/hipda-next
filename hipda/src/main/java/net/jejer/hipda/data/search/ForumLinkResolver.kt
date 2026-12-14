@@ -7,7 +7,7 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
- * In-site forum link targets recognized by [ForumLinkResolver] (product-design §3, §7.7).
+ * In-site forum link targets recognized by [ForumLinkResolver].
  */
 sealed interface ResolvedForumLink {
     data class Forum(val fid: Int) : ResolvedForumLink

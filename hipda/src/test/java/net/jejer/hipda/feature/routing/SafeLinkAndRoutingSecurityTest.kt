@@ -29,6 +29,7 @@ import net.jejer.hipda.feature.common.LocalAttachmentDownloadHandler
 import net.jejer.hipda.feature.common.LocalPostLinkDispatcher
 import net.jejer.hipda.feature.common.PostLinkDispatcher
 import net.jejer.hipda.feature.common.SafeLinkPolicy
+import net.jejer.hipda.feature.messages.sanitizeMessageImageUrl
 import net.jejer.hipda.feature.messages.sanitizeMessageLinkUrl
 import net.jejer.hipda.feature.profile.ProfileUrlSanitizer
 import net.jejer.hipda.feature.search.sanitizeAllowedForumUrl
@@ -109,23 +110,26 @@ class SafeLinkAndRoutingSecurityTest {
     }
 
     @Test
-    fun allFiveDelegatedSanitizers_blockRawUserInfoObfuscationAndDangerousSchemes() {
-        for (spoofed in RAW_USER_INFO_OBFUSCATION_URLS) {
-            assertNull("SafeLinkPolicy.sanitizeLinkUrl 必须拦截 user@ 混淆 [$spoofed]", SafeLinkPolicy.sanitizeLinkUrl(spoofed))
-            assertNull("SafeLinkPolicy.sanitizeHttpUrl 必须拦截 user@ 混淆 [$spoofed]", SafeLinkPolicy.sanitizeHttpUrl(spoofed))
-            assertNull("PostBodyRenderer.sanitizePostUrl 必须拦截 user@ 混淆 [$spoofed]", sanitizePostUrl(spoofed))
-            assertNull("ForumLinkGuard 必须拦截 user@ 混淆 [$spoofed]", sanitizeAllowedForumUrl(spoofed))
-            assertNull("MessageUrlSanitizer 必须拦截 user@ 混淆 [$spoofed]", sanitizeMessageLinkUrl(spoofed))
-            assertNull("ProfileUrlSanitizer 必须拦截 user@ 混淆 [$spoofed]", ProfileUrlSanitizer.sanitizeProfileLinkUrl(spoofed))
-            assertNull("ThreadBottomToolbar.sanitizeExternalHttpUrl 必须拦截 user@ 混淆 [$spoofed]", sanitizeExternalHttpUrl(spoofed))
+    fun delegatedSanitizers_enforceTheEntireLinkAndImagePolicy() {
+        for (bad in ALL_DANGEROUS_URLS) {
+            assertNull(bad, sanitizePostUrl(bad))
+            assertNull(bad, sanitizeAllowedForumUrl(bad))
+            assertNull(bad, sanitizeMessageLinkUrl(bad))
+            assertNull(bad, ProfileUrlSanitizer.sanitizeProfileLinkUrl(bad))
+            assertNull(bad, sanitizeExternalHttpUrl(bad))
         }
-        // 合法 URL 在 5 处委托入口仍正常放行
+        for (bad in ALL_DANGEROUS_URLS + VALID_MAILTO_URLS) {
+            assertNull(bad, sanitizeMessageImageUrl(bad))
+            assertNull(bad, ProfileUrlSanitizer.sanitizeProfileImageUrl(bad))
+        }
         val validThreadUrl = "https://www.4d4y.com/forum/viewthread.php?tid=2602293"
         assertEquals(validThreadUrl, sanitizePostUrl(validThreadUrl))
         assertEquals(validThreadUrl, sanitizeAllowedForumUrl(validThreadUrl))
         assertEquals(validThreadUrl, sanitizeMessageLinkUrl(validThreadUrl))
         assertEquals(validThreadUrl, ProfileUrlSanitizer.sanitizeProfileLinkUrl(validThreadUrl))
         assertEquals(validThreadUrl, sanitizeExternalHttpUrl(validThreadUrl))
+        assertEquals(validThreadUrl, sanitizeMessageImageUrl(validThreadUrl))
+        assertEquals(validThreadUrl, ProfileUrlSanitizer.sanitizeProfileImageUrl(validThreadUrl))
     }
 
     @Test

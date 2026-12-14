@@ -38,7 +38,7 @@ import net.jejer.hipda.ui.designsystem.state.HiErrorState
 import net.jejer.hipda.ui.designsystem.state.HiLoadingSpinner
 import net.jejer.hipda.ui.designsystem.state.HiStateAction
 
-/** 原地验证提示常量（product-design.md §7.12）。 */
+/** 原地验证提示常量。 */
 @Immutable
 object ChallengeStatusDefaults {
     /** 后台自动验证超过此时长后原地切换为“正在检查安全环境…”（业务延迟，非动画）。 */

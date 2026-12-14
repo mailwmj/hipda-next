@@ -311,7 +311,7 @@ class QuickReplyViewModelTest {
         advanceUntilIdle()
         assertNull(repo.draftFor(draftKey))
 
-        // 3. 发送成功后再输入完全相同正文退出：按 §7.2 不保存不提示
+        // 3. 发送成功后再输入完全相同正文退出：不保存不提示
         events.clear()
         vm.open(QuickReplyTarget(tid = "2605003", fid = 2))
         advanceUntilIdle()

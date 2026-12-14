@@ -129,7 +129,7 @@ class HiGlassSurfaceTest {
         assertEquals(11.9.dp, HiGlassStyle.Sheet.darkBlurRadius)
         assertEquals(1.dp, HiGlassStyle.Sheet.borderWidth)
 
-        // 叠加层峰值 alpha 令牌区间校验（§5 L230–232, L271–274）
+        // 叠加层峰值 alpha 令牌区间校验
         assertTrue(HiGlassTokens.TabHighlighterContainerLightMaxAlpha <= 0.55f)
         assertTrue(HiGlassTokens.TabHighlighterContainerDarkMaxAlpha <= 0.45f)
         assertTrue(HiGlassTokens.TabHighlighterPrimaryLightMaxAlpha <= 0.22f)

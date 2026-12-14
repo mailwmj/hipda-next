@@ -33,7 +33,7 @@ data class ForumMetadata(
         get() = normalizeForumMonogram(shortLabel.ifBlank { fullName })
 }
 
-/** 64dp 收起图标轨上的版块展示模式（product-design.md §3.2）。 */
+/** 64dp 收起图标轨上的版块展示模式。 */
 @Immutable
 sealed interface CollapsedForumDisplay {
     /** 默认：居中 22dp 纯矢量图标（与顶部功能入口和底部按钮统一节奏，不显示下方字母/文字）。 */

@@ -8,7 +8,7 @@ import net.jejer.hipda.data.search.SearchError
 import net.jejer.hipda.data.threaddetail.ThreadDetailError
 import net.jejer.hipda.data.threadlist.ThreadListError
 
-/** 将数据层错误映射为符合 `copy.md` / §8 的 [UiError]，主提示仅含原因短语，排错细节仅放 `details`。 */
+/** 将数据层错误映射为 [UiError]，主提示仅含原因短语，排错细节仅放 `details`。 */
 object UiErrorMapper {
 
     fun map(error: ThreadListError): UiError = when (error) {

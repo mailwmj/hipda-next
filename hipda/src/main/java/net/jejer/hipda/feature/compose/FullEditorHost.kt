@@ -34,7 +34,7 @@ const val FULL_EDITOR_RIGHT_PANE_MIN_WIDTH_DP: Float = 560f
 const val FULL_EDITOR_MAX_WIDTH_DP: Float = 680f
 const val FULL_EDITOR_MODAL_HORIZONTAL_MARGIN_DP: Float = 48f
 
-/** 完整编辑器多栏投放形态（严格遵循 `product-design.md` §4.2）。 */
+/** 完整编辑器多栏投放形态。 */
 enum class FullEditorPlacement { FullScreen, CenteredModal, RightPane }
 
 /** 计算只剩右栏（全屏阅读或收起列表）时与正常三栏一致的参考右栏宽（供完整编辑器形态与快速回复限宽共用）。 */

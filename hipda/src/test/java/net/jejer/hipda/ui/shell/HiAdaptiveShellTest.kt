@@ -2142,7 +2142,7 @@ class HiAdaptiveShellTest {
         assertTrue("归零后不得再显示 99+", onAllNodesWithText("99+", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
         assertTrue("归零后不得显示 0 角标", onAllNodesWithText("0", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
 
-        // 2) 进入单栏二级页：底部导航胶囊退场（§3.1 L38）
+        // 2) 进入单栏二级页：底部导航胶囊退场
         isSecondary = true
         waitForIdle()
         onNodeWithTag(HiShellTestTags.BottomPill).assertDoesNotExist()

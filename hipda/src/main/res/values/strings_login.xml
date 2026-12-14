@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 登录文案（逐字取自 docs/design/copy.md；安全提问选项对齐 Discuz! 标准 questionid 0..7） -->
+    <!-- 登录文案（安全提问选项对齐 Discuz! 标准 questionid 0..7） -->
     <string name="login_title">登录 HiPDA</string>
     <string name="login_action_submit">登录</string>
     <string name="login_action_close">关闭</string>

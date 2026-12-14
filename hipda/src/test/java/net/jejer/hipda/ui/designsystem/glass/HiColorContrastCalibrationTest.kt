@@ -113,7 +113,7 @@ class HiColorContrastCalibrationTest {
     }
 
     /**
-     * CI 单测 (b)（product-design.md §5 L271–274）：
+     * CI 单测 (b)：
      * 全 20 套主题预设 × 浅色 / 深色 / OLED 纯黑 × 4 种标准主题背景（background / surface / surfaceContainerLow / surfaceContainer），
      * 断言四档模糊激活态（Navigation / TopBar / Toolbar / Sheet）及叠加层峰值 alpha（选中指示器、顶栏轻底圆钮、
      * 版块荧光笔、阅读进度填充）上全部前景角色（onSurface / onSurfaceVariant / primary）WCAG 2.1 对比度 ≥ 4.5:1。

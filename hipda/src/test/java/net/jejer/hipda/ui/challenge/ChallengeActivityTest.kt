@@ -541,7 +541,7 @@ class ChallengeActivityTest {
             assertTrue(client.shouldOverrideUrlLoading(webView, fakeRequest("file:///etc/passwd", isMainFrame = true)))
             assertTrue(client.shouldOverrideUrlLoading(webView, fakeRequest("javascript:alert(1)", isMainFrame = true)))
 
-            handle.loadUrl(forumUrl.toString())
+            handle.loadUrl(forumUrl)
             shadowOf(Looper.getMainLooper()).idle()
             client.onPageStarted(webView, forumUrl.toString(), null)
 

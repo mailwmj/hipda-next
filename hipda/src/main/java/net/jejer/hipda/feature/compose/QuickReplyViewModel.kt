@@ -20,7 +20,7 @@ import net.jejer.hipda.feature.common.UiError
 import net.jejer.hipda.feature.common.UiErrorAction
 import net.jejer.hipda.parser.threaddetail.ThreadDetailPage
 
-/** 快速回复内联错误状态（遵循 `copy.md` §错误与校验：有按钮仅写原因，冷却提示写原因与等待秒数）。 */
+/** 快速回复内联错误状态（有按钮仅写原因，冷却提示写原因与等待秒数）。 */
 @Immutable
 data class QuickReplyInlineError(
     val uiError: UiError? = null,
@@ -52,7 +52,7 @@ sealed interface QuickReplyEvent {
     data class DraftSaved(val draftKey: DraftKey) : QuickReplyEvent
 }
 
-/** 毛玻璃快速回复面板 ViewModel（§7.2 草稿 / `R-D6 S2` 清空旧草稿删除 / §7.3 30 秒冷却与提交流程）。 */
+/** 毛玻璃快速回复面板 ViewModel（草稿 / `R-D6 S2` 清空旧草稿删除 / 30 秒冷却与提交流程）。 */
 @HiltViewModel
 class QuickReplyViewModel internal constructor(
     private val postRepository: PostRepository,

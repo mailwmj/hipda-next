@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 用户资料页文案（逐字取自 docs/design/copy.md） -->
+    <!-- 用户资料页文案 -->
     <string name="profile_tab_info">资料</string>
     <string name="profile_tab_threads">TA 的帖子</string>
     <string name="profile_action_sms">发短消息</string>

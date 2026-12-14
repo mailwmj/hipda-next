@@ -1,7 +1,7 @@
 package net.jejer.hipda.data.settings
 
 /**
- * Light/dark theme mode preference (product-design §5, §7.10).
+ * Light/dark theme mode preference.
  */
 enum class ThemeMode {
     SYSTEM,
@@ -10,7 +10,7 @@ enum class ThemeMode {
 }
 
 /**
- * Light-mode eye-care background surface preset (product-design §5, §7.10).
+ * Light-mode eye-care background surface preset.
  */
 enum class LightBackground {
     STANDARD,
@@ -20,7 +20,7 @@ enum class LightBackground {
 }
 
 /**
- * Thread list row layout mode (product-design §7.10).
+ * Thread list row layout mode.
  */
 enum class ThreadListLayout {
     STANDARD,
@@ -28,7 +28,7 @@ enum class ThreadListLayout {
 }
 
 /**
- * Reading body line spacing presets (product-design §5, §7.10).
+ * Reading body line spacing presets.
  */
 enum class LineSpacing(val multiplier: Float) {
     COMPACT(1.5f),
@@ -37,7 +37,7 @@ enum class LineSpacing(val multiplier: Float) {
 }
 
 /**
- * Narrow-screen forum switching style preference (product-design §3.1, §7.10).
+ * Narrow-screen forum switching style preference.
  */
 enum class ForumSwitchStyle {
     TABS,
@@ -45,7 +45,7 @@ enum class ForumSwitchStyle {
 }
 
 /**
- * Remembered list/detail split snap position per orientation (product-design §4.1).
+ * Remembered list/detail split snap position per orientation.
  */
 enum class PaneSplit {
     COLLAPSED,
@@ -54,8 +54,7 @@ enum class PaneSplit {
 }
 
 /**
- * Immutable snapshot of all user settings (product-design §7.10) and persisted pane split states
- * (product-design §4.1).
+ * Immutable snapshot of all user settings and persisted pane split states.
  */
 data class AppSettings(
     // 外观与阅读

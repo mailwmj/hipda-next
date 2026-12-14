@@ -32,9 +32,6 @@ import net.jejer.hipda.ui.designsystem.feedback.hiPressScale
 import net.jejer.hipda.ui.designsystem.motion.HiMotion
 import net.jejer.hipda.ui.designsystem.state.HiLoadingSpinner
 
-private val POLL_LIMIT_PREFIX = Regex("""^(多选投票)\s*[:：]\s*[(（]\s*最多可选\s*\d+\s*项\s*[)）]\s*[,，]?\s*""")
-private val METADATA_COLON = Regex("""(?<!\d):\s*""")
-private val METADATA_COMMA = Regex("""(?<=[\u4e00-\u9fff])\s*,\s*""")
 private val PERCENT_REGEX = Regex("""(\d+(?:\.\d+)?)\s*%""")
 
 /** 从 `PollOption.ratesText`（如 `"70.00% (7)"`）提取 `[0f, 1f]` 进度比例，解析失败返回 `null`。 */
@@ -44,7 +41,7 @@ internal fun parsePollOptionFraction(ratesText: String?): Float? {
 }
 
 /**
- * 帖子 1 楼投票卡片（`product-design.md` §6.3、§7.1、§9，`copy.md`）：
+ * 帖子 1 楼投票卡片：
  * 消费 `:core-parser` 纯文本 `titleText`/`timerText`（零 HTML 解析）；单/多选限额防超选；
  * 0ms `HiLoadingSpinner` 防连点，失败原地提示且保留已勾选项；未登录原地引导登录；柱条按 `HiMotion.spatialDefault()` 增长。
  */
@@ -73,10 +70,10 @@ fun ThreadPollCard(
         color = cs.surfaceContainerLow,
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            val title = poll.titleText.replace(POLL_LIMIT_PREFIX, "$1：").replace(METADATA_COLON, "：").replace(METADATA_COMMA, "，").trimEnd('：', '，')
+            val title = formatPollTitle(poll.titleText)
             if (title.isNotBlank()) Text(title, style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
             poll.timerText?.takeIf { it.isNotBlank() }?.let {
-                Text(it.replace(METADATA_COLON, "："), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                Text(formatPollTimer(it), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
             }
             if (poll.isMultipleChoice) {
                 Text(stringResource(R.string.thread_detail_poll_max_choices, maxChoices), style = MaterialTheme.typography.labelMedium, color = if (canSubmitVote) cs.primary else cs.onSurfaceVariant)

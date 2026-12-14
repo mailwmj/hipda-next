@@ -70,7 +70,7 @@ fun copyFloorPlainTextToClipboard(context: Context, label: String, floor: PostFl
 }
 
 /**
- * 帖子楼层长按菜单浮层（`product-design.md` §7.3、§11，`copy.md`）：
+ * 帖子楼层长按菜单浮层：
  * 固定提供 `引用回复`/`回复`/`只看此人`/`复制`；仅本人且已登录时显示 `编辑`/`删除`（不提供多余负向入口）；未登录点击回复原地引导登录。
  */
 @Composable

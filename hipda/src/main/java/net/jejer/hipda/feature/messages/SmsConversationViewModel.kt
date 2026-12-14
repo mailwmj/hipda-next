@@ -51,7 +51,7 @@ sealed interface SmsConversationEvent {
     data class ShowError(val error: UiError) : SmsConversationEvent
 }
 
-/** 短消息对话 ViewModel（§7.3/§7.5）：显式串行乐观发送、本地/服务端水位对齐、失败队尾重发/锚点撤销、15 秒冷却、切号隔离与对端用户名回填。 */
+/** 短消息对话 ViewModel：显式串行乐观发送、本地/服务端水位对齐、失败队尾重发/锚点撤销、15 秒冷却、切号隔离与对端用户名回填。 */
 @HiltViewModel
 class SmsConversationViewModel internal constructor(
     private val smsRepository: SmsRepository,

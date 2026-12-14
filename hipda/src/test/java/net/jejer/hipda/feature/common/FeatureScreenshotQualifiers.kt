@@ -1,7 +1,7 @@
 package net.jejer.hipda.feature.common
 
 /**
- * M5/M6 业务页面截图测试标准窗口限定符（对齐 `product-design.md` §10.1 与 `HiShellScreenshotTest`），
+ * M5/M6 业务页面截图测试标准窗口限定符，
  * 供 `E1`/`E2a`/`E15`/`E3`/`E2b`/`E2c`/`E4` 直接复用，避免修改共享热点 `HiScreenshotTestSupport.kt`。
  */
 object FeatureScreenshotQualifiers {

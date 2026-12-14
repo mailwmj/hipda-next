@@ -999,9 +999,9 @@ class ChallengeSolveStateMachineTest {
             actions.add("installListener")
         }
 
-        override fun loadUrl(url: String) {
+        override fun loadUrl(url: HttpUrl) {
             actions.add("loadUrl:$url")
-            onLoadUrl?.invoke(url)
+            onLoadUrl?.invoke(url.toString())
         }
 
         override fun reload() {

@@ -7,7 +7,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.IntSize
 import kotlin.math.abs
 
-/** 看图手势与几何常量（对齐 `docs/design/product-design.md` §6.3 与 E14 卡片）。 */
+/** 看图手势与几何常量。 */
 object ImageViewerMotionSpec {
     const val MAX_DRAG_DISMISS_DP: Float = 240f
     const val DISMISS_DISTANCE_THRESHOLD_DP: Float = 120f

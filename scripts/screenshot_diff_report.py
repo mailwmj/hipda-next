@@ -5,7 +5,9 @@ from __future__ import annotations
 
 import argparse
 import io
+import math
 import os
+import re
 import statistics
 import subprocess
 import sys
@@ -19,15 +21,13 @@ def git_bytes(*args: str) -> bytes:
     return subprocess.check_output(["git", "-c", "core.quotepath=false", *args])
 
 
-def resolve_merge_base(base: str, head: str) -> str:
-    try:
-        return git_bytes("merge-base", base, head).decode().strip()
-    except subprocess.CalledProcessError:
-        return base
-
-
 def read_image(sha: str, path: str) -> Image.Image:
-    return Image.open(io.BytesIO(git_bytes("show", f"{sha}:{path}"))).convert("RGB")
+    data = git_bytes("show", f"{sha}:{path}")
+    # Pixel decoding alone accepts truncated PNGs. verify() consumes its stream.
+    with Image.open(io.BytesIO(data), formats=["PNG"]) as source:
+        source.verify()
+    with Image.open(io.BytesIO(data), formats=["PNG"]) as source:
+        return source.convert("RGB")
 
 
 def group_of(filename: str) -> str:
@@ -64,7 +64,7 @@ def diff_images(a: Image.Image, b: Image.Image, threshold: int):
 
 def parse_region(spec: str) -> tuple[float, float, float, float]:
     vals = [float(p.strip()) for p in spec.split(",")]
-    if len(vals) != 4 or vals[0] < 0 or vals[1] < 0 or vals[2] <= 0 or vals[3] <= 0:
+    if len(vals) != 4 or not all(map(math.isfinite, vals)) or min(vals[:2]) < 0 or min(vals[2:]) <= 0:
         raise ValueError(f"invalid --expect-region: {spec}")
     return vals[0], vals[1], vals[2], vals[3]
 
@@ -91,9 +91,10 @@ def main() -> int:
     args = ap.parse_args()
 
     region = parse_region(args.expect_region) if args.expect_region else None
-    mb = resolve_merge_base(args.base, args.head)
-    raw = git_bytes("diff", "--name-status", "--no-renames", f"{args.base}...{args.head}", "--", *args.paths).decode()
-    entries = [(st, p) for line in raw.splitlines() if "\t" in line for st, p in [line.split("\t", 1)] if p.lower().endswith(".png")]
+    mb = git_bytes("merge-base", args.base, args.head).decode().strip()
+    raw = git_bytes("diff", "--name-status", "-z", "--no-renames", mb, args.head, "--", *args.paths)
+    fields = raw.decode().split("\0")[:-1]
+    entries = [(st, p) for st, p in zip(fields[::2], fields[1::2]) if p.lower().endswith(".png")]
     if not entries:
         print(f"# 截图比对报告\n\n`{args.base}...{args.head}` 无匹配 PNG 变更。")
         return 0
@@ -159,14 +160,22 @@ def main() -> int:
         top_s = "-"
         if m_rows:
             top = max(m_rows, key=lambda x: (x["ratio"], x["name"]))
-            if len(m_rows) >= 2:
-                group_max[top["path"]] = grp
+            group_max[top["path"]] = grp
             top_s = f"`{top['name']}` ({top['ratio'] * 100:.2f}%)"
         print(f"| `{grp}` | {len(gr)} ({ca}/{cm}/{cd}) | {med_s} | {top_s} | {sum(1 for x in gr if x['flags'])} |")
 
     checklist = []
+    covered = set()
+    for r in rows:
+        match = re.search(r"(?:^|_)(pure_black|dark|light)(?:_|\.png$)", r["name"])
+        r["theme"] = match.group(1) if match else None
+        if r["status"] == "A" or r["flags"] or r["path"] in group_max:
+            covered.add(r["theme"])
     for r in rows:
         reasons = (["A"] if r["status"] == "A" else []) + list(r["flags"]) + ([f"组内最大({group_max[r['path']]})"] if r["path"] in group_max else [])
+        if r["status"] == "M" and r["theme"] and r["theme"] not in covered:
+            covered.add(r["theme"])
+            reasons.append(f"主题抽查({r['theme']})")
         if reasons:
             checklist.append((0 if r["status"] == "A" else (1 if r["flags"] else 2), r["name"], reasons))
     checklist.sort(key=lambda x: (x[0], x[1]))
@@ -177,8 +186,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    try:
-        sys.exit(main())
-    except Exception as exc:
-        print(f"Error: {exc}", file=sys.stderr)
-        sys.exit(0)
+    sys.exit(main())

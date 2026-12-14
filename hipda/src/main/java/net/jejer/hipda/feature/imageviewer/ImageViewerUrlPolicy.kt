@@ -3,7 +3,7 @@ package net.jejer.hipda.feature.imageviewer
 import net.jejer.hipda.feature.common.SafeLinkPolicy
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
-/** 长图判定阈值：高宽比 `height / width > 2.5f`（product-design.md §6.3）。 */
+/** 长图判定阈值：高宽比 `height / width > 2.5f`。 */
 const val LONG_IMAGE_HEIGHT_WIDTH_RATIO: Float = 2.5f
 
 /** 看图全链路图片 URL 严格 `http`/`https` 白名单。 */

@@ -37,7 +37,7 @@ internal fun CoroutineScope.observeMessageAuthChanges(
     }
 }
 
-/** 将 `D7` [MessageResult] 失败分支映射为符合 `copy.md` §8 的 `(UiError, ChallengeFailureKind?)`。 */
+/** 将 `D7` [MessageResult] 失败分支映射为`(UiError, ChallengeFailureKind?)`。 */
 internal fun mapMessageResultFailure(result: MessageResult<*>): Pair<UiError, ChallengeFailureKind?>? = when (result) {
     is MessageResult.Success -> null
     is MessageResult.AuthRequired -> UiErrorMapper.mapAuthRequired(result.reason ?: AuthRequiredReason.NOT_LOGGED_IN) to null

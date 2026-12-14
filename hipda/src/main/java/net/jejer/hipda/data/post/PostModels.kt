@@ -194,7 +194,7 @@ sealed interface PostSubmitResult {
 /**
  * Image source for [ImageCompressor] and [ImageUploadRepository].
  *
- * [original] defaults to `false` (aligned with `product-design.md` §7.1: auto-compress images
+ * [original] defaults to `false` (auto-compress images
  * before upload) so ordinary photos are compressed within the upload byte budget by default, while
  * compliant GIFs and ultra-long images (`aspectRatio >= 3.0`) still pass through directly via
  * [ImageCompressor]. Callers may explicitly pass `original = true` to upload compliant unrotated

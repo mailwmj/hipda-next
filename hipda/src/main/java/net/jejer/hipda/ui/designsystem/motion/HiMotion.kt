@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.IntSize
 import kotlin.reflect.KClass
 
 /**
- * HiPDA Next 唯一动效令牌表（严格对齐 `docs/design/product-design.md` §6.2）。
+ * HiPDA Next 唯一动效令牌表。
  *
  * 本文件是生产代码中唯一允许直接出现 `spring(`、`tween(`、`keyframes(`、`snap(` 与 `durationMillis`
  * 的位置，由 `MotionTokenScanTest` 强制约束。
@@ -165,13 +165,13 @@ object HiMotion {
     /** 骨架屏明暗呼吸一个完整周期（ms）。 */
     const val skeletonPeriodMillis: Int = 1500
 
-    /** 被动加载防闪延迟（ms）；不属于动画，不受系统动画时长缩放影响（§6.1）。 */
+    /** 被动加载防闪延迟（ms）；不属于动画，不受系统动画时长缩放影响。 */
     const val loadingShowDelay: Long = 150L
 
     /** 被动加载指示器一旦显示后的最短停留时间（ms）。 */
     const val loadingMinShow: Long = 250L
 
-    /** 引用跳转后目标楼层高亮的停留时间（ms）；不属于动画，不受系统动画时长缩放影响（§6.1）。 */
+    /** 引用跳转后目标楼层高亮的停留时间（ms）；不属于动画，不受系统动画时长缩放影响。 */
     const val highlightHold: Long = 1000L
 
     /** 不确定进度圈周期令牌（1000ms，线性），用于 `infiniteRepeatable`。 */
@@ -194,7 +194,7 @@ object HiMotion {
 
     /**
      * 骨架屏明暗呼吸无限循环规格：采用 `RepeatMode.Reverse`，单程取半周期（`skeletonPeriodMillis / 2 = 750ms`），
-     * 使一次完整“暗→亮→暗”往返严格为 1500ms（对齐 §6.2）。
+     * 使一次完整“暗→亮→暗”往返严格为 1500ms。
      */
     fun <T> skeletonRepeatable(): InfiniteRepeatableSpec<T> = infiniteRepeatable(
         animation = tween(

@@ -23,7 +23,7 @@ import net.jejer.hipda.ui.designsystem.motion.HiMotion
 private const val FLOOR_HIGHLIGHT_PEAK_ALPHA = 0.45f
 
 /**
- * 跳楼落位后的目标楼层高亮修饰符（`product-design.md` §6.1、§6.3）：
+ * 跳楼落位后的目标楼层高亮修饰符：
  * - 常规态：`HiMotion.effectsDefault()` 淡入 → 停留 `HiMotion.highlightHold`（1000ms）→ `HiMotion.effectsSlow()` 淡出；
  * - 减少动态效果下：0ms 静态高亮，停留 `HiMotion.highlightHold`（1000ms）后 0ms 直接消失；
  * - 闭合 F1/S2：合入首帧同步暴露高亮语义与静态底色；若停留期内滑出视口离开组合则立即回收高亮令牌，避免滚回重播。

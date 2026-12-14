@@ -30,7 +30,7 @@ import net.jejer.hipda.ui.designsystem.feedback.hiPressScale
 import net.jejer.hipda.ui.designsystem.motion.*
 import net.jejer.hipda.ui.designsystem.state.HiLoadingSpinner
 
-/** 横向滚动多图上传条（§7.4：压缩/确定进度/汇总 `正在上传 {current}/{total}`/单图失败重试/未插图角标/点击插入/`×` 取消移除）。 */
+/** 横向滚动多图上传条（压缩/确定进度/汇总 `正在上传 {current}/{total}`/单图失败重试/未插图角标/点击插入/`×` 取消移除）。 */
 @Composable
 fun ImageUploadStrip(
     uploads: List<UploadAttachmentItem>, insertedImageIds: Set<String>, summaryProgress: Pair<Int, Int>?,

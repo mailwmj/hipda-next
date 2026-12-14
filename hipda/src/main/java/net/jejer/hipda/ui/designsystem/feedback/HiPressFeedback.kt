@@ -37,7 +37,7 @@ import kotlinx.coroutines.launch
 import net.jejer.hipda.ui.designsystem.motion.HiMotion
 import net.jejer.hipda.ui.designsystem.motion.LocalHiMotionDurationScale
 
-/** 按压与状态层常量（§6.3）。 */
+/** 按压与状态层常量。 */
 @Immutable
 object HiFeedbackTokens {
     const val PressScalePressed: Float = 0.97f

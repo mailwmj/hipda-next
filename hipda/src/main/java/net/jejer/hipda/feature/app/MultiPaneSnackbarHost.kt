@@ -60,7 +60,7 @@ class MultiPaneSnackbarController(val hostState: SnackbarHostState) : PaneSnackb
     }
 }
 
-/** 分区 Snackbar 的水平区域与底部避让高度（绝不横跨分隔线或物理铰链，product-design.md §5）。 */
+/** 分区 Snackbar 的水平区域与底部避让高度（绝不横跨分隔线或物理铰链）。 */
 @Immutable
 data class SnackbarRegionBounds(val startDp: Dp, val widthDp: Dp, val bottomClearanceDp: Dp)
 

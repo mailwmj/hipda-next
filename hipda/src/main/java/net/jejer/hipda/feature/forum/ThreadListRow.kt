@@ -47,7 +47,7 @@ import net.jejer.hipda.ui.designsystem.HiThreadListLayout
 import net.jejer.hipda.ui.designsystem.feedback.hiListItemPressIndication
 import net.jejer.hipda.ui.shell.ForumVectorIcons
 
-/** 窄中栏紧凑副行排版阈值（product-design.md §4.2：< 300dp 仅显示回复数，消息列表同步沿用）。 */
+/** 窄中栏紧凑副行排版阈值（< 300dp 仅显示回复数，消息列表同步沿用）。 */
 val FORUM_COMPACT_ROW_WIDTH_THRESHOLD: Dp = 300.dp
 
 /** 头像布局自动退回标准行内 18dp 头像的宽度阈值（< 240dp 退回）。 */

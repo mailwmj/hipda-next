@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 搜索页文案（逐字取自 docs/design/copy.md，禁词 0 命中） -->
+    <!-- 搜索页文案 -->
     <string name="search_open_link">打开这个链接</string>
     <string name="search_recent_title">最近搜索</string>
     <string name="search_filter_title">标题</string>

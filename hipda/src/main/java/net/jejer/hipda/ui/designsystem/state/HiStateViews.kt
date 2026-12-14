@@ -84,7 +84,7 @@ class HiStateAction private constructor(
     }
 }
 
-/** 通用空状态视图：可选图标 + 居中说明文字 + 可选操作按钮，不添加次级说明文字（product-design.md §2 原则 8、§7.1）。 */
+/** 通用空状态视图：可选图标 + 居中说明文字 + 可选操作按钮，不添加次级说明文字。 */
 @Composable
 fun HiEmptyState(
     message: String,

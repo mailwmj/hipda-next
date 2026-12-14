@@ -79,7 +79,7 @@ internal class SinglePaneSlotTracker {
     fun clear() { active = false; layoutMode = null; slotKey = ""; depth = 0; state = null }
 }
 
-/** 单栏微信式层级转场控制器（跟手、取消弹回、手势/非手势退场与进入二级页共用，遵守 `lesson.md` L45）。 */
+/** 单栏微信式层级转场控制器（跟手、取消弹回、手势/非手势退场与进入二级页共用）。 */
 @Stable
 internal class SinglePanePredictiveBackController(private val scope: CoroutineScope) {
     private val settleAnim = Animatable(0f)

@@ -53,7 +53,7 @@ import net.jejer.hipda.ui.designsystem.topbar.rememberHiScrollToTopAction
 import net.jejer.hipda.ui.shell.ForumMetadataRegistry
 import net.jejer.hipda.ui.shell.LocalSidebarModalDrawerVisible
 
-/** 新版搜索页（product-design.md §3、§7.7；纯色顶栏，零毛玻璃）。 */
+/** 新版搜索页。 */
 @Composable
 fun SearchPane(
     viewModel: SearchViewModel, showBack: Boolean, onBack: (() -> Unit)?,

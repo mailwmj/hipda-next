@@ -29,7 +29,7 @@
   &nbsp;·&nbsp;
   <a href="#下载与安装">安装与权限</a>
   &nbsp;·&nbsp;
-  <a href="#技术栈与构建">技术栈与构建</a>
+  <a href="scripts/check">构建与测试</a>
   &nbsp;·&nbsp;
   <a href="#致谢">致谢</a>
 </p>
@@ -223,53 +223,6 @@
 | `ACCESS_NETWORK_STATE` | 必需 | 识别网络与省流状态，调整图片自动加载策略 |
 | `POST_NOTIFICATIONS` | 可选（Android 13+） | 在收到新短消息或帖子提醒时发送系统通知 |
 | `WRITE_EXTERNAL_STORAGE` | 仅 Android 9 及以下 | 保存下载的图片与附件（Android 10+ 通过 MediaStore 保存，无需此权限） |
-
----
-
-## 技术栈与构建
-
-| 类别 | 选型 |
-| :--- | :--- |
-| **语言与 UI** | Kotlin 2.4 · Jetpack Compose · Material 3 · Material 3 Adaptive · `androidx.window` |
-| **导航与状态** | Navigation 3 · Hilt (KSP) · Kotlin Coroutines &amp; Flow · WorkManager |
-| **液态毛玻璃** | [Kyant Backdrop](https://github.com/Kyant0/AndroidLiquidGlass) |
-| **网络与解析** | OkHttp 5 · Cronet (`cronet-okhttp`) · Jsoup（纯 JVM 模块 `:core-parser`） |
-| **图片与媒体** | Coil 3 · [Telephoto](https://github.com/saket/telephoto) |
-| **本地存储与加密** | Room · DataStore · Google Tink |
-| **测试与性能** | JUnit · MockWebServer · Turbine · Robolectric · Roborazzi · Baseline Profile |
-
-<details>
-<summary><strong>模块结构与本地构建说明</strong></summary>
-
-### 模块划分
-
-```text
-├── hipda/            # 主应用模块（Compose UI、自适应三栏外壳、液态玻璃、数据层与 DI）
-├── core-parser/      # 纯 JVM 的 Discuz! HTML 解析器与数据模型（无 Android 依赖）
-├── emoji/            # 论坛经典表情图片资源与映射
-└── baselineprofile/  # 冷启动与列表滚动 Baseline Profile 生成模块
-```
-
-### 构建环境
-
-- **JDK**：JDK 17（编译构建）与 JDK 21（运行单元测试与 Roborazzi 截图测试）
-- **工具链**：Gradle 9.9.2 · AGP 9.5.2 · Kotlin 2.4.21
-- **Android SDK**：`compileSdk 37.1` · `targetSdk 36` · `minSdk 26`
-
-### 常用命令
-
-```bash
-# 构建 Debug 与 Release APK
-./gradlew assembleDebug assembleRelease
-
-# 运行 Lint 检查
-./gradlew lintDebug
-
-# 运行单元测试与 Roborazzi 截图回归校验
-./gradlew testDebugUnitTest :core-parser:test -Proborazzi.test.verify=true
-```
-
-</details>
 
 ---
 

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 「我的」及子页文案（逐字取自 docs/design/copy.md，禁词 0 命中） -->
+    <!-- 「我的」及子页文案 -->
     <string name="mine_account_login_prompt">登录后即可操作</string>
     <string name="mine_tab_favorites">收藏</string>
     <string name="mine_tab_attention">关注</string>

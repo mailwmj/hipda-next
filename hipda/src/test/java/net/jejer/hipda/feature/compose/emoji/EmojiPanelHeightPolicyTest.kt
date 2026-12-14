@@ -20,7 +20,7 @@ import org.junit.Test
 
 /**
  * E7 纯函数与契约单测：
- * - §7.4 回退限高全边界点（891 / 600 / 480 / 479 / 411dp）与记忆高度优先；
+ * - 回退限高全边界点（891 / 600 / 480 / 479 / 411dp）与记忆高度优先；
  * - 净软键盘高扣除导航栏 inset；
  * - 自适应列数与每格 `≥ 48dp` 数学不变量；
  * - `KeyboardHeightTracker` 防退场中间帧污染、实时锁存与切窗分桶；
@@ -56,7 +56,7 @@ class EmojiPanelHeightPolicyTest {
         assertEquals(284f, resolveEmojiPanelTotalHeight(260.dp, 24.dp, 891.dp).value, 0.01f)
         assertEquals(24f, resolveEmojiPanelInnerNavPadding(284.dp, 260.dp, 24.dp).value, 0.01f)
 
-        // 无键盘高度回退时总高严守 §7.4（411dp 矮屏不得因 24dp 导航栏超 143.85dp）
+        // 无键盘高度回退时总高遵守上限（411dp 矮屏不得因 24dp 导航栏超 143.85dp）
         assertEquals(143.85f, resolveEmojiPanelTotalHeight(0.dp, 24.dp, 411.dp).value, 0.01f)
         assertEquals(24f, resolveEmojiPanelInnerNavPadding(143.85.dp, 0.dp, 24.dp).value, 0.01f)
     }
@@ -115,7 +115,7 @@ class EmojiPanelHeightPolicyTest {
         assertEquals(300.dp, tracker.captureCurrentIme(648, 48, density))
         assertEquals(300.dp, tracker.rememberedNetHeightDp)
 
-        // 切至分屏/横屏新窗口高度桶后清零旧高度，触发 §7.4 回退限高
+        // 切至分屏/横屏新窗口高度桶后清零旧高度，触发回退限高
         tracker.syncWindowHeight(411.dp)
         assertEquals(0.dp, tracker.rememberedNetHeightDp)
     }

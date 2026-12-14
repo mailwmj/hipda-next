@@ -14,7 +14,7 @@ import kotlinx.serialization.json.Json
 
 /**
  * Tink AEAD-encrypted multi-account credentials store supporting active account selection and
- * manual logout suppression of silent re-login (product-design §7.11).
+ * manual logout suppression of silent re-login.
  */
 interface CredentialsStore {
 

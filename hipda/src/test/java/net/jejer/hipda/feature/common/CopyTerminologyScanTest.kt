@@ -1,24 +1,16 @@
 package net.jejer.hipda.feature.common
 
 import java.io.File
+import javax.xml.parsers.SAXParserFactory
 import kotlin.io.path.createTempDirectory
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import org.xml.sax.Attributes
+import org.xml.sax.Locator
+import org.xml.sax.helpers.DefaultHandler
 
-/**
- * 界面文案术语与错误泄漏门禁（product-design.md §8、§10.1、R-BATCH5 B1-1、R-E0 S5）。
- *
- * 扫描 `src/main/res/values` 及 `values-*` 与 `src/debug/res/values` 及 `values-*` 下的 `strings_*.xml`（显式排除旧 `strings.xml`），
- * 覆盖 `<string>`、`<string-array>`、`<plurals>`、单双引号 `name` 与 `<![CDATA[...]]>`：
- * 1. `product-design.md` §8 右栏全部 30 个精确禁止词组；
- * 2. 楼层误用正则 `(?:第\s*)?(?:\d+|%\d*\$?[ds])\s*层`（不误报 `楼层`/`层级`/`图层`）；
- * 3. 用户可见错误泄漏模式（异常类名 `*Exception`/`*Throwable`、HTTP 状态码模板 `HTTP 4xx/5xx`、`错误代码 (xxx)`）。
- *
- * 白名单采用“只能缩短、过期即报错”机制，仅豁免现网遗留 `strings_preference.xml` 两处旧条目，新增 `strings_<功能>.xml` 严格 0 豁免。
- */
 class CopyTerminologyScanTest {
 
     data class AllowlistEntry(
@@ -67,10 +59,8 @@ class CopyTerminologyScanTest {
     }
 
     companion object {
-        /** 只能缩短的遗留白名单：M7-2 删除旧 `strings_preference.xml` 后已清零。 */
         private val ALLOWLIST: List<AllowlistEntry> = emptyList()
 
-        /** `product-design.md` §8 右栏全部 30 个精确禁止词组。 */
         val FORBIDDEN_PHRASES: List<String> = listOf(
             "回帖",
             "回复帖子",
@@ -113,20 +103,9 @@ class CopyTerminologyScanTest {
         /** HTTP 状态码模板泄漏正则。 */
         val HTTP_STATUS_TEMPLATE_REGEX: Regex = Regex("""(?:HTTP\s*[45]\d{2}|错误代码\s*\(\s*\d{3}\s*\))""")
 
-        private val XML_COMMENT_REGEX = Regex("<!--.*?-->", setOf(RegexOption.DOT_MATCHES_ALL))
-        private val CDATA_REGEX = Regex("""<!\[CDATA\[(.*?)]]>""", setOf(RegexOption.DOT_MATCHES_ALL))
-        private val STRING_TAG_REGEX = Regex(
-            """<string\b[^>]*\bname\s*=\s*(?:"([^"]+)"|'([^']+)')[^>]*>(.*?)</string>""",
-            setOf(RegexOption.DOT_MATCHES_ALL),
-        )
-        private val ITEM_CONTAINER_REGEX = Regex(
-            """<(?:string-array|plurals)\b[^>]*\bname\s*=\s*(?:"([^"]+)"|'([^']+)')[^>]*>(.*?)</(?:string-array|plurals)>""",
-            setOf(RegexOption.DOT_MATCHES_ALL),
-        )
-        private val ITEM_TAG_REGEX = Regex(
-            """<item\b[^>]*>(.*?)</item>""",
-            setOf(RegexOption.DOT_MATCHES_ALL),
-        )
+        private val FEATURE_FILE = Regex("strings_[a-z][a-z0-9_]*\\.xml")
+        private val HALF_WIDTH_SEPARATOR = Regex("""(?<=\p{IsHan})[,;:?]|[,;:?](?=\p{IsHan})""")
+        private val BBCODE = Regex("""\[/?(?:attach(?:img)?|img|quote|url|color|size|code)(?:=[^\]]*)?]""", RegexOption.IGNORE_CASE)
 
         private fun resolveHipdaModuleDir(): File {
             val candidates = listOf(File("."), File("hipda"))
@@ -136,25 +115,11 @@ class CopyTerminologyScanTest {
         }
 
         internal fun collectTargetXmlFiles(moduleDir: File): List<File> {
-            val resRoots = listOf(
-                File(moduleDir, "src/main/res"),
-                File(moduleDir, "src/debug/res"),
-            )
-            return resRoots
-                .filter { it.isDirectory }
-                .flatMap { resDir ->
-                    resDir.listFiles().orEmpty()
-                        .filter { it.isDirectory && (it.name == "values" || it.name.startsWith("values-")) }
-                        .flatMap { valuesDir ->
-                            valuesDir.listFiles().orEmpty()
-                                .filter { file ->
-                                    file.isFile &&
-                                        file.name.startsWith("strings_") &&
-                                        file.name.endsWith(".xml") &&
-                                        file.name != "strings.xml"
-                                }
-                        }
-                }
+            return moduleDir.resolve("src").listFiles().orEmpty()
+                .flatMap { it.resolve("res").listFiles().orEmpty().toList() }
+                .filter { it.isDirectory && (it.name == "values" || it.name.startsWith("values-")) }
+                .flatMap { it.listFiles().orEmpty().toList() }
+                .filter { it.isFile && it.extension == "xml" }
                 .sortedBy { it.relativeTo(moduleDir).invariantSeparatorsPath }
         }
 
@@ -177,7 +142,6 @@ class CopyTerminologyScanTest {
         ): ScanReport {
             val violations = mutableListOf<Violation>()
             for ((relPath, xml) in sources) {
-                if (relPath.endsWith("/strings.xml") || relPath == "strings.xml") continue
                 violations += scanXmlContent(relPath, xml)
             }
 
@@ -203,28 +167,52 @@ class CopyTerminologyScanTest {
         }
 
         internal fun scanXmlContent(relativePath: String, rawXml: String): List<Violation> {
-            val stripped = stripXmlCommentsPreservingLines(rawXml)
-            val lineStarts = computeLineStarts(stripped)
             val violations = mutableListOf<Violation>()
+            val parser = SAXParserFactory.newInstance().apply {
+                setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
+            }.newSAXParser()
+            parser.parse(rawXml.byteInputStream(), object : DefaultHandler() {
+                private lateinit var location: Locator
+                private var container: String? = null
+                private var resource: String? = null
+                private var startLine = 0
+                private val text = StringBuilder()
 
-            for (match in STRING_TAG_REGEX.findAll(stripped)) {
-                val name = match.groupValues[1].ifEmpty { match.groupValues[2] }
-                val value = extractXmlValue(match.groupValues[3])
-                val line = lineNumberAt(lineStarts, match.range.first)
-                violations += checkEntry(relativePath, line, name, value)
-            }
-
-            for (containerMatch in ITEM_CONTAINER_REGEX.findAll(stripped)) {
-                val containerName = containerMatch.groupValues[1].ifEmpty { containerMatch.groupValues[2] }
-                val body = containerMatch.groupValues[3]
-                val bodyOffset = containerMatch.groups[3]!!.range.first
-                for (itemMatch in ITEM_TAG_REGEX.findAll(body)) {
-                    val value = extractXmlValue(itemMatch.groupValues[1])
-                    val line = lineNumberAt(lineStarts, bodyOffset + itemMatch.range.first)
-                    violations += checkEntry(relativePath, line, containerName, value)
+                override fun setDocumentLocator(locator: Locator) {
+                    location = locator
                 }
-            }
 
+                override fun startElement(uri: String, local: String, tag: String, attrs: Attributes) {
+                    when (tag) {
+                        "plurals", "string-array" -> container = attrs.getValue("name")
+                        "string", "item" -> {
+                            val name = if (tag == "string" || attrs.getValue("type") == "string") {
+                                attrs.getValue("name")
+                            } else {
+                                container
+                            } ?: return
+                            resource = name
+                            startLine = location.lineNumber
+                            text.clear()
+                        }
+                    }
+                }
+
+                override fun characters(ch: CharArray, start: Int, length: Int) {
+                    if (resource != null) text.append(ch, start, length)
+                }
+
+                override fun endElement(uri: String, local: String, tag: String) {
+                    when (tag) {
+                        "plurals", "string-array" -> container = null
+                        "string", "item" -> {
+                            val name = resource ?: return
+                            violations += checkEntry(relativePath, startLine, name, text.toString().trim())
+                            resource = null
+                        }
+                    }
+                }
+            })
             return violations
         }
 
@@ -234,9 +222,20 @@ class CopyTerminologyScanTest {
             resourceName: String,
             value: String,
         ): List<Violation> {
-            if (value.isEmpty()) return emptyList()
             val hits = mutableListOf<Violation>()
-
+            val fileName = relativePath.substringAfterLast('/')
+            if (!FEATURE_FILE.matches(fileName)) {
+                hits += Violation(relativePath, line, resourceName, "strings_<feature>.xml", fileName, value)
+            }
+            for (mark in value.filter { it == '！' || it == '!' }) {
+                hits += Violation(relativePath, line, resourceName, "感叹号", mark.toString(), value)
+            }
+            for (match in HALF_WIDTH_SEPARATOR.findAll(value)) {
+                hits += Violation(relativePath, line, resourceName, "中文标点", match.value, value)
+            }
+            for (match in BBCODE.findAll(value)) {
+                hits += Violation(relativePath, line, resourceName, "BBCode", match.value, value)
+            }
             for (phrase in FORBIDDEN_PHRASES) {
                 if (value.contains(phrase)) {
                     hits += Violation(relativePath, line, resourceName, phrase, phrase, value)
@@ -253,51 +252,40 @@ class CopyTerminologyScanTest {
             }
             return hits
         }
+    }
 
-        private fun stripXmlCommentsPreservingLines(xml: String): String =
-            XML_COMMENT_REGEX.replace(xml) { match ->
-                buildString(match.value.length) {
-                    for (ch in match.value) append(if (ch == '\n') '\n' else ' ')
-                }
-            }
+    @Test
+    fun misplacedOrStyledCopyCannotBypassChecks() {
+        val xml = """
+            <resources>
+                <string name="styled">回<b>帖</b></string>
+                <item type="string" name="alias">私&#x4fe1;</item>
+                <string name="shout">登录失败！</string>
+                <string name="markup">不支持 [attachimg]</string>
+                <style name="Theme"><item name="test">回帖</item></style>
+                <string name="normal">回复</string>
+            </resources>
+        """.trimIndent()
+        val hits = scanXmlMap(mapOf("src/main/res/values/other.xml" to xml)).unexpectedViolations
+        assertEquals(setOf("alias", "styled", "shout", "markup", "normal"), hits.map { it.resourceName }.toSet())
+        assertEquals(
+            setOf("回帖", "私信", "感叹号", "BBCode"),
+            hits.filter { it.rule != "strings_<feature>.xml" }.map { it.rule }.toSet(),
+        )
+    }
 
-        private fun extractXmlValue(raw: String): String {
-            var cursor = 0
-            val out = StringBuilder(raw.length)
-            for (m in CDATA_REGEX.findAll(raw)) {
-                if (m.range.first > cursor) out.append(unescapeXml(raw.substring(cursor, m.range.first)))
-                out.append(m.groupValues[1])
-                cursor = m.range.last + 1
-            }
-            if (cursor < raw.length) out.append(unescapeXml(raw.substring(cursor)))
-            return out.toString().trim()
-        }
-
-        private fun unescapeXml(raw: String): String = raw
-            .replace("&lt;", "<")
-            .replace("&gt;", ">")
-            .replace("&amp;", "&")
-            .replace("&quot;", "\"")
-            .replace("&apos;", "'")
-
-        private fun computeLineStarts(text: String): IntArray {
-            val starts = ArrayList<Int>(64)
-            starts += 0
-            for (i in text.indices) {
-                if (text[i] == '\n') starts += i + 1
-            }
-            return starts.toIntArray()
-        }
-
-        private fun lineNumberAt(lineStarts: IntArray, offset: Int): Int {
-            var lo = 0
-            var hi = lineStarts.lastIndex
-            while (lo <= hi) {
-                val mid = (lo + hi) ushr 1
-                if (lineStarts[mid] <= offset) lo = mid + 1 else hi = mid - 1
-            }
-            return hi + 1
-        }
+    @Test
+    fun chineseSeparatorsAreFullWidthWithoutChangingTimesOrLinks() {
+        val xml = """
+            <resources>
+                <string name="time">时间：12:30</string>
+                <string name="link">https://example.org:8080/</string>
+                <string name="prompt">确认:删除,继续?</string>
+            </resources>
+        """.trimIndent()
+        val hits = scanXmlContent("src/main/res/values/strings_test.xml", xml)
+        assertEquals(listOf(":", ",", "?"), hits.map { it.matchedText })
+        assertTrue(hits.all { it.resourceName == "prompt" && it.rule == "中文标点" })
     }
 
     @Test
@@ -312,10 +300,7 @@ class CopyTerminologyScanTest {
             "应扫描到 src/debug/res/values/strings_preview.xml，实际：${report.scannedFiles}",
             "src/debug/res/values/strings_preview.xml" in report.scannedFiles,
         )
-        assertFalse(
-            "应显式排除旧界面 strings.xml",
-            report.scannedFiles.any { it.endsWith("/strings.xml") },
-        )
+        assertTrue("src/main/res/values/strings_app.xml" in report.scannedFiles)
         report.assertClean()
     }
 
@@ -378,10 +363,11 @@ class CopyTerminologyScanTest {
                 listOf(
                     "src/debug/res/values-night/strings_debug_night.xml",
                     "src/main/res/values-zh-rCN/strings_locale.xml",
+                    "src/main/res/values/strings.xml",
                 ),
                 dirReport.scannedFiles,
             )
-            assertEquals(setOf("私信", "正在处理"), dirReport.unexpectedViolations.map { it.rule }.toSet())
+            assertEquals(setOf("私信", "正在处理", "回帖", "strings_<feature>.xml"), dirReport.unexpectedViolations.map { it.rule }.toSet())
         } finally {
             tempModule.deleteRecursively()
         }

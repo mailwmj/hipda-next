@@ -50,7 +50,7 @@ private const val SNACKBAR_LONG_TIMEOUT_MS: Long = 10_000L
 private val SNACKBAR_HORIZONTAL_MARGIN: Dp = 16.dp
 private val SNACKBAR_MAX_WIDTH: Dp = 600.dp
 
-/** 悬浮 Snackbar 宿主（§6.3）：底边距底部 [bottomClearance]、不推挤同层、限宽 600dp，复用 [hiSlideInVertically]/[hiSlideOutVertically] 默认令牌。 */
+/** 悬浮 Snackbar 宿主：底边距底部 [bottomClearance]、不推挤同层、限宽 600dp，复用 [hiSlideInVertically]/[hiSlideOutVertically] 默认令牌。 */
 @Composable
 fun HiSnackbarHost(
     hostState: SnackbarHostState,

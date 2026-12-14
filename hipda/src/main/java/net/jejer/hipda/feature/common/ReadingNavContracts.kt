@@ -62,7 +62,7 @@ data class SmsConversationArgs(
     val username: String,
 )
 
-/** 设置 5 个顶层分组（docs/design/copy.md §设置、product-design.md §7.10）。 */
+/** 设置 5 个顶层分组。 */
 enum class SettingsGroup {
     Appearance,
     ForumAndPost,

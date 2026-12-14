@@ -1,22 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 帖子详情顶栏与只看过滤文案（逐字取自 docs/design/copy.md，0 豁免） -->
+    <!-- 帖子详情顶栏与只看过滤文案 -->
     <string name="thread_detail_action_author_only">只看楼主</string>
     <string name="thread_detail_action_view_all">看全部</string>
     <string name="thread_detail_filter_user_only">只看 %1$s</string>
     <string name="thread_detail_filter_exit">退出只看</string>
 
-    <!-- 楼层标识与静态图片占位（docs/design/copy.md） -->
+    <!-- 楼层标识与静态图片占位 -->
     <string name="thread_detail_badge_op">楼主</string>
     <string name="thread_detail_image_placeholder">点击加载图片</string>
 
-    <!-- 引用展开、楼层高亮与跳楼无障碍（docs/design/copy.md、§8） -->
+    <!-- 引用展开、楼层高亮与跳楼无障碍 -->
     <string name="thread_detail_quote_expand">展开</string>
     <string name="thread_detail_quote_collapse">收起</string>
     <string name="thread_detail_quote_jump">跳转到引用楼层</string>
     <string name="thread_detail_floor_highlighted">已定位到此楼层</string>
 
-    <!-- 楼层长按菜单与复制反馈（逐字取自 docs/design/copy.md） -->
+    <!-- 楼层长按菜单与复制反馈 -->
     <string name="thread_detail_floor_title">第 %1$d 楼 · %2$s</string>
     <string name="thread_detail_floor_menu_action">楼层操作</string>
     <string name="thread_detail_menu_quote_reply">引用回复</string>
@@ -37,12 +37,12 @@
     <string name="thread_detail_snackbar_copied">内容已复制</string>
     <string name="thread_detail_login_to_operate">登录后即可操作</string>
 
-    <!-- 1 楼投票（逐字取自 docs/design/copy.md） -->
+    <!-- 1 楼投票 -->
     <string name="thread_detail_poll_submit">投票</string>
     <string name="thread_detail_poll_max_choices">最多选 %1$d 项</string>
     <string name="thread_detail_poll_submitting">正在投票…</string>
 
-    <!-- 底部一整条液态玻璃工具条与帖子“更多”菜单（逐字取自 docs/design/copy.md，0 豁免） -->
+    <!-- 底部一整条液态玻璃工具条与帖子“更多”菜单 -->
     <string name="thread_detail_toolbar_reply">回复</string>
     <string name="thread_detail_toolbar_favorite">收藏</string>
     <string name="thread_detail_toolbar_unfavorite">取消收藏</string>
@@ -54,7 +54,7 @@
     <string name="thread_detail_more_open_in_browser">在浏览器中打开</string>
     <string name="thread_detail_more_share">分享</string>
 
-    <!-- 内联楼层/跳页条文案与无障碍播报（逐字取自 docs/design/copy.md） -->
+    <!-- 内联楼层/跳页条文案与无障碍播报 -->
     <string name="thread_detail_jump_input_hint">页码</string>
     <string name="thread_detail_jump_floor_input_hint">楼层</string>
     <string name="thread_detail_jump_total_suffix">/ %1$d</string>
@@ -68,7 +68,7 @@
     <string name="thread_detail_jump_expanded_announcement">已展开跳页，当前第 %1$d 页，共 %2$d 页</string>
     <string name="thread_detail_jump_expanded_floor_announcement">已展开楼层跳转，当前第 %1$d 楼，共 %2$d 楼</string>
 
-    <!-- 收藏、关注、复制链接与撤销 Snackbar（逐字取自 docs/design/copy.md） -->
+    <!-- 收藏、关注、复制链接与撤销 Snackbar -->
     <string name="thread_detail_action_undo">撤销</string>
     <string name="thread_detail_snackbar_favorited">已收藏</string>
     <string name="thread_detail_snackbar_unfavorited">已取消收藏</string>
@@ -76,7 +76,7 @@
     <string name="thread_detail_snackbar_attention_removed">已取消关注</string>
     <string name="thread_detail_snackbar_link_copied">链接已复制</string>
 
-    <!-- 删除楼层确认框与进行中文案（逐字取自 docs/design/copy.md） -->
+    <!-- 删除楼层确认框与进行中文案 -->
     <string name="thread_detail_delete_confirm_title">删除这条回复？</string>
     <string name="thread_detail_delete_confirm_message">删除后无法恢复。</string>
     <string name="thread_detail_delete_action_cancel">取消</string>

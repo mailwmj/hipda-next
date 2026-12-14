@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 设置 5 组与子页文案（逐字取自 docs/design/copy.md） -->
+    <!-- 设置 5 组与子页文案 -->
     <string name="settings_title">设置</string>
     <string name="settings_group_appearance">外观与阅读</string>
     <string name="settings_group_forum_post">论坛与发帖</string>
@@ -90,7 +90,7 @@
     <string name="settings_error_logs_empty">暂无错误日志</string>
     <string name="settings_copied_content">内容已复制</string>
 
-    <!-- 校验与通用按钮（docs/design/copy.md） -->
+    <!-- 校验与通用按钮 -->
     <string name="settings_url_invalid">请输入以 http:// 或 https:// 开头的有效网址</string>
     <string name="settings_action_cancel">取消</string>
     <string name="settings_action_confirm">确定</string>
@@ -98,7 +98,7 @@
     <string name="settings_action_undo">撤销</string>
     <string name="settings_action_login_prompt">登录后即可操作</string>
 
-    <!-- 账号管理（docs/design/copy.md §登录与账号） -->
+    <!-- 账号管理 -->
     <string name="settings_account_title">账号</string>
     <string name="settings_account_current">当前账号</string>
     <string name="settings_account_add">添加账号</string>

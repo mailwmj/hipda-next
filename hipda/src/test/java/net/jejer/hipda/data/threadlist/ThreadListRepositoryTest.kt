@@ -354,6 +354,31 @@ class ThreadListRepositoryTest {
     }
 
     @Test
+    fun defaultRefreshStopsAfterTwentyFilteredPagesUntilAnotherAction() = runBlocking {
+        blacklistRepository.setBlocked(setOf("FloodUser"))
+        for (page in 1..21) {
+            val row = syntheticRowHtml(
+                rawHref = "viewthread.php?tid=${3000 + page}",
+                title = "Post$page",
+                author = if (page == 21) "Visible" else "FloodUser",
+            )
+            server.enqueue(gbkHtmlResponse(syntheticForumHtml(rows = listOf(row), currentPage = page, lastPage = 21)))
+        }
+
+        val repo = createRepository()
+        val query = ThreadListQuery(fid = 2)
+        val first = repo.refresh(query) as ThreadListBatchResult
+        assertEquals(ThreadListBackfillStopReason.SAFETY_LIMIT_REACHED, first.stopReason)
+        assertTrue(first.items.isEmpty())
+        assertEquals(20, server.requestCount)
+
+        val next = repo.loadMore(query) as ThreadListBatchResult
+        assertEquals(listOf("3021"), next.items.map { it.tid })
+        assertFalse(next.hasMore)
+        assertEquals(21, server.requestCount)
+    }
+
+    @Test
     fun autoBackfill_hardStopsAtLastPageEmptyPageAndSafetyLimitWithoutInfiniteLoop() = runBlocking {
         val repo = createRepository()
 

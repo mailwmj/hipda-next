@@ -26,7 +26,7 @@ import net.jejer.hipda.ui.designsystem.motion.HiMotion
 import net.jejer.hipda.ui.designsystem.motion.LocalHiMotionDurationScale
 import net.jejer.hipda.ui.designsystem.motion.ProvideHiMotionDurationScale
 
-/** 圆角 4 档令牌：小 8dp、中 12dp、大 20dp、全圆角（product-design.md §5）。 */
+/** 圆角 4 档令牌：小 8dp、中 12dp、大 20dp、全圆角。 */
 @Immutable
 object HiShapeTokens {
     val Small: RoundedCornerShape = RoundedCornerShape(8.dp)
@@ -44,7 +44,7 @@ val HiShapes: Shapes = Shapes(
     extraLarge = HiShapeTokens.Large,
 )
 
-/** 帖子列表行布局模式（product-design.md §7.10）。 */
+/** 帖子列表行布局模式。 */
 enum class HiThreadListLayout {
     STANDARD,
     AVATAR,

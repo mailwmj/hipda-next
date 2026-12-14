@@ -41,7 +41,7 @@ fun resolveImageUrls(image: ContentBlock.Image): ResolvedImageUrls? {
     return ResolvedImageUrls(displayUrl = display, viewerUrl = viewer)
 }
 
-/** 帖子图片加载策略（`product-design.md` §7.9）。 */
+/** 帖子图片加载策略。 */
 enum class ImageLoadMode {
     AutoLoad,
     ClickToLoad,

@@ -21,7 +21,7 @@ interface NotifyRepository {
 
     /**
      * Loads `notice.php` (`requireAuth = true`) and merges with local read state without
-     * automatically marking unopened notifications as read (`product-design.md §7.1`).
+     * automatically marking unopened notifications as read.
      */
     suspend fun getNotifications(
         priority: AccessPriority = AccessPriority.UserBlocking,

@@ -295,7 +295,6 @@ class EditAndDeletePostIntegrationTest {
         composeRule.onNodeWithText("删除").performClick()
         composeRule.waitForIdle()
 
-        // 校验确认框文案逐字对齐 copy.md:145/150
         val dialogPane = hasAnyAncestor(SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "删除这条回复？"))
         composeRule.onNode(hasText("删除这条回复？") and dialogPane).assertIsDisplayed()
         composeRule.onNode(hasText("删除后无法恢复。") and dialogPane).assertIsDisplayed()

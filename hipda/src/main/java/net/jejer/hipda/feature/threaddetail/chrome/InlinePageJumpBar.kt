@@ -41,7 +41,7 @@ import net.jejer.hipda.ui.designsystem.HiCappedFontScale
 import net.jejer.hipda.ui.designsystem.HiShapeTokens
 import net.jejer.hipda.ui.designsystem.feedback.hiPressScale
 
-/** 内联跳页条紧凑双行 / 单行切换阈值（`product-design.md` §7.3、`R-Dkudo`）。 */
+/** 内联跳页条紧凑双行 / 单行切换阈值。 */
 val InlinePageJumpCompactBreakpoint: Dp = 480.dp
 
 /** 内联跳页条紧凑双行固定高度（上下 4dp 内边距 + 两行 48dp 触控区）。 */

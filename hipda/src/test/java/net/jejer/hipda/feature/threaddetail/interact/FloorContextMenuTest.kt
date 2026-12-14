@@ -10,8 +10,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertWidthIsAtLeast
@@ -126,7 +129,12 @@ class FloorContextMenuTest {
         composeRule.waitForIdle()
 
         // 1. 长按本人 1 楼：触发 LongPress 触感，展示全部 8 项且绝无“举报”（限定在菜单 Pane 内查找，避免与底部工具条“回复”胶囊重名）
-        composeRule.onNodeWithText("本人 1 楼正文内容", substring = true).performTouchInput { longClick() }
+        val floorMenu = SemanticsMatcher("楼层操作长按标签") {
+            it.config.getOrNull(SemanticsActions.OnLongClick)?.label == "楼层操作"
+        }
+        composeRule.onNodeWithText("本人 1 楼正文内容", substring = true, useUnmergedTree = true)
+            .assert(hasAnyAncestor(floorMenu))
+            .performTouchInput { longClick() }
         composeRule.waitForIdle()
         assertEquals(listOf(HapticFeedbackType.LongPress), haptics)
         composeRule.onNodeWithText("第 1 楼 · 本人账号").assertIsDisplayed()

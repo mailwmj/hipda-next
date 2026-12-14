@@ -21,7 +21,7 @@ fun calculateNetKeyboardHeightPx(imeBottomPx: Int, navBarBottomPx: Int): Int =
 fun calculateNetKeyboardHeightDp(imeBottomPx: Int, navBarBottomPx: Int, density: Density): Dp =
     with(density) { calculateNetKeyboardHeightPx(imeBottomPx, navBarBottomPx).toDp() }
 
-/** 按 §7.4 计算表情面板内容高度：优先沿用记忆净键盘高，缺失时 `≥ 480dp` 取 `min(280dp, 45%)`，`< 480dp` 取 `min(280dp, 35%)`。 */
+/** 计算表情面板内容高度：优先沿用记忆净键盘高，缺失时 `≥ 480dp` 取 `min(280dp, 45%)`，`< 480dp` 取 `min(280dp, 35%)`。 */
 fun resolveEmojiPanelHeight(rememberedNetImeHeightDp: Dp, windowHeightDp: Dp): Dp {
     if (rememberedNetImeHeightDp > 0.dp) return rememberedNetImeHeightDp
     val safeH = windowHeightDp.value.coerceAtLeast(0f)
@@ -29,7 +29,7 @@ fun resolveEmojiPanelHeight(rememberedNetImeHeightDp: Dp, windowHeightDp: Dp): D
     return min(EMOJI_PANEL_FALLBACK_MAX_HEIGHT.value, safeH * ratio).coerceAtLeast(0f).dp
 }
 
-/** 计算底部占位总高：有记忆键盘高时含底部导航栏 inset 以对齐 `WindowInsets.ime`（底缘零位移）；回退态严守 §7.4 上限。 */
+/** 计算底部占位总高：有记忆键盘高时含底部导航栏 inset 以对齐 `WindowInsets.ime`（底缘零位移）；回退态遵守上限。 */
 fun resolveEmojiPanelTotalHeight(rememberedNetImeHeightDp: Dp, navBarBottomDp: Dp, windowHeightDp: Dp): Dp =
     if (rememberedNetImeHeightDp > 0.dp) rememberedNetImeHeightDp + navBarBottomDp.coerceAtLeast(0.dp)
     else resolveEmojiPanelHeight(0.dp, windowHeightDp)

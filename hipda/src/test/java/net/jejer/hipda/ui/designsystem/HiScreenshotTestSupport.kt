@@ -13,7 +13,7 @@ import com.github.takahirom.roborazzi.captureRoboImage
 object HiScreenshotTestSupport {
     const val SNAPSHOT_DIR: String = "src/test/snapshots/images"
 
-    /** 标准截图宽度限定符（与 product-design.md §10.1 一致）。 */
+    /** 标准截图宽度限定符。 */
     object Qualifiers {
         const val PHONE_411: String = "w411dp-h915dp-xhdpi"
         const val MEDIUM_700: String = "w700dp-h840dp-xhdpi"

@@ -13,7 +13,7 @@ import net.jejer.hipda.ui.shell.ShellPaneLayout
 import net.jejer.hipda.ui.shell.ShellPaneLayoutMode
 import net.jejer.hipda.ui.shell.ShellSidebarEntry
 
-/** 铰链双栏左栏角色（product-design.md §4.2–§4.3，闭合 B4-E3 ② 非论坛入口晋升与回退）。 */
+/** 铰链双栏左栏角色。 */
 enum class HingeLeftPaneRole { Forum, Messages, Search, MineMenu, PromotedMineSubList, SettingsGroups }
 
 /** 铰链双栏右栏角色。 */
@@ -69,7 +69,7 @@ fun resolveHingeTwoPaneRoles(state: NextAppState): HingeTwoPaneRoles {
     }
 }
 
-/** 多栏/单栏返回键 5 级优先动作（product-design.md §4.2）。 */
+/** 多栏/单栏返回键 5 级优先动作。 */
 sealed interface MultiPaneBackAction {
     data object CloseLoginOverlay : MultiPaneBackAction
     data object ExitFullScreen : MultiPaneBackAction
@@ -83,7 +83,7 @@ sealed interface MultiPaneBackAction {
     data object PassToSystem : MultiPaneBackAction
 }
 
-/** 纯函数按 product-design.md §4.2 五级优先级判定本次返回键动作。 */
+/** 纯函数按五级优先级判定本次返回键动作。 */
 fun resolveMultiPaneBackAction(state: NextAppState, layoutMode: ShellPaneLayoutMode): MultiPaneBackAction {
     if (state.loginOverlayMode != null) return MultiPaneBackAction.CloseLoginOverlay
     if (state.isFullScreenReading) return MultiPaneBackAction.ExitFullScreen

@@ -158,7 +158,6 @@ class ChallengePanelScreenshotTest {
         onNodeWithText("刷新").assertIsDisplayed()
         onNodeWithText("取消").assertIsDisplayed()
 
-        // Must NOT use frosted glass (product-design.md §5)
         assertGlassSurfaceCountAtMost(0)
 
         // Touch targets >= 48dp for both buttons

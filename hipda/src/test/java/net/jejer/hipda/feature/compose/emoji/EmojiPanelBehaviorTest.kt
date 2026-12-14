@@ -407,7 +407,7 @@ class EmojiPanelBehaviorTest {
             composeRule.waitForIdle()
             val panelNode = composeRule.onNode(SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "表情面板")).fetchSemanticsNode()
             val actualDp = with(density) { panelNode.size.height.toDp().value }
-            assertTrue("窗口高 $windowH 下面板实测 ${actualDp}dp 应吻合 §7.4 ${expectedPanelDp}dp", abs(actualDp - expectedPanelDp) <= 1.5f)
+            assertTrue("窗口高 $windowH 下面板实测 ${actualDp}dp 应吻合 ${expectedPanelDp}dp", abs(actualDp - expectedPanelDp) <= 1.5f)
         }
 
         // 外接物理键盘场景：点「键盘」但系统从未下发 IME insets -> 超时自动恢复至 Closed，无永久空占位

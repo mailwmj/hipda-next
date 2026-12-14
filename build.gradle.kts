@@ -12,3 +12,14 @@ plugins {
     alias(libs.plugins.room) apply false
     alias(libs.plugins.roborazzi) apply false
 }
+
+subprojects {
+    tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+        // Keep MockWebServer local and let Robolectric fetch its runtime jars from Maven Central.
+        systemProperty("http.nonProxyHosts", "localhost|127.*|[::1]|repo1.maven.org|repo.maven.apache.org")
+        for (scheme in listOf("http", "https")) {
+            systemProperty("$scheme.proxyHost", "127.0.0.1")
+            systemProperty("$scheme.proxyPort", "1")
+        }
+    }
+}

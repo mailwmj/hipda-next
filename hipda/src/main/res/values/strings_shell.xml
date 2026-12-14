@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 一级导航（docs/design/copy.md） -->
+    <!-- 一级导航 -->
     <string name="shell_nav_forum">论坛</string>
     <string name="shell_nav_messages">消息</string>
     <string name="shell_nav_search">搜索</string>
     <string name="shell_nav_mine">我的</string>
 
-    <!-- 宽屏左侧栏操作与功能入口（docs/design/copy.md） -->
+    <!-- 宽屏左侧栏操作与功能入口 -->
     <string name="shell_sidebar_collapse">收起侧栏</string>
     <string name="shell_sidebar_expand">展开侧栏</string>
     <string name="shell_sidebar_today_new">今日新帖</string>
@@ -26,7 +26,7 @@
     <string name="shell_sidebar_empty_forums">去管理版块添加关注的版块</string>
     <string name="shell_sidebar_unread_cd">%1$s，%2$d 条未读</string>
 
-    <!-- 多栏无障碍标题、分隔线动作与空占位（docs/design/copy.md） -->
+    <!-- 多栏无障碍标题、分隔线动作与空占位 -->
     <string name="shell_pane_sidebar_title">导航</string>
     <string name="shell_pane_content_title">内容</string>
     <string name="shell_pane_list_title">列表</string>

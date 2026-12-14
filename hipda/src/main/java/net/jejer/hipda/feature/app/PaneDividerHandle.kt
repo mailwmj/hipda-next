@@ -62,7 +62,7 @@ private val PANE_DIVIDER_GRIP_HEIGHT: Dp = 32.dp
 private val PANE_DIVIDER_VELOCITY_THRESHOLD: Dp = 125.dp
 
 /**
- * 三栏中右分隔线连续宽度控制器（`lesson.md` L45）：
+ * 三栏中右分隔线连续宽度控制器：
  * 单一 `mutableFloatStateOf`（[widthPx]）作为唯一宽度源，拖拽与 [snapTo] 同步赋值零协程；
  * 仅松手死区回弹/收起与无障碍/键盘切档在非减动效时通过 `Animatable` + `HiMotion.spatialSnap()` 推帧，
  * 再次按下以 `CoroutineStart.UNDISPATCHED` 同步打断，取消/销毁不吞异常且不与持久化失步。

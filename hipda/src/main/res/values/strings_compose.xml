@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 毛玻璃快速回复面板文案（逐字取自 docs/design/copy.md，0 豁免） -->
+    <!-- 毛玻璃快速回复面板文案 -->
     <string name="compose_quick_reply_collapse_cd">收起回复面板</string>
     <string name="compose_action_expand_fullscreen">展开全屏</string>
     <string name="compose_reply_placeholder_user">回复 %1$s</string>
@@ -13,13 +13,13 @@
     <string name="compose_action_keyboard">键盘</string>
     <string name="compose_action_send">发送</string>
 
-    <!-- 提交中、冷却倒计时与错误提示（docs/design/copy.md） -->
+    <!-- 提交中、冷却倒计时与错误提示 -->
     <string name="compose_status_sending">正在发送…</string>
     <string name="compose_cooldown_send_cd">%1$d 秒后可发送</string>
     <string name="compose_error_cooldown">发送太快，请等 %1$d 秒后再试</string>
     <string name="compose_error_send_failed">发送失败</string>
 
-    <!-- 草稿恢复、自动保存与非末页发送成功联动（docs/design/copy.md） -->
+    <!-- 草稿恢复、自动保存与非末页发送成功联动 -->
     <string name="compose_draft_restored_banner">已恢复上次草稿</string>
     <string name="compose_action_clear_draft">清空</string>
     <string name="compose_snackbar_draft_saved">已保存草稿</string>
@@ -28,7 +28,7 @@
     <string name="compose_snackbar_thread_sent">帖子已发出</string>
     <string name="compose_action_view">查看</string>
 
-    <!-- 完整编辑器标题、字段与内联校验（逐字取自 docs/design/copy.md） -->
+    <!-- 完整编辑器标题、字段与内联校验 -->
     <string name="compose_title_new_thread">发新帖</string>
     <string name="compose_title_reply">回复</string>
     <string name="compose_title_quote_reply">引用回复</string>
@@ -46,7 +46,7 @@
     <string name="compose_validation_title_min_length">标题至少 6 个字</string>
     <string name="compose_validation_content_min_length">内容至少 6 个字</string>
 
-    <!-- 多图上传条状态、无障碍与内联提示（docs/design/copy.md） -->
+    <!-- 多图上传条状态、无障碍与内联提示 -->
     <string name="compose_upload_summary">正在上传 %1$d/%2$d</string>
     <string name="compose_upload_failed_retry_cd">上传失败，点击重试</string>
     <string name="compose_upload_remove_cd">移除图片</string>

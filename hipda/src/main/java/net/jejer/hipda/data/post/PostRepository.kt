@@ -46,7 +46,7 @@ interface PostRepository {
 
     /**
      * Persists a draft for [key]. Blank-only content (blank [subject], blank [content], and no
-     * non-blank [attachments]) is ignored without writing per `product-design.md` §7.2; call
+     * non-blank [attachments]) is ignored without writing; call
      * [deleteDraft] to explicitly remove an existing draft.
      */
     suspend fun saveDraft(

@@ -22,7 +22,7 @@ import net.jejer.hipda.ui.designsystem.motion.rememberHiMotionCoroutineScope
 
 private const val OffsetSnapEpsilonPx: Float = 0.5f
 
-/** 底部浮栏随滚动跟手隐显与 50% 吸附控制器（`product-design.md` §6.3「栏随滚动」），不内置键盘隐藏策略。 */
+/** 底部浮栏随滚动跟手隐显与 50% 吸附控制器，不内置键盘隐藏策略。 */
 @Stable
 class ScrollHideBarController(
     private val scope: CoroutineScope,

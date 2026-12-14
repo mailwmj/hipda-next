@@ -47,7 +47,7 @@ import org.robolectric.annotation.Config
  * - `EditorBodyDocument` 双射解析/序列化、光标插图、删图合段、安全回删、0 `[attachimg]` 暴露与 URI scheme 白名单反例；
  * - `FullEditorViewModel` 发新帖 R-D1 版块必选与分类、草稿恢复与 R-D6 S2 清空/删空必调 `deleteDraft`（撤回即红）；
  * - 快速回复 0 丢失交接、内联校验文案、0ms 提交/冷却/失败保输入；
- * - §4.2 多栏投放纯函数矩阵与 `FullEditorSavedStateSaver` 进程重建往返。
+ * - 多栏投放纯函数矩阵与 `FullEditorSavedStateSaver` 进程重建往返。
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)

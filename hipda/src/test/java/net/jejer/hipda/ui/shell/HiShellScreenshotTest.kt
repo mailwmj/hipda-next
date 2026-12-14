@@ -61,7 +61,7 @@ private const val QUALIFIER_COMPACT_891_411 = "w891dp-h411dp-xhdpi"
 private const val QUALIFIER_NARROW_340_800 = "w340dp-h800dp-xhdpi"
 
 /**
- * 自适应外壳 18 张 Roborazzi 截图基线（前缀 `shell_`，对齐 product-design.md §10.1）：
+ * 自适应外壳 18 张 Roborazzi 截图基线（前缀 `shell_`）：
  * - 6 种窗口尺寸 × 深浅色（12 张）：411×891、559×749、640×1024、749×559、933×696、1280×800
  * - 特殊窗口（6 张）：891×411 紧凑胶囊、340×800 窄窗、749×559 240dp 浮层展开态、933×696 左栏主动收起态、
  *   411×891 与 840×900 第 5 档字号 × 系统字体缩放 1.3

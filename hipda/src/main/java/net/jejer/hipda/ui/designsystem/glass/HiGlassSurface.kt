@@ -57,7 +57,7 @@ object HiGlassTokens {
     /** Kyant `backdrop 2.0.1` `VibrantColorFilter` 的固有饱和度倍率（`colorControlsColorFilter(saturation = 1.5f)`）。 */
     const val VibrancySaturationFactor: Float = 1.5f
 
-    // 导航胶囊默认档（2026-11-27 Z Fold8 真机定稿，四组统一参数，product-design.md §5）
+    // 导航胶囊默认档（2026-11-27 Z Fold8 真机定稿，四组统一参数）
     val BlurRadius: Dp = 11.9.dp
     const val LightBlurTintAlpha: Float = 0.66f
     const val DarkBlurTintAlpha: Float = 0.70f
@@ -122,7 +122,7 @@ object HiGlassTokens {
     // 导航胶囊半透明选中指示器淡底（≤ 0.12）
     const val IndicatorAlpha: Float = 0.12f
 
-    // 叠加层峰值 alpha 令牌（供 E1/E2a/E4b 消费并由 CI 对比度单测 (b) 守卫，product-design.md §5）
+    // 叠加层峰值 alpha 令牌（供 E1/E2a/E4b 消费并由 CI 对比度单测 (b) 守卫）
     const val TabHighlighterContainerLightMaxAlpha: Float = 0.55f
     const val TabHighlighterContainerDarkMaxAlpha: Float = 0.45f
     const val TabHighlighterPrimaryLightMaxAlpha: Float = 0.22f

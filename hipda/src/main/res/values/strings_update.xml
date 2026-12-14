@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 应用内检查更新文案（逐字取自 docs/design/copy.md） -->
+    <!-- 应用内检查更新文案 -->
     <string name="update_settings_check_title">检查更新</string>
     <string name="update_settings_checking">正在检查…</string>
     <string name="update_settings_up_to_date">已是最新版本</string>

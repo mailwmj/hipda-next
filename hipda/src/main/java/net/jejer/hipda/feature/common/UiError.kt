@@ -14,7 +14,7 @@ enum class UiErrorAction(@param:StringRes val labelRes: Int) {
     Reverify(R.string.challenge_action_retry),
 }
 
-/** 统一界面错误模型：主提示固定取自 `copy.md` 字符串资源，排错细节仅放 [details]。 */
+/** 统一界面错误模型：主提示固定取自字符串资源，排错细节仅放 [details]。 */
 @Immutable
 data class UiError(
     @param:StringRes val messageRes: Int,

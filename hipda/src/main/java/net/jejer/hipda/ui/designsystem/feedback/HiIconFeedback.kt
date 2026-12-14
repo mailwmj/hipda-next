@@ -33,7 +33,7 @@ import net.jejer.hipda.ui.designsystem.motion.hiScaleOut
 private const val ICON_SWITCH_INITIAL_SCALE: Float = 0.5f
 private const val CHECK_PROGRESS_THRESHOLD: Float = 0.001f
 
-/** 图标切换（§6.3）：旧图标缩小淡出、新图标放大淡入同时进行（[HiMotion.spatialFast] + [HiMotion.effectsFast]）。 */
+/** 图标切换：旧图标缩小淡出、新图标放大淡入同时进行（[HiMotion.spatialFast] + [HiMotion.effectsFast]）。 */
 @Composable
 fun HiIconSwitch(
     target: ImageVector,
@@ -59,7 +59,7 @@ fun HiIconSwitch(
     }
 }
 
-/** 路径描线对勾（§6.3）：`drawWithCache` 缓存 [Path]/[PathMeasure]，绘制阶段按 [HiMotion.spatialFast] 进度截取。 */
+/** 路径描线对勾：`drawWithCache` 缓存 [Path]/[PathMeasure]，绘制阶段按 [HiMotion.spatialFast] 进度截取。 */
 @Composable
 fun HiStrokeCheck(
     visible: Boolean,

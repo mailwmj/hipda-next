@@ -198,7 +198,7 @@ class WebViewChallengeSolver internal constructor(
 
         try {
             handle.installChallengeMessageListener()
-            handle.loadUrl(triggerUrl.toString())
+            handle.loadUrl(triggerUrl)
 
             solveJob = launch {
                 val phaseResult = try {

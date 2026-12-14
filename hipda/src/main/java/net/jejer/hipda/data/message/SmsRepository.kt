@@ -17,7 +17,7 @@ interface SmsRepository {
     val cooldownUntilMs: StateFlow<Long>
 
     /**
-     * Remaining cooldown seconds rounded UP (`product-design.md §7.3`): `0ms -> 0`, `1..1000ms -> 1`.
+     * Remaining cooldown seconds rounded UP: `0ms -> 0`, `1..1000ms -> 1`.
      */
     fun getRemainingCooldownSeconds(): Int
 

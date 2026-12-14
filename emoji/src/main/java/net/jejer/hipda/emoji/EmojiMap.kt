@@ -115,7 +115,7 @@ object EmojiMap {
 
     /**
      * Emoji categories matching the legacy picker panel order (默认、酷猴、呆呆).
-     * Each group's [EmojiGroup.iconCode] is its first emoji code (product-design §7.4).
+     * Each group's [EmojiGroup.iconCode] is its first emoji code.
      */
     val groups: List<EmojiGroup> = Collections.unmodifiableList(
         listOf(

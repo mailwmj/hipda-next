@@ -92,9 +92,9 @@ import org.robolectric.annotation.GraphicsMode
  * - `QuickReplySheet` -> `展开全屏` / `插入图片` 零丢失交接、立即拉起多图选择器、内联缩略图块 0 `[attachimg]` 源码文本；
  * - 单例 `FullEditorRequestBus`（`FullEditorLauncher`）消费打开编辑器；
  * - `ForumPane` `发新帖`（含 `今日新帖` R-D1 选版块/分类）提交刷新列表并弹 `帖子已发出 | 查看` 打开新帖；
- * - §4.2 多栏投放几何验证（`411` 全屏、`640` 2 栏居中、`749`/`933` 三栏居中、`1280` 右栏含空右栏发新帖）；
+ * - 多栏投放几何验证（`411` 全屏、`640` 2 栏居中、`749`/`933` 三栏居中、`1280` 右栏含空右栏发新帖）；
  * - 返回优先级（`LoginOverlay`/`ImageViewer` > `FullEditor` > `PositionStack` > `MultiPaneBackStack`）；
- * - 跨宽缩放与 `StateRestorationTester` 进程回收保活、可选 E7 表情插槽显隐与 §11 无引用/粗体按钮。
+ * - 跨宽缩放与 `StateRestorationTester` 进程回收保活、可选 E7 表情插槽显隐与无引用/粗体按钮。
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, sdk = [34])
@@ -181,7 +181,7 @@ class FullEditorIntegrationTest {
         assertEquals(0, composeRule.onAllNodesWithText("已保存草稿").fetchSemanticsNodes().size)
         assertEquals(0, composeRule.onAllNodes(SemanticsMatcher.expectValue(HiGlassMarker, true), useUnmergedTree = true).fetchSemanticsNodes().size)
         assertEquals("未绑定 E7 时必须隐藏表情按钮", 0, composeRule.onAllNodesWithContentDescription("表情").fetchSemanticsNodes().size)
-        assertEquals("§11 不加粗体快捷按钮", 0, composeRule.onAllNodesWithContentDescription("粗体").fetchSemanticsNodes().size)
+        assertEquals("不加粗体快捷按钮", 0, composeRule.onAllNodesWithContentDescription("粗体").fetchSemanticsNodes().size)
 
         // 绑定 E7 表情槽后显示「表情」按钮，可插入表情
         bindEmoji = true

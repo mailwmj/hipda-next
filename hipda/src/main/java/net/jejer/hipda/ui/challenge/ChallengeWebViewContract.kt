@@ -56,7 +56,7 @@ interface ChallengeWebViewHandle {
         get() = null
 
     fun installChallengeMessageListener()
-    fun loadUrl(url: String)
+    fun loadUrl(url: HttpUrl)
     fun reload()
     fun mainFrameState(): MainFrameState
     suspend fun isDomInChallengeState(): Boolean

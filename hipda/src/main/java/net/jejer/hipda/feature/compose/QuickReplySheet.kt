@@ -63,7 +63,7 @@ data class QuickReplyLayoutMetrics(
     val shouldLiftUnderlyingList: Boolean,
 )
 
-/** 按 §7.3 计算可视净高、钳制最大高度 `min(300dp, netHeight * 60%)` 及矮屏紧凑/列表上移开关。 */
+/** 计算可视净高、钳制最大高度 `min(300dp, netHeight * 60%)` 及矮屏紧凑/列表上移开关。 */
 fun calculateQuickReplyLayoutMetrics(paneHeightDp: Dp, statusBarTopDp: Dp, imeBottomDp: Dp, navBarBottomDp: Dp): QuickReplyLayoutMetrics {
     val reservedBottom = if (imeBottomDp > navBarBottomDp) imeBottomDp else navBarBottomDp
     val netHeight = (paneHeightDp - statusBarTopDp - reservedBottom).coerceAtLeast(0.dp)
@@ -73,7 +73,7 @@ fun calculateQuickReplyLayoutMetrics(paneHeightDp: Dp, statusBarTopDp: Dp, imeBo
     return QuickReplyLayoutMetrics(netHeight, maxSheet, compact, liftList)
 }
 
-/** 按 §7.4 计算表情面板高度：优先复用最近键盘高度，缺失时按窗口高比例回退。 */
+/** 计算表情面板高度：优先复用最近键盘高度，缺失时按窗口高比例回退。 */
 fun calculateEmojiPanelHeight(lastKeyboardHeightDp: Dp, windowHeightDp: Dp): Dp =
     resolveEmojiPanelHeight(lastKeyboardHeightDp, windowHeightDp)
 
@@ -163,7 +163,7 @@ internal fun previousGraphemeOffset(text: CharSequence, cursor: Int): Int {
     return if (prev != BreakIterator.DONE) prev else Character.offsetByCodePoints(text, safeCursor, -1)
 }
 
-/** 毛玻璃跟手弹出快速回复面板（§5、§6.3、§7.2、§7.3）：复用 `detailGlassState`、`HiGlassStyle.Sheet`，仅占所在详情栏宽度。 */
+/** 毛玻璃跟手弹出快速回复面板：复用 `detailGlassState`、`HiGlassStyle.Sheet`，仅占所在详情栏宽度。 */
 @Composable
 fun QuickReplySheet(
     viewModel: QuickReplyViewModel,

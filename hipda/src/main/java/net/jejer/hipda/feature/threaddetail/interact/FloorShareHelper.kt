@@ -44,7 +44,7 @@ fun buildSafeFloorShareUrl(forumServer: String, tid: String, floorNumber: Int, p
     return buildSafeForumEndpointUrl(forumServer, endpoint, preferHttps = true)
 }
 
-/** 拼装单楼层纯文本分享内容（遵守 `copy.md` 标准术语：`主题`/`回复` 与 `第 {N} 楼 · {作者}`）。 */
+/** 拼装单楼层纯文本分享内容（`主题`/`回复` 与 `第 {N} 楼 · {作者}`）。 */
 fun buildFloorShareText(
     threadTitle: String,
     floor: PostFloor,

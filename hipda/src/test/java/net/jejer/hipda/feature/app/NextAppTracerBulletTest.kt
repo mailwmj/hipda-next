@@ -197,7 +197,7 @@ class NextAppTracerBulletTest {
         composeRule.onAllNodesWithText("测试帖子标题 $targetTid").onFirst().assertIsDisplayed().performClick()
         composeRule.waitForIdle()
 
-        // 单栏进入帖子详情二级页：底部导航胶囊应退场（R-E0 S4 / §3.1 L38）
+        // 单栏进入帖子详情二级页：底部导航胶囊应退场
         composeRule.onNodeWithTag(HiShellTestTags.BottomPill).assertDoesNotExist()
         assertEquals("首次进帖应发出 1 次详情请求", 1, harness.threadDetailRepo.loadPageCalls.get())
         assertEquals("应通过真实工厂路径恰好创建 1 个 ThreadDetailViewModel", 1, harness.createdDetailVms.size)

@@ -31,7 +31,7 @@ import net.jejer.hipda.ui.designsystem.state.HiLoadingSpinner
 
 private val UNSAFE_DELETE_ERROR_PATTERNS = Regex("""(?:Exception|Throwable|HTTP\s*[45]\d{2}|\[attachimg\])""", RegexOption.IGNORE_CASE)
 
-/** 删除自己楼层的不可撤销二次确认框（纯色 0 玻璃，`BackHandler` 置顶于 LIFO 栈顶，文案逐字取自 `copy.md`）。 */
+/** 删除自己楼层的不可撤销二次确认框（纯色 0 玻璃，`BackHandler` 置顶于 LIFO 栈顶）。 */
 @Composable
 fun FloorDeleteConfirmDialog(
     state: FloorDeleteDialogState?,

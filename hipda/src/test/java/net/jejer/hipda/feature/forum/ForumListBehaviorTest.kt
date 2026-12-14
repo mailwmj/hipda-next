@@ -822,7 +822,7 @@ class ForumListBehaviorTest {
         assertEquals("1001", opened.last().tid)
     }
 
-    /** 验收 3 / §3.1 / §10.1：BalancedForumTabRow 少项等分居中、多项横向滑动，且所有标签与管理版块触控区 >= 48dp。 */
+    /** 验收 3：BalancedForumTabRow 少项等分居中、多项横向滑动，且所有标签与管理版块触控区 >= 48dp。 */
     @Test
     @Config(qualifiers = "w411dp-h891dp-xhdpi")
     fun balancedForumTabRow_adaptsLayoutAndEnforces48dpTouchTargets() {

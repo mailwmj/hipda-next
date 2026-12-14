@@ -4,7 +4,7 @@ import java.net.URI
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
- * 全仓唯一链接与下载地址 scheme 白名单策略（DISPATCH §4 硬阻断红线）。
+ * 全仓唯一链接与下载地址 scheme 白名单策略。
  *
  * - 链接档 [sanitizeLinkUrl]：允许 `http` / `https`（host 非空、拦截 `rawUserInfo` / `user@` 混淆、无空白/控制/零宽字符）
  *   以及经校验的纯邮箱 `mailto:`（无 query/fragment/header 注入）；

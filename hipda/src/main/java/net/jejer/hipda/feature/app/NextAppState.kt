@@ -18,7 +18,7 @@ typealias SettingsGroup = net.jejer.hipda.feature.common.SettingsGroup
 /** 右栏下钻栈最大深度：超出时丢弃最底下（下标 0）的条目。 */
 const val MAX_DETAIL_DRILLDOWN_DEPTH: Int = 10
 
-/** 右栏独立下钻栈条目（product-design.md §4.2：帖子 → 用户资料 / 短消息对话 / 站内链接的另一篇帖子）。 */
+/** 右栏独立下钻栈条目（帖子 → 用户资料 / 短消息对话 / 站内链接的另一篇帖子）。 */
 @Immutable
 sealed interface DetailDrilldownEntry {
     @Immutable
@@ -57,7 +57,7 @@ data class NextAppState(
             detailDrilldownStack.isNotEmpty() ||
             (selectedSidebarEntry == ShellSidebarEntry.Settings && !hingeShowingMineMenu)
 
-    /** 窄屏单栏当前是否位于二级页面（按 product-design.md §3.1 L38 退场底部导航胶囊）。 */
+    /** 窄屏单栏当前是否位于二级页面（退场底部导航胶囊）。 */
     val isSinglePaneSecondary: Boolean
         get() = selectedThread != null ||
             selectedSmsConversation != null ||

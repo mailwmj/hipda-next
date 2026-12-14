@@ -123,7 +123,7 @@ internal fun rememberSidebarModalDragController(initialOpen: Boolean): SidebarMo
     return remember(scope) { SidebarModalDragController(scope, initialOpen) }
 }
 
-/** 240dp 侧栏浮层开合与跟手拖拽统一控制器（`lesson.md` L45：拖拽同步 state，松手走 `Animatable` + `try/finally`）。 */
+/** 240dp 侧栏浮层开合与跟手拖拽统一控制器（拖拽同步 state，松手走 `Animatable` + `try/finally`）。 */
 @Stable
 internal class SidebarModalDragController(
     private val scope: CoroutineScope,

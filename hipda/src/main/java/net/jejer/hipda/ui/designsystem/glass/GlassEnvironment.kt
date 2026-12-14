@@ -54,7 +54,7 @@ enum class GlassRenderTier {
     SOLID_DEGRADED,
 }
 
-/** 触发毛玻璃降级为不透明度 94% 纯色表面的原因（product-design.md §5、§10.3）。 */
+/** 触发毛玻璃降级为不透明度 94% 纯色表面的原因。 */
 enum class GlassDegradationReason {
     /** 设备系统版本为 Android 11（API 30）及以下，不支持硬件 RenderEffect 实时模糊。 */
     UNSUPPORTED_API_LEVEL,
