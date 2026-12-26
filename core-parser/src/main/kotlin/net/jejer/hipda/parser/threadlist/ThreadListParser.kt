@@ -32,9 +32,14 @@ object ThreadListParser {
         val tbodies = doc.select("tbody[id]")
         val hasThreadRows = tbodies.isNotEmpty()
 
+        // Discovery 的锁定置顶帖只显示锁图标。分隔行没有 id，取同一表格中它之前的主题。
+        val stickyRows = doc.select("tbody > tr > th.subject:matchesOwn(^版块主题$)")
+            .flatMap { it.closest("tbody")?.previousElementSiblings().orEmpty() }
+            .toSet()
+
         val threads = buildList {
             for (tbody in tbodies) {
-                parseThreadRow(tbody, avatarBaseUrl)?.let(::add)
+                parseThreadRow(tbody, avatarBaseUrl, tbody in stickyRows)?.let(::add)
             }
         }
 
@@ -47,9 +52,9 @@ object ThreadListParser {
         )
     }
 
-    private fun parseThreadRow(tbody: Element, avatarBaseUrl: String?): ThreadSummary? {
+    private fun parseThreadRow(tbody: Element, avatarBaseUrl: String?, beforeDivider: Boolean): ThreadSummary? {
         val folderImgSrc = tbody.firstMatch("td.folder")?.firstMatch("img")?.attr("src").orEmpty()
-        val isSticky = folderImgSrc.contains(STICKY_SRC_MARKER)
+        val isSticky = beforeDivider || folderImgSrc.contains(STICKY_SRC_MARKER)
         val isNew = folderImgSrc.contains(NEW_SRC_MARKER)
 
         val isPoll = tbody.firstMatch("td.icon")
