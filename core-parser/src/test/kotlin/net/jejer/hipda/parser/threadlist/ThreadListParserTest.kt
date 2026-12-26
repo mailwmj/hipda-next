@@ -22,6 +22,7 @@ class ThreadListParserTest {
         assertEquals(1, p1.page)
         assertEquals(1000, p1.lastPage)
         assertEquals(75, p1.threads.size)
+        assertEquals(listOf("3057651", "2602293"), p1.threads.filter { it.isSticky }.map { it.tid })
         assertTrue(p1.meta.session.isLoggedIn)
         assertEquals("10000", p1.meta.session.uid)
         assertEquals("HiUser", p1.meta.session.username)
@@ -32,7 +33,6 @@ class ThreadListParserTest {
         assertEquals("#EE1B2E", first.titleColor)
         assertTrue(first.isTitleBold)
         assertNull(first.typeName)
-        assertFalse(first.isSticky)
         assertFalse(first.isNew)
         assertFalse(first.isPoll)
         assertEquals("4d4y", first.author)
@@ -76,6 +76,7 @@ class ThreadListParserTest {
         assertEquals(2, p2.page)
         assertEquals(1000, p2.lastPage)
         assertEquals(75, p2.threads.size)
+        assertTrue(p2.threads.none { it.isSticky })
         assertEquals("10000", p2.meta.session.uid)
 
         val poopThread = p2.threads.first { it.tid == "3477896" }
@@ -102,7 +103,36 @@ class ThreadListParserTest {
         assertEquals(1000, dateline.lastPage)
         assertEquals(75, dateline.threads.size)
         assertEquals("3057651", dateline.threads[0].tid)
+        assertEquals(listOf("3057651", "2602293"), dateline.threads.filter { it.isSticky }.map { it.tid })
         assertEquals("3478053", dateline.threads[2].tid)
+    }
+
+    @Test
+    fun parse_stickyDividerOnlyAffectsPrecedingRowsInTheSameTable() {
+        fun lockedRow(tid: Int) = """
+            <tbody id="normalthread_$tid"><tr>
+              <td class="folder"><img src="images/default/folder_lock.gif"></td>
+              <th class="subject lock"><span><a href="viewthread.php?tid=$tid">版块主题</a></span></th>
+              <td class="author"><cite><a href="space.php?uid=10">User</a></cite><em>2026-11-30</em></td>
+              <td class="nums"><strong>1</strong>/<em>2</em></td>
+              <td class="lastpost"><cite>User</cite></td>
+            </tr></tbody>
+        """.trimIndent()
+
+        val html = """
+            <table>
+              ${lockedRow(1)}
+              ${lockedRow(2)}
+            </table>
+            <table>
+              ${lockedRow(3)}
+              <tbody><tr><th class="subject">版块主题</th></tr></tbody>
+              ${lockedRow(4)}
+            </table>
+        """.trimIndent()
+
+        val page = ThreadListParser.parse(html)
+        assertEquals(listOf(false, false, true, false), page.threads.map { it.isSticky })
     }
 
     @Test
