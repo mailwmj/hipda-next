@@ -12,6 +12,10 @@ object DiscuzTextDecoder {
 
     private val NUMERIC_ENTITY_REGEX = Regex("""&#(?:([0-9]+)|[xX]([0-9a-fA-F]+));""")
 
+    /** 仅用于展示的纯文本。HTML、链接目标、作者标识等仍沿用原有解码规则。 */
+    fun decodeDisplayText(text: String): String =
+        EmojiShortcodes.expand(decodeDoubleEscapedEntities(text))
+
     fun decodeDoubleEscapedEntities(text: String): String {
         if (!text.contains("&#")) return text
         return NUMERIC_ENTITY_REGEX.replace(text) { match ->

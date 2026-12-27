@@ -44,7 +44,7 @@ object SmsParser {
                         author = cite.text(),
                         avatarUrl = DiscuzUrlHelper.normalizeAvatarUrl(avatarSrc),
                         time = pCite.ownText(),
-                        summary = DiscuzTextDecoder.decodeDoubleEscapedEntities(summaryElement.text()),
+                        summary = DiscuzTextDecoder.decodeDisplayText(summaryElement.text()),
                         isNew = isNew,
                     ),
                 )

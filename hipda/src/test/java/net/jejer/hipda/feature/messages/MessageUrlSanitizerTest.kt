@@ -50,6 +50,17 @@ class MessageUrlSanitizerTest {
     val composeRule = createComposeRule()
 
     @Test
+    fun smsShortcodes_keepForumEmojiAndMatchLocalAndServerMessages() {
+        val text = ":airplane::orange::cool: https://example.org/:airplane:"
+        val local = parseSmsBubblePlainText(text)
+        assertEquals(local, parseSmsBubbleContent(text))
+        val parts = (local.segments.single() as SmsBubbleSegment.Text).parts
+        assertEquals(SmsTextPart.Plain("✈️🍊"), parts.first())
+        assertEquals(SmsTextPart.Emoji(null, ":cool:"), parts[1])
+        assertEquals("https://example.org/:airplane:", (parts.last() as SmsTextPart.Link).safeUrl)
+    }
+
+    @Test
     fun sanitizeMessageLinkUrl_allowsOnlyHttpHttpsAndValidatedMailto() {
         assertEquals("http://example.com/a", sanitizeMessageLinkUrl("http://example.com/a"))
         assertEquals("https://www.4d4y.com/forum/viewthread.php?tid=2602293", sanitizeMessageLinkUrl("https://www.4d4y.com/forum/viewthread.php?tid=2602293"))

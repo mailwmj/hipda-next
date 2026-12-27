@@ -69,6 +69,19 @@ class DiscuzCommonParserTest {
     }
 
     @Test
+    fun displayText_expandsShortcodesAndKeepsCompleteEmojiSequences() {
+        assertEquals(
+            "出发✈️❤️👍👩‍💻🇨🇳1️⃣😀",
+            DiscuzTextDecoder.decodeDisplayText("出发:airplane::heart::+1::woman_technologist::cn::one:&#128512;"),
+        )
+        assertEquals("😆😆", EmojiShortcodes.expand(":laughing::satisfied:"))
+        assertEquals(":cool:✈️", EmojiShortcodes.expand(":cool::airplane:", reserved = setOf(":cool:")))
+        val unchanged = "12:34:56 :unknown_code: ? ??♂? 🧗🏽‍♂️ https://example.org/:airplane:?q=:heart:"
+        assertEquals(unchanged, DiscuzTextDecoder.decodeDisplayText(unchanged))
+        assertEquals(":airplane:", DiscuzTextDecoder.decodeDoubleEscapedEntities(":airplane:"))
+    }
+
+    @Test
     fun textDecoder_decodesDoubleEscapedDecimalAndHexEntitiesIncludingSupplementaryEmoji() {
         // 标准十进制 & 十六进制（含补充平面代理对与组合 Emoji）
         assertEquals("你好😀世界", DiscuzTextDecoder.decodeDoubleEscapedEntities("你好&#128512;世界"))

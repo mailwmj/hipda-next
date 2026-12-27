@@ -128,7 +128,7 @@ class ThreadListParserTest {
                     <th class="subject">
                       <em>[<a href="forumdisplay.php?fid=6&amp;filter=type&amp;typeid=1">手机 &amp;#128241;</a>]</em>
                       <span id="thread_9001">
-                        <a href="viewthread.php?ptid=8888&amp;tid=9001&amp;extra=page%3D3" style="background-color: #FFF; color: #2B65EC; font-weight: bold;">置顶投票帖 &amp;#128512; &amp;#129760;</a>
+                        <a href="viewthread.php?ptid=8888&amp;tid=9001&amp;extra=page%3D3" style="background-color: #FFF; color: #2B65EC; font-weight: bold;">置顶投票帖 &amp;#128512; &amp;#129760; :airplane:</a>
                       </span>
                       <img class="attach" src="images/attachicons/image_s.gif" />
                       <span class="threadpages">
@@ -185,7 +185,7 @@ class ThreadListParserTest {
 
         val sticky = page.threads[0]
         assertEquals("9001", sticky.tid)
-        assertEquals("置顶投票帖 😀 🫠", sticky.title)
+        assertEquals("置顶投票帖 😀 🫠 ✈️", sticky.title)
         assertEquals("#2B65EC", sticky.titleColor)
         assertTrue(sticky.isTitleBold)
         assertEquals("手机 📱", sticky.typeName)

@@ -38,7 +38,7 @@ object SearchParser {
                 val authorLink = tbody.firstMatch("tr td.author cite a") ?: continue
 
                 val tid = DiscuzUrlHelper.extractQueryParam(titleLink.attr("href"), "tid")
-                val title = DiscuzTextDecoder.decodeDoubleEscapedEntities(titleLink.text())
+                val title = DiscuzTextDecoder.decodeDisplayText(titleLink.text())
                 val titleStyle = titleLink.attr("style")
                 val titleColor = DiscuzStyleParser.extractStyleColor(titleStyle)
                 val isTitleBold = DiscuzStyleParser.isStyleBold(titleStyle)
@@ -91,7 +91,7 @@ object SearchParser {
 
                 val contentElements = row.select("div.sp_content")
                 val snippet = if (contentElements.isNotEmpty()) {
-                    DiscuzTextDecoder.decodeDoubleEscapedEntities(contentElements.text())
+                    DiscuzTextDecoder.decodeDisplayText(contentElements.text())
                 } else {
                     null
                 }
@@ -113,7 +113,7 @@ object SearchParser {
                     SearchItem(
                         tid = tid,
                         pid = pid,
-                        title = DiscuzTextDecoder.decodeDoubleEscapedEntities(subjectLink.text()),
+                        title = DiscuzTextDecoder.decodeDisplayText(subjectLink.text()),
                         snippet = snippet,
                         author = author,
                         authorUid = authorUid,
