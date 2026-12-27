@@ -20,6 +20,29 @@ class ContentBlockParserTest {
     }
 
     @Test
+    fun emojiShortcodes_nextToUrlKeepTheUrlSeparate() {
+        val block = parseBody("出发:airplane:https://example.org/:heart:").single() as ContentBlock.Text
+        assertEquals("出发✈️", (block.spans.first() as InlineSpan.Plain).text)
+        assertEquals("https://example.org/:heart:", (block.spans.last() as InlineSpan.Link).url)
+    }
+
+    @Test
+    fun emojiShortcodes_expandInTextAndQuotesWithoutChangingLinkTargets() {
+        val blocks = parseBody(
+            """出发:airplane: https://example.org/:airplane: <b>:heart:</b>""" +
+                """<a href="https://example.org/:rocket:">:rocket:</a>""" +
+                """<div class="quote"><blockquote>:airplane:&amp;#129495;&amp;#127997;&#8205;♂&#65039;??♂?</blockquote></div>""",
+        )
+        val spans = (blocks.first() as ContentBlock.Text).spans
+        assertTrue(spans.filterIsInstance<InlineSpan.Plain>().any { it.text.startsWith("出发✈️") })
+        assertTrue(spans.filterIsInstance<InlineSpan.Plain>().any { it.format.bold && it.text == "❤️" })
+        val links = spans.filterIsInstance<InlineSpan.Link>()
+        assertEquals(listOf("https://example.org/:airplane:", "https://example.org/:rocket:"), links.map { it.url })
+        assertEquals("🚀", links.last().label)
+        assertEquals("✈️🧗🏽‍♂️??♂?", (blocks.last() as ContentBlock.Quote).contentText)
+    }
+
+    @Test
     fun textFormatting_preservesRawColorForT6AndDecodesEmojiWithoutEntityLeak() {
         val blocks = parseBody(
             """

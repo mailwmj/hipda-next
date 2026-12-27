@@ -3,6 +3,7 @@ package net.jejer.hipda.parser.threaddetail
 import net.jejer.hipda.parser.common.DiscuzCommonParser
 import net.jejer.hipda.parser.common.DiscuzTextDecoder
 import net.jejer.hipda.parser.common.DiscuzUrlHelper
+import net.jejer.hipda.parser.common.EmojiShortcodes
 import net.jejer.hipda.parser.common.firstElementOrNull
 import net.jejer.hipda.parser.common.firstMatch
 import net.jejer.hipda.parser.common.lastElementOrNull
@@ -43,6 +44,9 @@ object ThreadDetailParser {
     private val URL_REGEX = Regex(
         """[(http(s)?):\/\/(www\.)?a-zA-Z0-9@:%._\+~#=]{2,256}\.[a-z]{2,6}\b([-a-zA-Z0-9@:%_\+.~#?&//=]*)""",
     )
+
+    // URL_REGEX 允许冒号，可能把紧贴网址的表情短码一并匹配进去。
+    private val BEFORE_WEB_URL = Regex("""^[^/?#]+:(?=https?://|www\.)""", RegexOption.IGNORE_CASE)
 
     private val SAFE_CSS_ID_REGEX = Regex("""^[A-Za-z0-9_-]+$""")
     private val QUOTED_ARG_REGEX = Regex("""'([^']+)'""")
@@ -167,7 +171,7 @@ object ThreadDetailParser {
                 ?.text()
                 ?.trim()
                 ?.ifEmpty { null }
-                ?.let { DiscuzTextDecoder.decodeDoubleEscapedEntities(it) }
+                ?.let { DiscuzTextDecoder.decodeDisplayText(it) }
 
             val floorParsed = parseFloorBodyAndPoll(
                 doc = doc,
@@ -272,7 +276,7 @@ object ThreadDetailParser {
             val clonedInfo = pollInfoEl.clone()
             clonedInfo.select("a").remove()
             titleHtml = DiscuzTextDecoder.decodeDoubleEscapedEntities(clonedInfo.html())
-            titleText = DiscuzTextDecoder.decodeDoubleEscapedEntities(clonedInfo.text()).trim()
+            titleText = DiscuzTextDecoder.decodeDisplayText(clonedInfo.text()).trim()
         } else {
             titleHtml = ""
             titleText = ""
@@ -312,7 +316,7 @@ object ThreadDetailParser {
             val textEl = row.firstMatch("td.polloption label") ?: row.firstMatch("td.polloption")
             if (textEl != null) {
                 val optionId = checkEl?.attr("value")?.trim()?.ifEmpty { null }
-                val text = DiscuzTextDecoder.decodeDoubleEscapedEntities(textEl.text())
+                val text = DiscuzTextDecoder.decodeDisplayText(textEl.text())
                 options.add(PollOption(optionId = optionId, text = text, ratesText = null))
                 lastRowConsumed = true
             } else {
@@ -458,7 +462,7 @@ object ThreadDetailParser {
             }
             val clonedNav = navEl.clone()
             clonedNav.select("a").remove()
-            title = DiscuzTextDecoder.decodeDoubleEscapedEntities(
+            title = DiscuzTextDecoder.decodeDisplayText(
                 clonedNav.text().replace("»", "").trim(),
             )
         }
@@ -467,7 +471,7 @@ object ThreadDetailParser {
             if (threadTitleEl != null) {
                 val clonedTitle = threadTitleEl.clone()
                 clonedTitle.select("a").remove()
-                title = DiscuzTextDecoder.decodeDoubleEscapedEntities(clonedTitle.text().trim())
+                title = DiscuzTextDecoder.decodeDisplayText(clonedTitle.text().trim())
             }
         }
         return fid to title
@@ -770,13 +774,15 @@ object ThreadDetailParser {
 
         var lastPos = 0
         for (match in URL_REGEX.findAll(decoded)) {
-            val prefix = decoded.substring(lastPos, match.range.first)
+            val leading = BEFORE_WEB_URL.find(match.value)?.value.orEmpty()
+            val offset = if (EmojiShortcodes.expand(leading) != leading) leading.length else 0
+            val prefix = decoded.substring(lastPos, match.range.first + offset)
             if (prefix.trim().isNotEmpty()) {
-                builder.addPlainText(prefix, format)
+                builder.addPlainText(EmojiShortcodes.expand(prefix), format)
             } else if (prefix.isNotEmpty()) {
                 builder.markInlineSpace(format)
             }
-            val token = match.value
+            val token = match.value.drop(offset)
             if (token.contains("@") && !token.contains("/")) {
                 builder.addSpan(InlineSpan.Email(token))
             } else {
@@ -798,7 +804,7 @@ object ThreadDetailParser {
         if (lastPos < decoded.length) {
             val tail = decoded.substring(lastPos)
             if (tail.trim().isNotEmpty()) {
-                builder.addPlainText(tail, format)
+                builder.addPlainText(EmojiShortcodes.expand(tail), format)
             } else if (tail.isNotEmpty()) {
                 builder.markInlineSpace(format)
             }
@@ -847,7 +853,7 @@ object ThreadDetailParser {
         forumBaseUrl: String?,
     ): TextFormat? {
         val rawHref = anchorEl.attr("href").trim()
-        val label = DiscuzTextDecoder.decodeDoubleEscapedEntities(anchorEl.text())
+        val label = DiscuzTextDecoder.decodeDisplayText(anchorEl.text())
 
         if (anchorEl.childNodeSize() > 0 && anchorEl.childNode(0).nodeName() == "img") {
             if (rawHref.isNotEmpty() && !rawHref.startsWith("javascript:", ignoreCase = true)) {
@@ -982,7 +988,7 @@ object ThreadDetailParser {
                 }
             }
         }
-        return DiscuzTextDecoder.decodeDoubleEscapedEntities(
+        return DiscuzTextDecoder.decodeDisplayText(
             sb.toString()
                 .replace('\u3000', ' ')
                 .replace('\u00a0', ' ')

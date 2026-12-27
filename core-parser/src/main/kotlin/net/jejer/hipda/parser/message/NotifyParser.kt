@@ -55,7 +55,7 @@ object NotifyParser {
             if (href.contains("space.php")) {
                 infoBuilder.append(anchor.text()).append(' ')
             } else if (href.contains("redirect.php?")) {
-                title = DiscuzTextDecoder.decodeDoubleEscapedEntities(anchor.text())
+                title = DiscuzTextDecoder.decodeDisplayText(anchor.text())
                 tid = DiscuzUrlHelper.extractQueryParam(href, "ptid")
                 pid = DiscuzUrlHelper.extractQueryParam(href, "pid")
                 break
@@ -72,7 +72,7 @@ object NotifyParser {
         return NotifyItem(
             kind = NotifyKind.THREAD,
             title = title,
-            info = DiscuzTextDecoder.decodeDoubleEscapedEntities(infoBuilder.toString()),
+            info = DiscuzTextDecoder.decodeDisplayText(infoBuilder.toString()),
             author = null,
             authorUid = null,
             avatarUrl = null,
@@ -105,7 +105,7 @@ object NotifyParser {
                     avatarUrl = DiscuzUrlHelper.avatarUrlForUid(uid, avatarBaseUrl)
                 }
                 href.contains("viewthread.php") -> {
-                    title = DiscuzTextDecoder.decodeDoubleEscapedEntities(anchor.text())
+                    title = DiscuzTextDecoder.decodeDisplayText(anchor.text())
                     tid = DiscuzUrlHelper.extractQueryParam(href, "tid")
                 }
                 href.contains("redirect.php") -> {
@@ -125,13 +125,13 @@ object NotifyParser {
         if (summaryElement != null) {
             val ddElements = summaryElement.select("dd")
             if (ddElements.size == 2) {
-                val originalText = DiscuzTextDecoder.decodeDoubleEscapedEntities(ddElements[0].text())
-                val replyText = DiscuzTextDecoder.decodeDoubleEscapedEntities(ddElements[1].text())
+                val originalText = DiscuzTextDecoder.decodeDisplayText(ddElements[0].text())
+                val replyText = DiscuzTextDecoder.decodeDisplayText(ddElements[1].text())
                 quoteOriginal = originalText
                 quoteReply = replyText
                 info = "<u>您的帖子:</u>$originalText<br><u>${author.orEmpty()} 说:</u>$replyText"
             } else {
-                info = DiscuzTextDecoder.decodeDoubleEscapedEntities(summaryElement.text())
+                info = DiscuzTextDecoder.decodeDisplayText(summaryElement.text())
             }
         }
 

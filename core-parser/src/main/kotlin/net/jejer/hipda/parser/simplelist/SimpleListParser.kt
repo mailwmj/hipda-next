@@ -36,7 +36,7 @@ object SimpleListParser {
                 val tid = DiscuzUrlHelper.extractQueryParam(href, "tid") ?: continue
 
                 val lastpost = row.firstMatch("td.lastpost") ?: continue
-                val title = DiscuzTextDecoder.decodeDoubleEscapedEntities(link.text())
+                val title = DiscuzTextDecoder.decodeDisplayText(link.text())
                 val time = lastpost.text()
                 val forumName = row.firstMatch("td.forum")?.text()
 
@@ -81,7 +81,7 @@ object SimpleListParser {
                     val activeHeader = pending ?: continue
                     pending = null
                     val replyText = row.firstMatch("th")?.text()?.let {
-                        DiscuzTextDecoder.decodeDoubleEscapedEntities(it)
+                        DiscuzTextDecoder.decodeDisplayText(it)
                     }
                     add(activeHeader.toMyReplyItem(replyText = replyText))
                 }
@@ -108,7 +108,7 @@ object SimpleListParser {
                 val th = row.firstMatch("th") ?: continue
                 val link = th.firstMatch("a") ?: continue
                 val tid = DiscuzUrlHelper.extractQueryParam(link.attr("href"), "tid").orEmpty()
-                val title = DiscuzTextDecoder.decodeDoubleEscapedEntities(th.text())
+                val title = DiscuzTextDecoder.decodeDisplayText(th.text())
                 val time = row.firstMatch("td.lastpost")?.text()?.trim()
                 val forumName = row.firstMatch("td.forum")?.text()?.trim()
 
@@ -143,7 +143,7 @@ object SimpleListParser {
         return PendingReplyHeader(
             tid = DiscuzUrlHelper.extractQueryParam(href, "ptid").orEmpty(),
             pid = DiscuzUrlHelper.extractQueryParam(href, "pid").orEmpty(),
-            title = DiscuzTextDecoder.decodeDoubleEscapedEntities(link.text()),
+            title = DiscuzTextDecoder.decodeDisplayText(link.text()),
             time = lastpost.text(),
             forumName = row.firstMatch("td.forum")?.text(),
         )

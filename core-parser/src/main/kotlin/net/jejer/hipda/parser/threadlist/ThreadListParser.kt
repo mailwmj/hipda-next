@@ -60,7 +60,7 @@ object ThreadListParser {
         val subjectTh = tbody.firstMatch("th.subject") ?: return null
         val titleLink = subjectTh.firstMatch("span a") ?: return null
         val tid = DiscuzUrlHelper.extractQueryParam(titleLink.attr("href"), "tid").orEmpty()
-        val title = DiscuzTextDecoder.decodeDoubleEscapedEntities(titleLink.text())
+        val title = DiscuzTextDecoder.decodeDisplayText(titleLink.text())
         val titleStyle = titleLink.attr("style")
         val titleColor = DiscuzStyleParser.extractStyleColor(titleStyle)
         val isTitleBold = DiscuzStyleParser.isStyleBold(titleStyle)
